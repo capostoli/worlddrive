@@ -1,0 +1,890 @@
+import type { CityMeta, HudState, InputState, WeatherNow } from '../types';
+import { CityWorld, type GameLandmark, type NearestRoad, type Route, type RouteProgress } from './world';
+import { Renderer } from './render';
+import { AudioEngine } from './audio';
+import { angleDelta, clamp, damp } from '../utils';
+import { weatherGrip } from '../data/weather';
+
+export interface ToastInfo {
+  eyebrow?: string;
+  title: string;
+  body?: string;
+  tone?: 'good' | 'info' | 'warn';
+}
+
+export interface DriveSummary {
+  cityId: string;
+  cityName: string;
+  timeSec: number;
+  distanceM: number;
+  topSpeedKmh: number;
+  driftM: number;
+  resets: number;
+  landmarks: { name: string; local?: string }[];
+}
+
+export interface GameCallbacks {
+  onHud: (h: HudState) => void;
+  onCountdown: (label: string | null) => void;
+  onToast: (t: ToastInfo) => void;
+  onMissionAdvance: (p: { index: number; total: number; done: boolean }) => void;
+  onFinish: (s: DriveSummary) => void;
+}
+
+export interface CarState {
+  x: number;
+  y: number;
+  heading: number;
+  vx: number;
+  vy: number;
+  steer: number;
+  steerAngle: number;
+  vf: number;
+  vr: number;
+}
+
+export interface SkidMark {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface SmokePuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+}
+
+export interface Spark {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+}
+
+export type Phase = 'countdown' | 'driving' | 'finished';
+export type SkyMode = 'live' | 'day' | 'night';
+
+const ARRIVAL_RADIUS = 19;
+const CAR_RADIUS = 1.62;
+const MAX_FWD = 37.5; // m/s (~135 km/h)
+const MAX_OFFROAD = 14.5;
+const MAX_REVERSE = 11.5;
+
+export class Game {
+  readonly canvas: HTMLCanvasElement;
+  readonly meta: CityMeta;
+  readonly world: CityWorld;
+  readonly audio: AudioEngine;
+  private readonly callbacks: GameCallbacks;
+  private renderer: Renderer;
+
+  weather: WeatherNow;
+  skyMode: SkyMode;
+  paintIdx: number;
+  phase: Phase = 'countdown';
+  paused = false;
+  finishing = false;
+  timeSec = 0;
+  distanceM = 0;
+  topSpeedKmh = 0;
+  driftM = 0;
+  resets = 0;
+  targetIndex = 0;
+  missions: GameLandmark[];
+  legPause = 0; // short celebration delay before advancing target
+  finishT = 0;
+  countdownT = 2.6;
+  goT = 0;
+  splashT = 0;
+  shake = 0;
+  deliveryFlash = 0;
+  celebrateT = 0;
+  edgeWarnT = 0;
+  offRoute = false;
+  driftIntensity = 0;
+  driftActive = false;
+  throttleVisual = 0;
+  brakeVisual = 0;
+
+  car: CarState;
+  route: Route | null = null;
+  progress: RouteProgress = { segIndex: 0, sAlong: 0, distToRoute: 0 };
+  roadInfo: NearestRoad = { dist: 18, onRoad: false, road: null, name: '' };
+  lastSafe = { x: 0, y: 0, heading: 0 };
+
+  skids: SkidMark[] = [];
+  smoke: SmokePuff[] = [];
+  sparks: Spark[] = [];
+
+  private keys = new Set<string>();
+  private virtual = { throttle: false, brake: false, left: false, right: false, handbrake: false };
+  private steerTarget = 0;
+  private steer = 0;
+  private routeCooldown = 0;
+  private offRouteTimer = 0;
+  private lastSafeTimer = 0;
+  private hudTimer = 0;
+  private lastCountdownLabel: string | null = null;
+  private lastTime = 0;
+  private raf = 0;
+  private destroyed = false;
+  private smokeAccum = 0;
+  private finishedEmitted = false;
+  private edgeToastArmed = true;
+  private splashResetScheduled = false;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    minimap: HTMLCanvasElement | null,
+    meta: CityMeta,
+    world: CityWorld,
+    weather: WeatherNow,
+    audio: AudioEngine,
+    opts: { paintIdx: number; skyMode: SkyMode },
+    callbacks: GameCallbacks,
+  ) {
+    this.canvas = canvas;
+    this.meta = meta;
+    this.world = world;
+    this.weather = weather;
+    this.audio = audio;
+    this.paintIdx = opts.paintIdx;
+    this.skyMode = opts.skyMode;
+    this.callbacks = callbacks;
+    this.missions = world.missions;
+    this.car = {
+      x: world.spawnX,
+      y: world.spawnY,
+      heading: world.spawnHeading,
+      vx: 0,
+      vy: 0,
+      steer: 0,
+      steerAngle: 0,
+      vf: 0,
+      vr: 0,
+    };
+    // Safety: if the spawn point clips a building, nudge it free
+    const fixed = world.resolveBuildingCollision(this.car.x, this.car.y, CAR_RADIUS);
+    if (fixed.hit) { this.car.x = fixed.x; this.car.y = fixed.y; }
+    this.lastSafe = { x: this.car.x, y: this.car.y, heading: this.car.heading };
+    this.roadInfo = world.nearestRoad(this.car.x, this.car.y);
+    this.recalcRoute(world.spawnNode);
+    // Face along the first leg of the route so the player never has to guess which way to pull out.
+    if (this.route && this.route.nodes.length >= 2) {
+      const n1 = this.route.nodes[1];
+      const dx = world.nodeX[n1] - this.car.x, dy = world.nodeY[n1] - this.car.y;
+      if (Math.hypot(dx, dy) > 1.5) {
+        this.car.heading = Math.atan2(dy, dx);
+        this.lastSafe = { x: this.car.x, y: this.car.y, heading: this.car.heading };
+      }
+    }
+    this.renderer = new Renderer(canvas, minimap, this);
+    this.audio.setWeather(this.weather ? weatherAmbience(this.weather) : 0);
+    this.emitHud(true);
+    window.addEventListener('keydown', this.onKeyDown, { passive: false });
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+  }
+
+  start() {
+    this.lastTime = performance.now();
+    this.lastCountdownLabel = '3';
+    this.callbacks.onCountdown('3');
+    this.audio.beep(false);
+    const tick = (now: number) => {
+      if (this.destroyed) return;
+      this.raf = requestAnimationFrame(tick);
+      const rawDt = (now - this.lastTime) / 1000;
+      this.lastTime = now;
+      const dt = clamp(rawDt, 0, 0.034);
+      if (!this.paused) this.update(dt);
+      this.renderer.render(dt);
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+
+  destroy() {
+    this.destroyed = true;
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    this.audio.stopEngine();
+    this.renderer.destroy();
+  }
+
+  setPaused(p: boolean) {
+    if (this.phase === 'finished') return;
+    this.paused = p;
+    if (p) this.keys.clear();
+    this.audio.setPaused(p);
+    if (!p) this.lastTime = performance.now();
+  }
+
+  setSkyMode(mode: SkyMode) {
+    this.skyMode = mode;
+  }
+
+  setPaint(idx: number) {
+    this.paintIdx = ((idx % 5) + 5) % 5;
+  }
+
+  setVirtualControl(name: 'throttle' | 'brake' | 'left' | 'right' | 'handbrake', down: boolean) {
+    this.virtual[name] = down;
+  }
+
+  isEffectiveDay(): boolean {
+    if (this.skyMode === 'day') return true;
+    if (this.skyMode === 'night') return false;
+    return this.weather.isDay;
+  }
+
+  currentTarget(): GameLandmark | null {
+    return this.missions[this.targetIndex] ?? null;
+  }
+
+  /* ------------------------------- Input ------------------------------- */
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA')) return;
+    if (this.paused) return;
+    const code = e.code;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) e.preventDefault();
+    if (e.repeat) return;
+    this.keys.add(code);
+    if (code === 'KeyR') this.resetCar();
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+  };
+
+  private onBlur = () => {
+    this.keys.clear();
+  };
+
+  private readInput(dt: number): InputState & { handbrake: boolean } {
+    let throttle = this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.virtual.throttle ? 1 : 0;
+    let brake = this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.virtual.brake ? 1 : 0;
+    let steer = (this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.virtual.right ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.virtual.left ? 1 : 0);
+    let handbrake = this.keys.has('Space') || this.virtual.handbrake;
+
+    // Gamepad (standard mapping)
+    try {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (const pad of pads) {
+        if (!pad || !pad.connected) continue;
+        const ax = pad.axes[0] ?? 0;
+        if (Math.abs(ax) > 0.14) steer = clamp(steer + ax, -1, 1);
+        const rt = pad.buttons[7]?.value ?? 0;
+        const lt = pad.buttons[6]?.value ?? 0;
+        if (rt > 0.08) throttle = Math.max(throttle, rt);
+        if (lt > 0.08) brake = Math.max(brake, lt);
+        if (pad.buttons[0]?.pressed || pad.buttons[1]?.pressed) handbrake = true;
+        break;
+      }
+    } catch {
+      /* ignore */
+    }
+
+    if (this.finishing) { throttle = 0; brake = 0; steer = 0; handbrake = false; }
+    this.steerTarget = steer;
+    const rate = Math.abs(steer) > 0.05 ? 7.5 : 10.5;
+    this.steer += (steer - this.steer) * damp(rate, dt);
+    if (Math.abs(this.steer) < 0.002) this.steer = 0;
+    return { throttle, brake, steer: this.steer, handbrake };
+  }
+
+  /* ------------------------------- Update ------------------------------- */
+
+  private update(dt: number) {
+    this.deliveryFlash = Math.max(0, this.deliveryFlash - dt);
+    this.shake = Math.max(0, this.shake - dt * 26);
+    this.edgeWarnT = Math.max(0, this.edgeWarnT - dt);
+    if (this.edgeWarnT === 0) this.edgeToastArmed = true;
+    this.routeCooldown = Math.max(0, this.routeCooldown - dt);
+
+    // Particles
+    this.updateParticles(dt);
+
+    if (this.phase === 'countdown') {
+      this.countdownT -= dt;
+      const label = this.countdownT > 1.9 ? '3' : this.countdownT > 1.2 ? '2' : this.countdownT > 0.5 ? '1' : 'GO!';
+      if (label !== this.lastCountdownLabel) {
+        this.lastCountdownLabel = label;
+        this.callbacks.onCountdown(label);
+        this.audio.beep(label === 'GO!');
+      }
+      if (this.countdownT <= 0.5) {
+        this.phase = 'driving';
+        this.goT = 0.95;
+        this.timeSec = 0;
+      }
+      this.hudTimer -= dt;
+      if (this.hudTimer <= 0) { this.emitHud(true); this.hudTimer = 0.085; }
+      return;
+    }
+
+    if (this.phase === 'finished') {
+      this.celebrateT += dt;
+      this.emitHud();
+      return;
+    }
+
+    // go banner timer
+    if (this.goT > 0) {
+      this.goT -= dt;
+      if (this.goT <= 0) this.callbacks.onCountdown(null);
+    }
+
+    if (this.splashT > 0) {
+      this.splashT -= dt;
+      if (this.splashT <= 0 && this.splashResetScheduled) {
+        this.splashResetScheduled = false;
+        this.respawnAtSafe();
+      }
+      this.emitHud();
+      this.audio.updateEngine(0, 0, false, 0, false, false);
+      return;
+    }
+
+    const input = this.readInput(dt);
+    this.throttleVisual = input.throttle;
+    this.brakeVisual = input.brake;
+
+    if (!this.finishing) this.timeSec += dt;
+
+    // Handle delivery pause timer
+    if (this.legPause > 0) {
+      this.legPause -= dt;
+      if (this.legPause <= 0) {
+        this.legPause = 0;
+        this.advanceTarget();
+      }
+    }
+
+    if (this.finishing) {
+      this.finishT -= dt;
+      if (this.finishT <= 0 && !this.finishedEmitted) {
+        this.finishedEmitted = true;
+        this.phase = 'finished';
+        this.celebrateT = 0;
+        this.audio.stopEngine();
+        this.audio.fanfare();
+        this.callbacks.onFinish(this.summary());
+        this.emitHud(true);
+        return;
+      }
+    }
+
+    this.stepPhysics(dt, input);
+
+    // Route / mission logic
+    if (!this.finishing) {
+      this.updateNavigation(dt);
+      if (this.legPause <= 0) this.checkArrival();
+    }
+
+    // Audio
+    const active = this.phase === 'driving' && !this.finishing && !this.paused;
+    this.audio.updateEngine(this.car.vf, input.throttle, input.brake > 0.05, this.driftIntensity * 5, !this.roadInfo.onRoad, active);
+
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) { this.emitHud(true); this.hudTimer = 0.085; }
+  }
+
+  private stepPhysics(dt: number, input: InputState & { handbrake: boolean }) {
+    const car = this.car;
+
+    // Steering geometry
+    const speedAbs = Math.abs(car.vf);
+    const onRoad = this.roadInfo.onRoad;
+    let maxSteer = 0.54 / (1 + Math.pow(speedAbs / 15.5, 1.45));
+    if (!onRoad) maxSteer *= 0.86;
+    car.steerAngle = input.steer * maxSteer;
+
+    // Yaw from front-wheel bicycle model
+    const yawRate = (car.vf / 2.68) * Math.tan(car.steerAngle);
+    const yawDelta = yawRate * dt;
+
+    // Decompose world velocity into car frame (current heading)
+    const fx = Math.cos(car.heading), fy = Math.sin(car.heading);
+    const rx = -fy, ry = fx;
+    let vf = car.vx * fx + car.vy * fy;
+    let vr = car.vx * rx + car.vy * ry;
+
+    // Longitudinal forces
+    let aLong = 0;
+    const sgn = Math.sign(vf);
+    const absV = Math.abs(vf);
+    const isReverse = vf < -0.4;
+
+    if (input.throttle > 0.01) {
+      if (vf < -0.6) {
+        aLong += 22 * input.throttle; // braking out of reverse
+      } else {
+        const ratio = clamp(vf / MAX_FWD, 0, 1.05);
+        const power = 1 - 0.68 * ratio * ratio;
+        aLong += 11.8 * input.throttle * power * (onRoad ? 1 : 0.68);
+      }
+    }
+    if (input.brake > 0.01) {
+      if (vf > 0.5) {
+        aLong -= 25 * input.brake;
+      } else if (vf > -MAX_REVERSE) {
+        aLong -= 6.8 * input.brake * (1 - 0.45 * clamp(-vf / MAX_REVERSE, 0, 1));
+      }
+    }
+
+    // Handbrake: locks rear wheels, lightly slows and drops lateral grip
+    const hb = input.handbrake && absV > 0.1;
+    if (hb) aLong -= sgn * 6.2;
+
+    // Passive drag & rolling resistance
+    if (input.throttle > 0.01 || input.brake > 0.01) {
+      aLong -= sgn * Math.min(absV / Math.max(dt, 1e-4), 0.22 + 0.03 * absV + 0.0012 * absV * absV);
+    } else {
+      const coastDecel = 0.85 + 0.045 * absV + 0.0012 * absV * absV;
+      aLong -= sgn * Math.min(absV / Math.max(dt, 1e-4), coastDecel);
+    }
+
+    // Off-road penalty
+    if (!onRoad) {
+      aLong -= sgn * Math.min(absV / Math.max(dt, 1e-4), 1.4 + 0.035 * absV);
+      if (absV > MAX_OFFROAD) aLong -= sgn * (absV - MAX_OFFROAD) * 3.2;
+    }
+
+    vf += aLong * dt;
+
+    // Stop tiny creep when neither pedal is pressed
+    if (Math.abs(vf) < 0.16 && input.throttle < 0.02 && input.brake < 0.02) vf = 0;
+    if (vf > MAX_FWD) vf = MAX_FWD + (vf - MAX_FWD) * 0.2;
+    if (vf < -MAX_REVERSE) vf = Math.max(-MAX_REVERSE, vf + 20 * dt);
+
+    // Lateral grip
+    const gripBase = weatherGrip(this.weather);
+    let gripRate = 9.2 * gripBase * (onRoad ? 1 : 0.7);
+    if (hb) gripRate = 1.55 * gripBase + 0.35;
+    // Slight grip loss at very high speed
+    gripRate *= 1 - 0.18 * clamp(absV / MAX_FWD, 0, 1);
+    vr *= Math.exp(-gripRate * dt);
+
+    // Recompose velocity in world with old heading, then rotate the car body
+    car.vx = fx * vf + rx * vr;
+    car.vy = fy * vf + ry * vr;
+    car.heading += yawDelta;
+    car.steer = input.steer;
+
+    // Move
+    let nx = car.x + car.vx * dt;
+    let ny = car.y + car.vy * dt;
+
+    // World boundary (soft)
+    const maxR = this.world.raw.radius + 205;
+    const dCenter = Math.hypot(nx, ny);
+    if (dCenter > maxR) {
+      const ux = nx / dCenter, uy = ny / dCenter;
+      nx = ux * maxR; ny = uy * maxR;
+      const outward = car.vx * ux + car.vy * uy;
+      if (outward > 0) { car.vx -= outward * ux * 1.1; car.vy -= outward * uy * 1.1; }
+      if (this.edgeToastArmed) {
+        this.edgeToastArmed = false;
+        this.edgeWarnT = 2.5;
+        this.callbacks.onToast({ eyebrow: 'MAP EDGE', title: 'End of the road', body: 'This city extract ends here — turn around and follow the route back.', tone: 'info' });
+      }
+    }
+
+    // Building collisions
+    const res = this.world.resolveBuildingCollision(nx, ny, CAR_RADIUS);
+    if (res.hit) {
+      nx = res.x; ny = res.y;
+      const vn = car.vx * res.nx + car.vy * res.ny;
+      if (vn < 0) {
+        const impact = -vn;
+        car.vx -= vn * res.nx * 1.12;
+        car.vy -= vn * res.ny * 1.12;
+        // extra scrub
+        car.vx *= 0.86; car.vy *= 0.86;
+        if (impact > 2.4) {
+          this.shake = Math.min(13, this.shake + impact * 0.85);
+          this.audio.crash(impact / 14);
+          this.spawnSparks(nx - res.nx * 1.5, ny - res.ny * 1.5, Math.min(9, Math.round(impact * 0.6)));
+        }
+      }
+    }
+    car.x = nx;
+    car.y = ny;
+
+    // Refresh car-frame components for HUD/effects
+    const fx2 = Math.cos(car.heading), fy2 = Math.sin(car.heading);
+    const rx2 = -fy2, ry2 = fx2;
+    car.vf = car.vx * fx2 + car.vy * fy2;
+    car.vr = car.vx * rx2 + car.vy * ry2;
+
+    // Surface query (used next frame + effects)
+    this.roadInfo = this.world.nearestRoad(car.x, car.y, 20);
+
+    // Drift detection & marks
+    const slip = Math.abs(car.vr);
+    const speed = Math.abs(car.vf);
+    const drifting = speed > 4.5 && (slip > 2.3 || (hb && speed > 5.5));
+    this.driftIntensity = drifting ? clamp((slip - 1.5) / 7) : Math.max(0, this.driftIntensity - dt * 4);
+    this.driftActive = drifting;
+    if (drifting) {
+      this.driftM += speed * dt;
+      this.smokeAccum += dt * (0.6 + Math.min(1.5, slip / 4));
+      // add skid marks at rear wheels
+      const cos = Math.cos(car.heading), sin = Math.sin(car.heading);
+      const rearX = car.x - cos * 1.28, rearY = car.y - sin * 1.28;
+      const sideX = -sin * 0.78, sideY = cos * 0.78;
+      for (const s of [-1, 1]) {
+        const wx = rearX + sideX * s, wy = rearY + sideY * s;
+        const last = this.lastSkid[s === -1 ? 0 : 1];
+        if (last && Math.hypot(wx - last.x, wy - last.y) > 0.25) {
+          this.skids.push({ x1: last.x, y1: last.y, x2: wx, y2: wy, life: 7, maxLife: 7 });
+          last.x = wx; last.y = wy;
+        } else if (!last) {
+          this.lastSkid[s === -1 ? 0 : 1] = { x: wx, y: wy };
+        }
+      }
+      if (this.skids.length > 300) this.skids.splice(0, this.skids.length - 300);
+    } else {
+      this.lastSkid[0] = null; this.lastSkid[1] = null;
+    }
+
+    // Track safe respawn point
+    this.lastSafeTimer -= dt;
+    if (this.roadInfo.onRoad && speed > 1.5 && this.lastSafeTimer <= 0) {
+      this.lastSafe = { x: car.x, y: car.y, heading: car.heading };
+      this.lastSafeTimer = 0.35;
+    }
+
+    // Water hazard
+    if (this.world.isWaterAt(car.x, car.y)) {
+      this.triggerSplash();
+      return;
+    }
+
+    // Stats
+    const dist = Math.hypot(car.vx, car.vy) * dt;
+    this.distanceM += dist;
+    const kmh = Math.abs(car.vf) * 3.6;
+    if (kmh > this.topSpeedKmh) this.topSpeedKmh = kmh;
+
+    // Continuous smoke while drifting
+    if (drifting && this.smokeAccum > 0.035) {
+      this.smokeAccum = 0;
+      const rxw = -Math.sin(car.heading), ryw = Math.cos(car.heading);
+      for (const s of [-1, 1]) {
+        this.smoke.push({
+          x: car.x - Math.cos(car.heading) * 1.35 + rxw * s * 0.8,
+          y: car.y - Math.sin(car.heading) * 1.35 + ryw * s * 0.8,
+          vx: rxw * s * 1.8 + (Math.random() - 0.5) * 1.2,
+          vy: ryw * s * 1.8 + (Math.random() - 0.5) * 1.2,
+          life: 0, maxLife: 0.7 + Math.random() * 0.5, size: 0.8 + Math.random() * 0.7,
+        });
+      }
+      if (this.smoke.length > 90) this.smoke.splice(0, this.smoke.length - 90);
+    }
+  }
+
+  private lastSkid: ({ x: number; y: number } | null)[] = [null, null];
+
+  private updateParticles(dt: number) {
+    for (let i = this.skids.length - 1; i >= 0; i--) {
+      this.skids[i].life -= dt;
+      if (this.skids[i].life <= 0) this.skids.splice(i, 1);
+    }
+    for (let i = this.smoke.length - 1; i >= 0; i--) {
+      const p = this.smoke[i];
+      p.life += dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= 0.95; p.vy *= 0.95;
+      if (p.life >= p.maxLife) this.smoke.splice(i, 1);
+    }
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const p = this.sparks[i];
+      p.life -= dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= 0.9; p.vy *= 0.9;
+      if (p.life <= 0) this.sparks.splice(i, 1);
+    }
+  }
+
+  private spawnSparks(x: number, y: number, count: number) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 3 + Math.random() * 9;
+      this.sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.25 + Math.random() * 0.3, maxLife: 0.55 });
+    }
+  }
+
+  /* ----------------------------- Navigation ----------------------------- */
+
+  recalcRoute(fromNode?: number) {
+    const target = this.currentTarget();
+    if (!target) { this.route = null; return; }
+    const from = fromNode ?? this.world.nearestReachableNode(this.car.x, this.car.y);
+    this.route = this.world.findRoute(from, target.node);
+    this.routeCooldown = 1.15;
+    this.offRouteTimer = 0;
+    if (this.route) {
+      this.progress = this.world.routeProgress(this.car.x, this.car.y, this.route);
+    } else {
+      this.progress = { segIndex: 0, sAlong: 0, distToRoute: 999 };
+    }
+  }
+
+  private updateNavigation(dt: number) {
+    const target = this.currentTarget();
+    if (!target) return;
+    if (!this.route) {
+      if (this.routeCooldown <= 0) this.recalcRoute();
+      return;
+    }
+    this.progress = this.world.routeProgress(this.car.x, this.car.y, this.route);
+    this.offRoute = this.progress.distToRoute > 23 && this.legPause <= 0;
+    if (this.offRoute && this.routeCooldown <= 0) {
+      this.offRouteTimer += dt;
+      if (this.offRouteTimer > 0.5) {
+        this.recalcRoute();
+      }
+    } else {
+      this.offRouteTimer = Math.max(0, this.offRouteTimer - dt * 0.5);
+    }
+  }
+
+  private checkArrival() {
+    const target = this.currentTarget();
+    if (!target || this.legPause > 0 || this.finishing) return;
+    const d = Math.hypot(this.car.x - target.roadX, this.car.y - target.roadY);
+    if (d <= ARRIVAL_RADIUS) {
+      this.deliverCurrent(target);
+    }
+  }
+
+  private deliverCurrent(target: GameLandmark) {
+    this.legPause = 1.25;
+    this.deliveryFlash = 1;
+    this.audio.chime();
+    const n = this.targetIndex + 1;
+    const total = this.missions.length;
+    this.callbacks.onToast({
+      eyebrow: `POSTCARD ${n} OF ${total} · DELIVERED`,
+      title: target.name,
+      body: target.blurb,
+      tone: 'good',
+    });
+    // little celebratory shake on delivery (positive)
+    this.shake = Math.min(4, this.shake + 1.5);
+    this.emitHud(true);
+  }
+
+  private advanceTarget() {
+    const total = this.missions.length;
+    this.targetIndex++;
+    this.offRoute = false;
+    this.offRouteTimer = 0;
+    this.callbacks.onMissionAdvance({ index: this.targetIndex, total, done: this.targetIndex >= total });
+    if (this.targetIndex >= total) {
+      this.finishing = true;
+      this.finishT = 1.65;
+      this.celebrateT = 0.001;
+      this.route = null;
+      this.emitHud(true);
+      return;
+    }
+    this.recalcRoute();
+    this.emitHud(true);
+  }
+
+  private summary(): DriveSummary {
+    return {
+      cityId: this.meta.id,
+      cityName: this.meta.name,
+      timeSec: this.timeSec,
+      distanceM: this.distanceM,
+      topSpeedKmh: this.topSpeedKmh,
+      driftM: this.driftM,
+      resets: this.resets,
+      landmarks: this.missions.map((m) => ({ name: m.name, local: m.local })),
+    };
+  }
+
+  /* ----------------------------- Reset / hazards ----------------------------- */
+
+  private triggerSplash() {
+    if (this.splashT > 0 || this.splashResetScheduled) return;
+    this.splashT = 1.15;
+    this.splashResetScheduled = true;
+    this.resets++;
+    this.car.vx = 0; this.car.vy = 0; this.car.vf = 0; this.car.vr = 0;
+    this.audio.splash();
+    this.shake = Math.max(this.shake, 5);
+    this.callbacks.onToast({ eyebrow: 'SPLASH', title: 'Into the water!', body: 'No amphibious mode on this trip — back to the last dry stretch of road.', tone: 'warn' });
+  }
+
+  private respawnAtSafe() {
+    this.car.x = this.lastSafe.x;
+    this.car.y = this.lastSafe.y;
+    this.car.heading = this.lastSafe.heading;
+    this.car.vx = 0; this.car.vy = 0; this.car.vf = 0; this.car.vr = 0; this.car.steer = 0; this.steer = 0;
+    this.roadInfo = this.world.nearestRoad(this.car.x, this.car.y);
+    this.recalcRoute();
+    this.emitHud(true);
+  }
+
+  /** Manual reset (R key / touch button): hop to the nearest comfortable street in the drivable network. */
+  resetCar() {
+    if (this.phase !== 'driving' || this.finishing || this.splashT > 0) return;
+    const node = this.world.nearestComfortableNode(this.car.x, this.car.y);
+    if (node < 0) return;
+    const nx = this.world.nodeX[node], ny = this.world.nodeY[node];
+    // Prefer heading toward the current target if close, else align with previous heading via an adjacent road edge
+    let heading = this.car.heading;
+    const target = this.currentTarget();
+    let bestScore = -Infinity;
+    for (const e of this.world.adj[node]) {
+      const ex = this.world.nodeX[e.to], ey = this.world.nodeY[e.to];
+      const ang = Math.atan2(ey - ny, ex - nx);
+      const align = Math.cos(angleDelta(this.car.heading, ang));
+      let toward = 0;
+      if (target) {
+        const ta = Math.atan2(target.roadY - ny, target.roadX - nx);
+        toward = Math.cos(angleDelta(ang, ta));
+      }
+      const score = align * 0.6 + toward * 0.8 - e.cls * 0.02;
+      if (score > bestScore) { bestScore = score; heading = ang; }
+    }
+    this.car.x = nx; this.car.y = ny; this.car.heading = heading;
+    this.car.vx = 0; this.car.vy = 0; this.car.vf = 0; this.car.vr = 0; this.car.steer = 0; this.steer = 0;
+    this.steerTarget = 0;
+    this.lastSafe = { x: nx, y: ny, heading };
+    this.roadInfo = this.world.nearestRoad(nx, ny);
+    this.resets++;
+    this.recalcRoute();
+    // Face along the first route segment, not merely "roughly towards" the landmark — dual carriageways and
+    // curving old towns otherwise tempt the player (and autopilots) into an impossible U-turn.
+    if (this.route && this.route.nodes.length >= 2) {
+      const n1 = this.route.nodes[1];
+      const rdx = this.world.nodeX[n1] - nx, rdy = this.world.nodeY[n1] - ny;
+      if (Math.hypot(rdx, rdy) > 1.5) {
+        heading = Math.atan2(rdy, rdx);
+        this.car.heading = heading;
+        this.lastSafe = { x: nx, y: ny, heading };
+      }
+    }
+    this.shake = 0;
+    this.deliveryFlash = Math.max(this.deliveryFlash, 0.25);
+    this.callbacks.onToast({ eyebrow: 'RECOVERED', title: 'Back on the road', body: 'Repositioned onto the nearest street. Follow the coral line.', tone: 'info' });
+    this.emitHud(true);
+  }
+
+  /* ------------------------------- HUD ------------------------------- */
+
+  private computeInstruction(): HudState['instruction'] {
+    const target = this.currentTarget();
+    if (!target) return { type: 'arrive', distance: 0, text: 'Route complete' };
+    if (this.finishing) return { type: 'arrive', distance: 0, text: 'All postcards delivered' };
+    if (this.legPause > 0) return { type: 'arrive', distance: 0, text: 'Postcard delivered!' };
+    if (!this.route) {
+      return { type: 'straight', distance: Math.hypot(target.roadX - this.car.x, target.roadY - this.car.y), text: `Head for ${target.name}` };
+    }
+    const pts = this.route.pts;
+    const n = pts.length / 2;
+    const prog = this.progress;
+    if (prog.distToRoute > 22) {
+      return { type: 'rejoin', distance: prog.distToRoute, text: 'Rejoin the coral route' };
+    }
+    // prefix lengths
+    const prefix = new Array<number>(n).fill(0);
+    for (let i = 1; i < n; i++) prefix[i] = prefix[i - 1] + Math.hypot(pts[i * 2] - pts[(i - 1) * 2], pts[i * 2 + 1] - pts[(i - 1) * 2 + 1]);
+    const total = prefix[n - 1];
+    const s = clamp(prog.sAlong, 0, total);
+    const remaining = total - s;
+    const startSeg = Math.min(Math.max(prog.segIndex >> 1, 0), Math.max(0, n - 2));
+    for (let i = startSeg; i + 2 < n; i++) {
+      const inX = pts[(i + 1) * 2] - pts[i * 2], inY = pts[(i + 1) * 2 + 1] - pts[i * 2 + 1];
+      const outX = pts[(i + 2) * 2] - pts[(i + 1) * 2], outY = pts[(i + 2) * 2 + 1] - pts[(i + 1) * 2 + 1];
+      if (Math.hypot(inX, inY) < 0.05 || Math.hypot(outX, outY) < 0.05) continue;
+      const cross = inX * outY - inY * outX;
+      const dot = inX * outX + inY * outY;
+      const ang = Math.atan2(cross, dot);
+      const dToNode = prefix[i + 1] - s;
+      if (Math.abs(ang) > 0.52 && dToNode > 10) {
+        const type: 'left' | 'right' = ang > 0 ? 'right' : 'left';
+        const road = this.world.edgeRoadName(this.route.nodes[i + 1], this.route.nodes[i + 2]);
+        return {
+          type, distance: dToNode, road: road || undefined,
+          text: road ? `Turn ${type} onto ${road}` : `Turn ${type} ahead`,
+        };
+      }
+    }
+    if (remaining < 28 || Math.hypot(this.car.x - target.roadX, this.car.y - target.roadY) < 24) {
+      return { type: 'arrive', distance: remaining, text: `Arrive at ${target.name}` };
+    }
+    let road = '';
+    if (startSeg + 1 < n) road = this.world.edgeRoadName(this.route.nodes[startSeg], this.route.nodes[startSeg + 1]);
+    return {
+      type: 'straight', distance: remaining, road: road || undefined,
+      text: road ? `Continue on ${road}` : 'Continue straight',
+    };
+  }
+
+  emitHud(force = false) {
+    const target = this.currentTarget();
+    const instruction = this.computeInstruction();
+    let targetDist = 0;
+    if (target) {
+      if (this.legPause > 0 || this.finishing) targetDist = 0;
+      else if (this.route) targetDist = Math.max(0, this.route.length - clamp(this.progress.sAlong, 0, this.route.length));
+      else targetDist = Math.hypot(target.roadX - this.car.x, target.roadY - this.car.y);
+    }
+    const vf = this.car.vf;
+    const kmh = Math.abs(vf) * 3.6;
+    const gear: HudState['gear'] = vf < -0.4 ? 'R' : Math.abs(vf) < 0.2 && this.throttleVisual < 0.05 && this.brakeVisual < 0.05 ? 'N' : 'D';
+    const hud: HudState = {
+      speedKmh: Math.round(kmh),
+      gear,
+      roadName: this.roadInfo.onRoad && this.roadInfo.road ? this.roadInfo.road.name || 'Unnamed street' : 'Off-road',
+      onRoad: this.roadInfo.onRoad,
+      drift: this.driftActive,
+      timeSec: this.timeSec,
+      targetIndex: this.targetIndex,
+      targetCount: this.missions.length,
+      targetName: target?.name ?? '',
+      targetSub: target?.local,
+      targetDistM: targetDist,
+      delivered: Math.min(this.missions.length, this.targetIndex + (this.legPause > 0 || this.finishing ? 1 : 0)),
+      instruction,
+      offRoute: this.offRoute,
+      localTime: '',
+      weather: this.weather,
+      isDay: this.isEffectiveDay(),
+    };
+    void force;
+    this.callbacks.onHud(hud);
+  }
+
+}
+
+function weatherAmbience(w: WeatherNow): number {
+  switch (w.condition) {
+    case 'thunder': return 2.4;
+    case 'rain': return 1.8;
+    case 'snow': return 0.9;
+    case 'drizzle': return 0.8;
+    default: return 0.15;
+  }
+}

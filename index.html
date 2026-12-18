@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#14332D" />
+    <meta name="description" content="WorldDrive — drive real streets around the world using live OpenStreetMap data and real weather. No install, just pick a city and go." />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>WorldDrive — Drive the real world</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- ============================== HOME / ATLAS ============================== -->
+      <section id="screen-home" class="screen home" aria-label="WorldDrive atlas">
+        <header class="home-header">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 44 44" width="40" height="40" fill="none">
+                <circle cx="22" cy="22" r="20" fill="#F2552C" />
+                <circle cx="22" cy="22" r="20" stroke="#14332D" stroke-width="2.5" />
+                <circle cx="22" cy="22" r="12.5" stroke="#FFF6E8" stroke-width="2.2" />
+                <circle cx="22" cy="22" r="3.6" fill="#FFF6E8" />
+                <path d="M22 9.5v7M22 27.5v7M9.5 22h7M27.5 22h7" stroke="#FFF6E8" stroke-width="2.4" stroke-linecap="round" />
+                <path d="M16 26.5c1.8-3 9.7-3.2 12-6.5 1.3 4.2-2.6 9.2-7 9.2-2.2 0-3.8-1-5-2.7z" fill="#14332D" />
+              </svg>
+            </span>
+            <div class="brand-text">
+              <span class="brand-name">World<b>Drive</b></span>
+              <span class="brand-sub">The open-road atlas</span>
+            </div>
+          </div>
+          <div class="header-right">
+            <div class="live-pill" title="Streets come from OpenStreetMap. Weather comes from Open-Meteo.">
+              <span class="live-dot"></span>
+              <span>LIVE DATA</span>
+              <span class="live-sep">/</span>
+              <span class="live-src">OPENSTREETMAP + OPEN-METEO</span>
+            </div>
+            <div class="header-stat">
+              <span class="header-stat-label">Passport</span>
+              <b id="header-stamped">0</b><span>/ 10 stamped</span>
+            </div>
+          </div>
+        </header>
+
+        <main class="home-main">
+          <aside class="home-rail">
+            <div class="hero">
+              <div class="eyebrow"><span class="eyebrow-line"></span> REAL STREETS · REAL SKIES · ZERO CARGO</div>
+              <h1>Drive the<br /><em>real</em> world.</h1>
+              <p class="hero-copy">
+                Pick a city, follow the coral line and deliver three postcards along streets pulled from OpenStreetMap — under that city's live sky. No downloads, no fake maps, no wrong side of the road.
+              </p>
+              <div class="hero-chips">
+                <span class="mini-chip"><b>10</b> cities</span>
+                <span class="mini-chip"><b>6</b> continents</span>
+                <span class="mini-chip"><b>100%</b> real streets</span>
+              </div>
+            </div>
+
+            <section class="passport" aria-label="Passport stamps">
+              <div class="section-head">
+                <h3>Your passport</h3>
+                <span id="passport-note">10 cities await a stamp</span>
+              </div>
+              <div id="passport-stamps" class="stamps"></div>
+            </section>
+
+            <div class="rail-grid">
+              <section class="how-card">
+                <div class="section-head"><h3>How it works</h3></div>
+                <ol class="how-list">
+                  <li><span>01</span><div><b>Choose a city</b><p>or type any town on Earth for a live OSM fetch.</p></div></li>
+                  <li><span>02</span><div><b>Follow the route</b><p>Real turn-by-turn directions over real streets.</p></div></li>
+                  <li><span>03</span><div><b>Deliver 3 postcards</b><p>Real landmarks stamp your passport.</p></div></li>
+                </ol>
+              </section>
+              <section class="garage-card">
+                <div class="section-head"><h3>The paint shop</h3></div>
+                <div class="garage-inner">
+                  <div class="paint-preview">
+                    <canvas id="paint-preview-canvas" width="240" height="120" aria-hidden="true"></canvas>
+                  </div>
+                  <div class="garage-side">
+                    <div id="paint-swatches" class="swatches" role="group" aria-label="Car paint"></div>
+                    <div id="paint-name" class="paint-name">Sunset Coral</div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <footer class="rail-foot">
+              <p>Streets © OpenStreetMap contributors (ODbL). Weather data by Open-Meteo. Built for the joy of driving nowhere in particular.</p>
+            </footer>
+          </aside>
+
+          <section class="home-stage">
+            <div class="map-panel">
+              <div class="map-top">
+                <div class="map-caption">
+                  <span class="map-caption-title">World Atlas</span>
+                  <span class="map-caption-sub">10 cities · six continents · one tank of curiosity</span>
+                </div>
+                <form id="search-form" class="map-search" autocomplete="off">
+                  <span class="search-icon" id="search-icon"></span>
+                  <input id="search-input" type="text" placeholder="Or type any city on Earth…" aria-label="Search any city on Earth" maxlength="80" />
+                  <button type="submit" id="search-btn" aria-label="Drive in this city">Go</button>
+                </form>
+              </div>
+              <div id="world-map" class="world-map"></div>
+              <div class="map-legend">
+                <span><i class="legend-dot legend-done"></i> Stamped</span>
+                <span><i class="legend-dot legend-todo"></i> Ready to drive</span>
+                <span class="legend-tip">Hover a pin for its local weather</span>
+              </div>
+              <div id="search-error" class="search-error" role="status" hidden></div>
+            </div>
+
+            <article id="city-card" class="city-card" aria-live="polite"></article>
+          </section>
+        </main>
+      </section>
+
+      <!-- ============================== GAME ============================== -->
+      <section id="screen-game" class="screen game" hidden aria-label="Driving game">
+        <div class="game-stage">
+          <canvas id="game-canvas" aria-label="Top-down driving view of the city"></canvas>
+        </div>
+
+        <div id="hud" class="hud">
+          <div class="hud-topleft">
+            <button id="btn-exit" class="hud-round-btn" title="Back to the atlas" aria-label="Back to the atlas"></button>
+            <div class="hud-city-pill">
+              <div class="hud-city-name" id="hud-city">Paris</div>
+              <div class="hud-city-sub" id="hud-city-sub">France · 03:42 local</div>
+            </div>
+          </div>
+
+          <div class="hud-topright">
+            <div class="hud-weather" id="hud-weather"></div>
+            <button id="btn-sound" class="hud-round-btn" title="Toggle sound" aria-label="Toggle sound"></button>
+            <button id="btn-sky" class="hud-round-btn hud-sky-btn" title="Toggle lighting: live local time / daylight" aria-label="Toggle lighting"></button>
+            <button id="btn-pause" class="hud-round-btn" title="Pause" aria-label="Pause"></button>
+          </div>
+
+          <div class="mission-card" id="mission-card">
+            <div class="mission-head">
+              <span class="mission-eyebrow" id="mission-eyebrow">POSTCARD 1 OF 3</span>
+              <div class="mission-pips" id="mission-pips" aria-hidden="true"></div>
+            </div>
+            <div class="mission-title-row">
+              <span class="mission-pin" id="mission-pin"></span>
+              <div>
+                <div class="mission-target" id="mission-target">—</div>
+                <div class="mission-sub" id="mission-sub"></div>
+              </div>
+            </div>
+            <div class="mission-meta">
+              <span class="meta-item" id="mission-dist"></span>
+              <span class="meta-dot">•</span>
+              <span class="meta-item" id="mission-timer">00:00</span>
+              <span class="mission-road" id="mission-road"></span>
+            </div>
+            <div class="turn-row" id="turn-row">
+              <span class="turn-icon" id="turn-icon"></span>
+              <span class="turn-text" id="turn-text">Follow the coral line</span>
+              <span class="turn-dist" id="turn-dist"></span>
+            </div>
+          </div>
+
+          <div class="speedo" id="speedo">
+            <div class="speedo-top">
+              <span class="speedo-label">SPEED</span>
+              <span class="speedo-road" id="speedo-road">—</span>
+            </div>
+            <div class="speedo-main">
+              <span class="speedo-num" id="speedo-num">0</span>
+              <div class="speedo-side">
+                <span class="speedo-unit">km/h</span>
+                <span class="speedo-gear" id="speedo-gear">N</span>
+              </div>
+            </div>
+            <div class="speedo-bar"><i id="speedo-fill"></i><span class="tick t50"></span><span class="tick t100"></span></div>
+            <div class="speedo-flags">
+              <span class="flag-chip drift-chip" id="drift-chip">DRIFT</span>
+              <span class="flag-chip offroad-chip" id="offroad-chip">OFF-ROAD</span>
+            </div>
+          </div>
+
+          <div class="minimap-wrap" id="minimap-wrap">
+            <canvas id="minimap" width="300" height="300" aria-label="Minimap"></canvas>
+            <div class="minimap-caption">LOCAL</div>
+          </div>
+          <div class="hud-attrib">Streets © OpenStreetMap contributors · Weather by Open-Meteo</div>
+
+          <div class="hud-hints" id="hud-hints">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive</span>
+            <span><kbd>Space</kbd> handbrake</span>
+            <span><kbd>R</kbd> recover</span>
+            <span><kbd>Esc</kbd> pause</span>
+          </div>
+
+          <div class="touch-controls" id="touch-controls" aria-hidden="true">
+            <div class="touch-left">
+              <button class="touch-btn" data-control="left" aria-label="Steer left"></button>
+              <button class="touch-btn" data-control="right" aria-label="Steer right"></button>
+            </div>
+            <div class="touch-right">
+              <div class="touch-stack">
+                <button class="touch-btn touch-small" id="touch-reset" aria-label="Recover onto nearest road"></button>
+                <button class="touch-btn touch-small" data-control="handbrake" aria-label="Handbrake"></button>
+              </div>
+              <div class="touch-pedals">
+                <button class="touch-btn touch-brake" data-control="brake" aria-label="Brake and reverse"></button>
+                <button class="touch-btn touch-gas" data-control="throttle" aria-label="Accelerate"></button>
+              </div>
+            </div>
+          </div>
+
+          <div id="countdown" class="countdown" aria-live="assertive"></div>
+          <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+        </div>
+
+        <!-- Pause modal -->
+        <div id="pause-overlay" class="modal-overlay" hidden>
+          <div class="modal-card pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+            <button class="modal-close" id="pause-close" aria-label="Resume driving"></button>
+            <div class="eyebrow"><span class="eyebrow-line"></span> ENGINE IDLING</div>
+            <h2 id="pause-title">Paused in <em id="pause-city">Paris</em>.</h2>
+            <p class="modal-copy" id="pause-weather-line">Take a breath. The streets aren't going anywhere.</p>
+            <div class="pause-options">
+              <div class="option-row">
+                <div><b>Lighting</b><span id="pause-sky-note">Live local sky from Open-Meteo</span></div>
+                <div class="segmented" id="pause-sky-toggle" role="group" aria-label="Lighting">
+                  <button data-sky="live" type="button">Live sky</button>
+                  <button data-sky="day" type="button">Daylight</button>
+                  <button data-sky="night" type="button">Night</button>
+                </div>
+              </div>
+              <div class="option-row">
+                <div><b>Sound</b><span>Procedural engine, tyres &amp; weather</span></div>
+                <div class="segmented" id="pause-sound-toggle" role="group" aria-label="Sound">
+                  <button data-sound="on" type="button">On</button>
+                  <button data-sound="off" type="button">Off</button>
+                </div>
+              </div>
+            </div>
+            <div class="pause-controls-grid">
+              <div><kbd>W</kbd> / <kbd>↑</kbd><span>Accelerate</span></div>
+              <div><kbd>S</kbd> / <kbd>↓</kbd><span>Brake · reverse</span></div>
+              <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd><span>Steer</span></div>
+              <div><kbd>Space</kbd><span>Handbrake drift</span></div>
+              <div><kbd>R</kbd><span>Recover onto nearest road</span></div>
+              <div><kbd>Esc</kbd><span>Pause / resume</span></div>
+            </div>
+            <div class="modal-actions">
+              <button class="btn btn-primary" id="btn-resume">Resume drive</button>
+              <button class="btn btn-secondary" id="btn-restart">Restart from scratch</button>
+              <button class="btn btn-ghost" id="btn-pause-exit">Back to atlas</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Finish modal -->
+        <div id="finish-overlay" class="modal-overlay" hidden>
+          <div class="modal-card finish-card" role="dialog" aria-modal="true" aria-labelledby="finish-title">
+            <div class="finish-stamp" id="finish-stamp">
+              <div class="stamp-ring">
+                <span class="stamp-top">WORLD DRIVE · POSTCARD DELIVERED</span>
+                <b id="finish-code">PAR</b>
+                <span class="stamp-bottom">STAMPED · OPENSTREETMAP</span>
+              </div>
+            </div>
+            <div class="eyebrow"><span class="eyebrow-line"></span> CITY STAMPED</div>
+            <h2 id="finish-title"><span id="finish-city">Paris</span> is in the books.</h2>
+            <p class="modal-copy" id="finish-copy">Three postcards delivered. The atlas has a fresh stamp.</p>
+            <div class="finish-stats" id="finish-stats"></div>
+            <div class="finish-landmarks" id="finish-landmarks"></div>
+            <div class="modal-actions">
+              <button class="btn btn-primary" id="btn-next-city">Next stop <span id="next-city-label"></span></button>
+              <button class="btn btn-secondary" id="btn-drive-again">Drive again</button>
+              <button class="btn btn-ghost" id="btn-finish-atlas">Back to atlas</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== LOADING ============================== -->
+      <div id="loading-overlay" class="loading-overlay" hidden>
+        <div class="loader-inner">
+          <div class="loader-kicker" id="loader-kicker">PREPARING THE STREETS</div>
+          <h2 class="loader-title" id="loader-title">Paris</h2>
+          <div class="loader-road" aria-hidden="true">
+            <svg viewBox="0 0 320 64" width="320" height="64" fill="none">
+              <path d="M2 48 C 60 48, 70 14, 130 14 S 210 52, 262 34 S 305 22, 318 22" stroke="#FFF6E8" stroke-opacity=".25" stroke-width="14" stroke-linecap="round" />
+              <path class="loader-dash" d="M2 48 C 60 48, 70 14, 130 14 S 210 52, 262 34 S 305 22, 318 22" stroke="#F2552C" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="10 14" />
+            </svg>
+            <i class="loader-dot"></i>
+          </div>
+          <p class="loader-status" id="loader-status">Pulling real streets from OpenStreetMap…</p>
+          <div class="loader-bar"><i id="loader-bar-fill"></i></div>
+          <button type="button" id="loader-cancel" class="loader-cancel" hidden>Cancel live fetch</button>
+          <p class="loader-attrib">Streets © OpenStreetMap contributors · Weather by Open-Meteo</p>
+        </div>
+      </div>
+
+      <div id="sr-live" class="sr-only" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
