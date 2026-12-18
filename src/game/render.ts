@@ -3,12 +3,15 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Condition } from '../types';
+import type { ParkedCar } from './world';
 import type { Game } from './engine';
 import { CityScene } from './city3d';
-import { CAR_PAINTS, buildCarModel, animateCarModel, type BuiltCar } from './carModel';
+import { CAR_PAINTS, buildCarModel, animateCarModel, buildTrafficVariant, type BuiltCar } from './carModel';
 import { TRAFFIC_COLORS } from './traffic';
 import { TAU, angleDelta, clamp, damp, lerp, rand, smoothstep } from '../utils';
 
@@ -49,17 +52,17 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   if (hit) return hit;
 
   const base: ThemeCfg = {
-    zenith: col('#26699d'), mid: col('#6daac5'), horizon: col('#f2d3ac'), cloudColor: col('#fff1de'), cloud: 0.3,
-    sunDir: new THREE.Vector3(0.48, 0.52, 0.4).normalize(), sunColor: col('#ffe4bd'), sunIntensity: 2.35,
-    hemiSky: col('#a9d0ee'), hemiGround: col('#8f7d68'), hemiIntensity: 0.48, exposure: 0.92,
-    fogColor: col('#e2ceb7'), fogDensity: 0.0018, bloom: 0.22, bloomThreshold: 1.12, bloomRadius: 0.3, moon: 0,
-    lampsOn: false, envGround: col('#776b5b'), headlights: false,
+    zenith: col('#245fa6'), mid: col('#5d9bcf'), horizon: col('#b8d2e7'), cloudColor: col('#ffffff'), cloud: 0.31,
+    sunDir: new THREE.Vector3(0.46, 0.6, 0.36).normalize(), sunColor: col('#fff1db'), sunIntensity: 3.15,
+    hemiSky: col('#a6c9f0'), hemiGround: col('#8c8070'), hemiIntensity: 0.86, exposure: 1.0,
+    fogColor: col('#c4d7e5'), fogDensity: 0.00112, bloom: 0.15, bloomThreshold: 1.06, bloomRadius: 0.3, moon: 0,
+    lampsOn: false, envGround: col('#7b7062'), headlights: false,
   };
   const nightBase: ThemeCfg = {
-    zenith: col('#030712'), mid: col('#0a1730'), horizon: col('#1a2e4b'), cloudColor: col('#263650'), cloud: 0.24,
-    sunDir: new THREE.Vector3(0.36, 0.56, 0.32).normalize(), sunColor: col('#9fb8ff'), sunIntensity: 0.52,
-    hemiSky: col('#334d84'), hemiGround: col('#121a2c'), hemiIntensity: 0.6, exposure: 1.14,
-    fogColor: col('#0b1627'), fogDensity: 0.0028, bloom: 0.56, bloomThreshold: 1.02, bloomRadius: 0.38, moon: 1,
+    zenith: col('#030812'), mid: col('#08182d'), horizon: col('#17304f'), cloudColor: col('#2a3b55'), cloud: 0.25,
+    sunDir: new THREE.Vector3(0.36, 0.52, 0.32).normalize(), sunColor: col('#a7c0ff'), sunIntensity: 0.42,
+    hemiSky: col('#46649c'), hemiGround: col('#1e283b'), hemiIntensity: 0.78, exposure: 1.14,
+    fogColor: col('#0d1a2d'), fogDensity: 0.0019, bloom: 0.48, bloomThreshold: 1.03, bloomRadius: 0.38, moon: 1,
     lampsOn: true, envGround: col('#060b14'), headlights: true,
   };
   const set = (o: Partial<ThemeCfg>) => Object.assign(base, o);
@@ -67,25 +70,25 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   if (day) {
     switch (cond) {
       case 'partly':
-        set({ cloud: 0.55, zenith: col('#3373a1'), mid: col('#82b1c8'), horizon: col('#eed4b7'), cloudColor: col('#f6f2ea'), sunIntensity: 1.95, hemiIntensity: 0.52, fogColor: col('#ddcdb9'), fogDensity: 0.0022, bloom: 0.18 });
+        set({ cloud: 0.54, zenith: col('#2c69ad'), mid: col('#6aa2cf'), horizon: col('#c6d6e2'), cloudColor: col('#f7f8f8'), sunIntensity: 2.6, hemiIntensity: 0.92, fogColor: col('#cad8e2'), fogDensity: 0.00145, bloom: 0.14 });
         break;
       case 'overcast':
-        set({ zenith: col('#526974'), mid: col('#83959b'), horizon: col('#bdc5c1'), cloudColor: col('#bac3c6'), cloud: 0.88, sunDir: new THREE.Vector3(0.2, 0.8, 0.1).normalize(), sunColor: col('#eef0ea'), sunIntensity: 0.7, hemiSky: col('#ccd9de'), hemiGround: col('#858d89'), hemiIntensity: 0.72, exposure: 0.9, fogColor: col('#b3bdbb'), fogDensity: 0.0045, bloom: 0.15, lampsOn: true, headlights: true });
+        set({ zenith: col('#5f778c'), mid: col('#8a9eae'), horizon: col('#c2ced7'), cloudColor: col('#d4dce2'), cloud: 0.92, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunColor: col('#eef1f4'), sunIntensity: 0.9, hemiSky: col('#c8d6e1'), hemiGround: col('#878f97'), hemiIntensity: 1.02, exposure: 0.98, fogColor: col('#b9c6cf'), fogDensity: 0.0021, bloom: 0.13, lampsOn: true, headlights: true, envGround: col('#68727c') });
         break;
       case 'fog':
-        set({ zenith: col('#788c95'), mid: col('#a0afb2'), horizon: col('#c8cfcb'), cloudColor: col('#c1c9c7'), cloud: 0.82, sunIntensity: 0.5, hemiSky: col('#ccd6d8'), hemiGround: col('#8f9794'), hemiIntensity: 0.8, exposure: 0.88, fogColor: col('#bfc8c4'), fogDensity: 0.014, bloom: 0.12, lampsOn: true, headlights: true });
+        set({ zenith: col('#8598a5'), mid: col('#a8b7c1'), horizon: col('#d0d8dc'), cloudColor: col('#d5dcdf'), cloud: 0.85, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunIntensity: 0.55, hemiSky: col('#d1dade'), hemiGround: col('#929a9f'), hemiIntensity: 0.96, exposure: 0.95, fogColor: col('#c2cdd3'), fogDensity: 0.0105, bloom: 0.12, lampsOn: true, headlights: true, envGround: col('#737c83') });
         break;
       case 'drizzle':
-        set({ zenith: col('#566f7e'), mid: col('#8498a1'), horizon: col('#b4c0c1'), cloudColor: col('#aab7ba'), cloud: 0.88, sunIntensity: 0.7, hemiSky: col('#bfcfd4'), hemiGround: col('#758285'), hemiIntensity: 0.72, exposure: 0.88, fogColor: col('#a4b1b3'), fogDensity: 0.006, bloom: 0.14, lampsOn: true, headlights: true });
+        set({ zenith: col('#587286'), mid: col('#879ca9'), horizon: col('#bbc9d1'), cloudColor: col('#c8d1d7'), cloud: 0.9, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunColor: col('#e3e8eb'), sunIntensity: 0.65, hemiSky: col('#c2d1da'), hemiGround: col('#7d8891'), hemiIntensity: 1.0, exposure: 0.95, fogColor: col('#a6b5bf'), fogDensity: 0.0038, bloom: 0.14, lampsOn: true, headlights: true, envGround: col('#63707a') });
         break;
       case 'rain':
-        set({ zenith: col('#455e6e'), mid: col('#718690'), horizon: col('#9fadb0'), cloudColor: col('#919fa7'), cloud: 0.95, sunColor: col('#dbe4e4'), sunIntensity: 0.45, hemiSky: col('#b4c5cd'), hemiGround: col('#64747a'), hemiIntensity: 0.72, exposure: 0.86, fogColor: col('#8c9ca2'), fogDensity: 0.0068, bloom: 0.17, lampsOn: true, headlights: true });
+        set({ zenith: col('#42586b'), mid: col('#637b8c'), horizon: col('#94a6b3'), cloudColor: col('#7f909e'), cloud: 0.96, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunColor: col('#d9e3e8'), sunIntensity: 0.4, hemiSky: col('#aebfcc'), hemiGround: col('#66747f'), hemiIntensity: 0.96, exposure: 0.93, fogColor: col('#7f909d'), fogDensity: 0.005, bloom: 0.19, lampsOn: true, headlights: true, envGround: col('#4d5a65') });
         break;
       case 'thunder':
-        set({ zenith: col('#27343f'), mid: col('#4a5a65'), horizon: col('#74828a'), cloudColor: col('#5e6d76'), cloud: 0.99, sunIntensity: 0.3, hemiSky: col('#9fb1bc'), hemiGround: col('#535f65'), hemiIntensity: 0.56, exposure: 0.82, fogColor: col('#67767e'), fogDensity: 0.0095, bloom: 0.2, lampsOn: true, headlights: true });
+        set({ zenith: col('#1f2b38'), mid: col('#3a4a5a'), horizon: col('#647380'), cloudColor: col('#4f5f6d'), cloud: 0.99, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunColor: col('#d6e2eb'), sunIntensity: 0.28, hemiSky: col('#8fa2b1'), hemiGround: col('#505c66'), hemiIntensity: 0.78, exposure: 0.9, fogColor: col('#576875'), fogDensity: 0.0072, bloom: 0.22, lampsOn: true, headlights: true, envGround: col('#3a4652') });
         break;
       case 'snow':
-        set({ zenith: col('#8299ad'), mid: col('#afc2cf'), horizon: col('#dfe6e9'), cloudColor: col('#d7e1e6'), cloud: 0.86, sunDir: new THREE.Vector3(0.3, 0.7, 0.25).normalize(), sunColor: col('#fff4e4'), sunIntensity: 0.8, hemiSky: col('#d4e0e8'), hemiGround: col('#9ea8ad'), hemiIntensity: 0.85, exposure: 0.92, fogColor: col('#d2dce1'), fogDensity: 0.0075, bloom: 0.13, lampsOn: true, headlights: true });
+        set({ zenith: col('#7e99b3'), mid: col('#acc2d3'), horizon: col('#dde6ec'), cloudColor: col('#e1e9ee'), cloud: 0.86, sunDir: new THREE.Vector3(0.3, 0.72, 0.25).normalize(), sunColor: col('#fff5e8'), sunIntensity: 1.05, hemiSky: col('#d7e4ed'), hemiGround: col('#a2adb6'), hemiIntensity: 1.1, exposure: 0.98, fogColor: col('#d0dbe2'), fogDensity: 0.0044, bloom: 0.12, lampsOn: true, headlights: true, envGround: col('#8a96a0') });
         break;
       case 'clear':
       default:
@@ -98,25 +101,25 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   Object.assign(base, nightBase);
   switch (cond) {
     case 'partly':
-      set({ cloud: 0.44, horizon: col('#1c304d'), sunIntensity: 0.45, hemiIntensity: 0.58, fogColor: col('#0d1828'), fogDensity: 0.0034, bloom: 0.54 });
+      set({ cloud: 0.42, horizon: col('#1b3454'), sunIntensity: 0.46, hemiIntensity: 0.64, fogColor: col('#0d1a2c'), fogDensity: 0.0024, bloom: 0.5 });
       break;
     case 'overcast':
-      set({ zenith: col('#070e1a'), mid: col('#101c2e'), horizon: col('#1d2c40'), cloudColor: col('#253448'), cloud: 0.9, sunIntensity: 0.24, hemiSky: col('#3d527a'), hemiGround: col('#121a29'), hemiIntensity: 0.56, exposure: 1.14, fogColor: col('#0e1a29'), fogDensity: 0.0052, bloom: 0.52, moon: 0 });
+      set({ zenith: col('#060d18'), mid: col('#0f1b2c'), horizon: col('#1f3045'), cloudColor: col('#2d3d52'), cloud: 0.9, sunIntensity: 0.32, hemiSky: col('#40567f'), hemiGround: col('#141b2a'), hemiIntensity: 0.62, exposure: 1.12, fogColor: col('#101c2b'), fogDensity: 0.004, bloom: 0.48, moon: 0 });
       break;
     case 'fog':
-      set({ zenith: col('#1e2c3d'), mid: col('#33445a'), horizon: col('#5a6c7f'), cloudColor: col('#586a7d'), cloud: 0.86, sunIntensity: 0.3, hemiSky: col('#60728f'), hemiGround: col('#1c2534'), hemiIntensity: 0.72, exposure: 1.1, fogColor: col('#33445a'), fogDensity: 0.015, bloom: 0.5, moon: 0 });
+      set({ zenith: col('#1c2a3b'), mid: col('#32445a'), horizon: col('#5a6d80'), cloudColor: col('#586a7d'), cloud: 0.86, sunIntensity: 0.3, hemiSky: col('#647897'), hemiGround: col('#1d2635'), hemiIntensity: 0.76, exposure: 1.1, fogColor: col('#33455a'), fogDensity: 0.012, bloom: 0.46, moon: 0 });
       break;
     case 'drizzle':
-      set({ zenith: col('#040a14'), mid: col('#0c1829'), horizon: col('#192a3e'), cloudColor: col('#203046'), cloud: 0.9, sunIntensity: 0.22, fogColor: col('#0f1c2d'), fogDensity: 0.0062, bloom: 0.54, moon: 0 });
+      set({ zenith: col('#040a14'), mid: col('#0c1829'), horizon: col('#192a3e'), cloudColor: col('#203046'), cloud: 0.9, sunIntensity: 0.25, hemiIntensity: 0.58, fogColor: col('#0f1c2d'), fogDensity: 0.005, bloom: 0.52, moon: 0 });
       break;
     case 'rain':
-      set({ zenith: col('#040a14'), mid: col('#0b1626'), horizon: col('#18283b'), cloudColor: col('#1f2e42'), cloud: 0.96, sunIntensity: 0.2, hemiSky: col('#3a4f78'), hemiGround: col('#0f1724'), hemiIntensity: 0.52, exposure: 1.18, fogColor: col('#0e1b2b'), fogDensity: 0.0075, bloom: 0.6, moon: 0 });
+      set({ zenith: col('#040a14'), mid: col('#0b1626'), horizon: col('#18283b'), cloudColor: col('#1f2e42'), cloud: 0.96, sunIntensity: 0.22, hemiSky: col('#3a4f78'), hemiGround: col('#0f1724'), hemiIntensity: 0.58, exposure: 1.15, fogColor: col('#0e1b2b'), fogDensity: 0.0062, bloom: 0.55, moon: 0 });
       break;
     case 'thunder':
-      set({ zenith: col('#02060d'), mid: col('#07101c'), horizon: col('#111d2c'), cloudColor: col('#182435'), cloud: 0.99, sunIntensity: 0.15, hemiSky: col('#33466c'), hemiGround: col('#0d141f'), hemiIntensity: 0.42, exposure: 1.2, fogColor: col('#0a1420'), fogDensity: 0.011, bloom: 0.62, moon: 0 });
+      set({ zenith: col('#02060d'), mid: col('#07101c'), horizon: col('#111d2c'), cloudColor: col('#182435'), cloud: 0.99, sunIntensity: 0.16, hemiSky: col('#33466c'), hemiGround: col('#0d141f'), hemiIntensity: 0.46, exposure: 1.16, fogColor: col('#0a1420'), fogDensity: 0.009, bloom: 0.58, moon: 0 });
       break;
     case 'snow':
-      set({ zenith: col('#111c2f'), mid: col('#283850'), horizon: col('#56677c'), cloudColor: col('#4b5d74'), cloud: 0.82, sunDir: new THREE.Vector3(0.32, 0.58, 0.26).normalize(), sunColor: col('#c9d8ff'), sunIntensity: 0.5, hemiSky: col('#5f7399'), hemiGround: col('#283345'), hemiIntensity: 0.75, exposure: 1.12, fogColor: col('#34465d'), fogDensity: 0.008, bloom: 0.44, moon: 0, envGround: col('#161f2c') });
+      set({ zenith: col('#111c2f'), mid: col('#283850'), horizon: col('#56677c'), cloudColor: col('#4b5d74'), cloud: 0.84, sunDir: new THREE.Vector3(0.32, 0.58, 0.26).normalize(), sunColor: col('#c5d6ff'), sunIntensity: 0.55, hemiSky: col('#647999'), hemiGround: col('#2a3547'), hemiIntensity: 0.8, exposure: 1.08, fogColor: col('#35475d'), fogDensity: 0.0065, bloom: 0.4, moon: 0, envGround: col('#17202d') });
       break;
     case 'clear':
     default:
@@ -125,6 +128,7 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   themeCache.set(key, base);
   return base;
 }
+
 
 /* ================================================================ Shaders ================================================================ */
 
@@ -163,8 +167,8 @@ float vnoise(vec2 p) {
 }
 float fbm(vec2 p) {
   float v = 0.0;
-  float a = 0.55;
-  for (int i = 0; i < 4; i++) {
+  float a = 0.5;
+  for (int i = 0; i < 5; i++) {
     v += a * vnoise(p);
     p = p * 2.03 + vec2(11.3, 5.7);
     a *= 0.5;
@@ -173,41 +177,74 @@ float fbm(vec2 p) {
 }
 void main() {
   vec3 d = normalize(vDir);
-  float h = clamp(d.y, 0.0, 1.0);
-  vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.26, h));
-  c = mix(c, uZenith, smoothstep(0.16, 0.8, h));
-
+  float hc = max(d.y, 0.0);
   vec3 sd3 = normalize(uSunDir);
-  float sd = max(dot(d, sd3), 0.0);
-  float clearSky = 1.0 - uCloud * 0.72;
-  c += uSunColor * (pow(sd, 800.0) * 3.0 + pow(sd, 28.0) * 0.3) * (0.35 + 0.65 * clearSky);
-  float moonDisc = smoothstep(0.9992, 0.99965, sd);
-  c = mix(c, vec3(0.94, 0.96, 1.0), moonDisc * uMoon * (1.0 - uCloud * 0.65));
+  float clearSky = 1.0 - smoothstep(0.45, 0.86, uCloud);
 
-  if (uNight > 0.5 && uCloud < 0.86) {
-    vec2 sp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * vec2(76.0, 88.0);
+  // Deep blue zenith falling through a pale, slightly warm horizon.
+  vec3 sky = mix(uHorizon, uMid, pow(smoothstep(0.0, 0.42, hc), 0.72));
+  sky = mix(sky, uZenith, smoothstep(0.08, 0.86, pow(hc, 0.82)));
+
+  // Warm scattering lobe around the sun azimuth near the horizon.
+  vec2 dxz = normalize(d.xz + vec2(1e-5));
+  vec2 sxz = normalize(sd3.xz + vec2(1e-5));
+  float az = max(dot(dxz, sxz), 0.0);
+  sky += uSunColor * pow(az, 3.0) * (1.0 - smoothstep(0.0, 0.26, hc)) * 0.12 * (0.35 + 0.65 * clearSky);
+
+  // Sun disc + Mie glow.
+  float sd = max(dot(d, sd3), 0.0);
+  vec3 sunGlow = uSunColor * (pow(sd, 1800.0) * 11.0 + pow(sd, 150.0) * 0.8 + pow(sd, 18.0) * 0.16);
+  sky += sunGlow * (0.25 + 0.75 * clearSky);
+
+  // Moon and stars at night.
+  float moonDisc = smoothstep(0.99938, 0.99972, sd);
+  float moonHalo = smoothstep(0.982, 0.9994, sd);
+  sky = mix(sky, vec3(0.93, 0.95, 1.0), moonDisc * uMoon * (1.0 - smoothstep(0.55, 0.9, uCloud)));
+  sky += vec3(0.36, 0.46, 0.72) * moonHalo * 0.14 * uMoon * (1.0 - uCloud * 0.7);
+  if (uNight > 0.5) {
+    vec2 sp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * vec2(94.0, 116.0);
     vec2 cell = floor(sp);
     float rnd = hash21(cell);
-    float star = step(0.972, rnd) * smoothstep(0.6, 0.0, length(fract(sp) - 0.5));
-    star *= 0.62 + 0.38 * sin(uTime * 2.1 + rnd * 70.0);
-    c += vec3(0.82, 0.9, 1.0) * star * smoothstep(0.03, 0.28, d.y) * (1.0 - uCloud) * 1.5;
+    float star = step(0.978, rnd) * smoothstep(0.44, 0.02, length(fract(sp) - 0.5));
+    star *= 0.65 + 0.35 * sin(uTime * 1.8 + rnd * 80.0);
+    sky += vec3(0.82, 0.9, 1.0) * star * smoothstep(0.02, 0.24, d.y) * (1.0 - smoothstep(0.2, 0.8, uCloud)) * 1.8;
   }
 
-  vec2 uv = d.xz / (max(d.y, -0.02) + 0.3) * 0.5 + vec2(uTime * 0.0045, uTime * 0.0016);
-  float warp = fbm(uv * 1.4 + 3.0);
-  float n = fbm(uv * 1.9 + vec2(warp * 1.15, warp * 0.7));
-  float lo = mix(0.6, 0.05, uCloud);
-  float hi = mix(0.86, 0.52, uCloud);
-  float cover = smoothstep(lo, hi, n) * smoothstep(0.0, 0.16, d.y);
-  float shade = fbm(uv * 4.2 + 1.0);
-  vec3 cloudCol = uCloudColor * (0.72 + 0.42 * shade);
-  cloudCol += uSunColor * pow(sd, 7.0) * 0.16;
-  c = mix(c, cloudCol, clamp(cover, 0.0, 0.96));
-  c += vec3(0.72, 0.8, 1.0) * uFlash * (0.25 + 0.65 * shade) * smoothstep(-0.02, 0.25, d.y);
+  // Cloud deck on a flattened perspective plane (puffy cumulus in clear weather, full strata when overcast).
+  float horizonFade = smoothstep(0.004, 0.22, d.y);
+  vec2 cuv = d.xz / (d.y + 0.24) * 0.6;
+  vec2 p = cuv + vec2(uTime * 0.003, uTime * 0.001);
+  float warp = fbm(p * 0.8 + 2.0);
+  vec2 q = p * 1.25 + vec2(warp * 0.95, warp * 0.35);
+  float n = fbm(q);
+  float n2 = fbm(q * 2.9 + vec2(5.2, 1.3) + warp * 0.35);
+  float field = n * 0.74 + n2 * 0.26;
+  float lo = mix(0.585, 0.16, uCloud);
+  float hi = mix(0.81, 0.52, uCloud);
+  float cover = smoothstep(lo, hi, field) * horizonFade;
+  // Wispy high-altitude layer.
+  float cover2 = smoothstep(mix(0.66, 0.3, uCloud), mix(0.89, 0.66, uCloud), fbm(p * 2.1 + 9.0 + warp * 0.3)) * horizonFade * 0.32;
+  cover = clamp(cover + cover2 * (1.0 - cover), 0.0, 1.0);
 
-  // Seamlessly sink into the fog colour right at the horizon.
-  c = mix(uHorizon * 0.82, c, smoothstep(-0.035, 0.075, d.y));
-  gl_FragColor = vec4(c, 1.0);
+  // Cheap directional lighting: sample density one step toward the sun for self-shadowing.
+  float heavy = smoothstep(0.5, 0.95, uCloud);
+  float shade = fbm(q * 2.2 + 3.0);
+  float nSun = fbm((p + sd3.xz * 0.085) * 1.25 + vec2(warp * 0.95, warp * 0.35));
+  float lit = clamp(0.47 + (n - nSun) * (4.6 + heavy * 3.8) + (shade - 0.5) * (0.4 + heavy * 0.55), 0.0, 1.0);
+  float heightLit = 0.72 + 0.28 * smoothstep(0.0, 0.5, d.y);
+  vec3 cloudDark = uCloudColor * mix(mix(0.58, 0.76, heightLit), mix(0.34, 0.52, heightLit), heavy);
+  vec3 cloudLit = uCloudColor * mix(mix(0.99, 1.1, heightLit), mix(0.86, 1.02, heightLit), heavy) + uSunColor * 0.12 * clearSky;
+  vec3 cloudCol = mix(cloudDark, cloudLit, clamp(lit + (1.0 - uCloud) * 0.22, 0.0, 1.0));
+  cloudCol += uSunColor * pow(sd, 14.0) * (0.12 + 0.2 * lit) * 0.5 * (0.3 + 0.7 * clearSky);
+  cloudCol = mix(uHorizon * 1.02, cloudCol, smoothstep(0.012, 0.24, d.y));
+  sky = mix(sky, cloudCol, clamp(cover, 0.0, 0.97));
+
+  // Lightning flashes storm clouds from within.
+  sky += vec3(0.72, 0.8, 1.0) * uFlash * (0.25 + 0.65 * shade) * smoothstep(-0.02, 0.22, d.y);
+
+  // Seamlessly sink into the horizon/fog colour at and below the horizon.
+  sky = mix(uHorizon, sky, smoothstep(-0.025, 0.04, d.y));
+  gl_FragColor = vec4(sky, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -307,26 +344,99 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/* ================================================================ Colour grade ================================================================ */
+
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.34 },
+    uGrain: { value: 0.022 },
+    uSaturation: { value: 1.06 },
+    uContrast: { value: 1.035 },
+  },
+  vertexShader: /* glsl */`
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+  fragmentShader: /* glsl */`
+uniform sampler2D tDiffuse;
+uniform float uTime;
+uniform float uVignette;
+uniform float uGrain;
+uniform float uSaturation;
+uniform float uContrast;
+varying vec2 vUv;
+float gHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+void main() {
+  vec2 uv = vUv;
+  vec2 c = uv - 0.5;
+  // Tiny lens chromatic aberration toward the frame edges.
+  float r2 = dot(c, c);
+  vec2 ca = c * r2 * 0.0065;
+  vec3 col;
+  col.r = texture2D(tDiffuse, uv + ca).r;
+  col.g = texture2D(tDiffuse, uv).g;
+  col.b = texture2D(tDiffuse, uv - ca).b;
+  // Filmic S-curve and gentle saturation.
+  col = clamp(col, 0.0, 1.0);
+  vec3 curved = col * col * (3.0 - 2.0 * col);
+  col = mix(col, curved, 0.14);
+  col = (col - 0.5) * uContrast + 0.5;
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(vec3(lum), col, uSaturation);
+  // Split tone: cool shadows, faintly warm highlights.
+  col += (1.0 - smoothstep(0.0, 0.45, lum)) * vec3(-0.008, 0.0, 0.014);
+  col += smoothstep(0.55, 1.0, lum) * vec3(0.012, 0.005, -0.008);
+  // Natural vignette.
+  float vig = smoothstep(1.18, 0.38, length(c) * 1.32);
+  col *= mix(1.0 - uVignette, 1.0, vig);
+  // Subtle film grain (less in highlights).
+  float g = gHash(gl_FragCoord.xy + fract(uTime) * 131.0) - 0.5;
+  col += g * uGrain * (1.0 - lum * 0.55);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`,
+};
+
 /* ================================================================ Textures ================================================================ */
 
 function makeRouteTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 64; c.height = 64;
+  c.width = 128; c.height = 128;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#ff5a2d';
-  g.fillRect(0, 0, 64, 64);
-  g.strokeStyle = '#fff4e2';
-  g.lineWidth = 8;
+  // Slightly translucent coral paint with a centre chevron and soft edge rails.
+  const grad = g.createLinearGradient(0, 0, 128, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0.0)');
+  grad.addColorStop(0.18, 'rgba(255,244,226,0.82)');
+  grad.addColorStop(0.28, 'rgba(255,96,48,0.96)');
+  grad.addColorStop(0.72, 'rgba(255,90,44,0.96)');
+  grad.addColorStop(0.82, 'rgba(255,244,226,0.82)');
+  grad.addColorStop(1, 'rgba(255,255,255,0.0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  // Subtle darker centre strip adds depth without turning the ribbon into a carpet.
+  g.fillStyle = 'rgba(168, 42, 14, 0.18)';
+  g.fillRect(43, 0, 42, 128);
+  g.strokeStyle = 'rgba(255,250,240,0.96)';
+  g.lineWidth = 13;
   g.lineCap = 'round';
   g.lineJoin = 'round';
   g.beginPath();
-  g.moveTo(19, 10); g.lineTo(44, 32); g.lineTo(19, 54);
+  g.moveTo(42, 24); g.lineTo(86, 64); g.lineTo(42, 104);
   g.stroke();
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
   return tex;
 }
 
@@ -386,6 +496,22 @@ interface ConfettiBit {
 
 type Quality = 'high' | 'medium' | 'low';
 
+interface TrafficGroup {
+  variant: number;
+  carIdx: number[];
+  parked: ParkedCar[];
+  trafficCount: number;
+  parkedCap: number;
+  body: THREE.InstancedMesh;
+  glass: THREE.InstancedMesh;
+  dark: THREE.InstancedMesh;
+  wheels: THREE.InstancedMesh;
+  rims: THREE.InstancedMesh;
+  head: THREE.InstancedMesh;
+  tail: THREE.InstancedMesh;
+  shadow: THREE.InstancedMesh;
+}
+
 const UI_FONT = '"Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif';
 const LABEL_FONT = '700 9px "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace';
 
@@ -412,6 +538,10 @@ export class Renderer {
   private readonly composer: EffectComposer | null = null;
   private readonly bloomPass: UnrealBloomPass | null = null;
   private readonly outputPass: OutputPass | null = null;
+  private readonly gtaoPass: GTAOPass | null = null;
+  private readonly gradePass: ShaderPass | null = null;
+  private readonly lampLights: THREE.PointLight[] = [];
+  private lampArmReach = 2.0;
 
   private readonly city: CityScene;
   private readonly playerCar: BuiltCar;
@@ -451,14 +581,8 @@ export class Renderer {
   private precipMat: THREE.ShaderMaterial;
   private precipTime = 0;
 
-  private readonly trafficBody: THREE.InstancedMesh | null;
-  private readonly trafficGlass: THREE.InstancedMesh | null;
-  private readonly trafficWheels: THREE.InstancedMesh | null;
-  private readonly trafficHead: THREE.InstancedMesh | null;
-  private readonly trafficTail: THREE.InstancedMesh | null;
-  private readonly trafficShadow: THREE.InstancedMesh | null;
-  private readonly trafficHeadMat: THREE.MeshBasicMaterial | null = null;
-  private readonly trafficTailMats: THREE.MeshBasicMaterial | null = null;
+  private readonly trafficGroups: TrafficGroup[] = [];
+  private trafficHeadMat: THREE.MeshBasicMaterial | null = null;
 
   private readonly trailGlowTex: THREE.CanvasTexture;
   private readonly trailBlobTex: THREE.CanvasTexture;
@@ -581,13 +705,15 @@ export class Renderer {
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d2, 2.55);
     this.sun.castShadow = this.quality !== 'low';
-    const sm = this.quality === 'high' ? 2048 : 1024;
+    const sm = this.quality === 'high' ? 3072 : 1024;
     this.sun.shadow.mapSize.set(sm, sm);
-    this.sun.shadow.camera.left = -95; this.sun.shadow.camera.right = 95;
-    this.sun.shadow.camera.top = 95; this.sun.shadow.camera.bottom = -95;
+    const se = this.quality === 'high' ? 74 : 86;
+    this.sun.shadow.camera.left = -se; this.sun.shadow.camera.right = se;
+    this.sun.shadow.camera.top = se; this.sun.shadow.camera.bottom = -se;
     this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = 340;
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.45;
+    this.sun.shadow.bias = -0.00028;
+    this.sun.shadow.normalBias = 0.28;
+    this.sun.shadow.radius = 2.2;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
     if (new URLSearchParams(window.location.search).get('shadows') === '0') {
@@ -601,6 +727,15 @@ export class Renderer {
     // Soft camera-side fill so the hero car and nearby tarmac read at night.
     this.heroLight = new THREE.PointLight(0xcfe0ff, 0, 26, 2);
     this.scene.add(this.heroLight);
+    // Practical streetlamp lights around the car (repositioned to the nearest lamps each frame).
+    if (this.quality !== 'low') {
+      for (let i = 0; i < 4; i++) {
+        const pl = new THREE.PointLight(0xffd49c, 0, 38, 2);
+        pl.position.set(0, -100, 0);
+        this.scene.add(pl);
+        this.lampLights.push(pl);
+      }
+    }
 
     /* ------------------------------ Hero car ------------------------------ */
     this.playerCar = buildCarModel(game.paintIdx, { plateText: 'WD 3D', headlights: true });
@@ -609,9 +744,8 @@ export class Renderer {
 
     /* ------------------------------ Traffic visuals ------------------------------ */
     const t = this.initTraffic();
-    this.trafficBody = t.body; this.trafficGlass = t.glass; this.trafficWheels = t.wheels;
-    this.trafficHead = t.head; this.trafficTail = t.tail; this.trafficShadow = t.shadow;
-    this.trafficHeadMat = t.headMat; this.trafficTailMats = t.tailMat;
+    for (const g of t.groups) this.trafficGroups.push(g);
+    this.trafficHeadMat = t.headMat;
 
     /* ------------------------------ Beacon ------------------------------ */
     this.trailGlowTex = makeGlowTexture();
@@ -741,11 +875,31 @@ export class Renderer {
       });
       const composer = new EffectComposer(gl, msaaTarget);
       composer.addPass(new RenderPass(this.scene, this.camera));
+      // Ground-truth ambient occlusion adds contact shading in window reveals, under cars and at building bases.
+      if (params.get('gtao') !== '0' && params.get('ao') !== '0') {
+        const gtao = new GTAOPass(this.scene, this.camera, 1, 1);
+        gtao.output = GTAOPass.OUTPUT.Default;
+        gtao.blendIntensity = 0.68;
+        gtao.updateGtaoMaterial({
+          radius: 0.85, distanceExponent: 1.5, thickness: 1.2, scale: 1.0,
+          samples: this.quality === 'high' ? 12 : 8, distanceFallOff: 1.0, screenSpaceRadius: false,
+        });
+        gtao.updatePdMaterial({
+          lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, radiusExponent: 1,
+          rings: 2, samples: this.quality === 'high' ? 12 : 8,
+        });
+        composer.addPass(gtao);
+        this.gtaoPass = gtao;
+      }
       this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.55, 0.8);
       if (params.get('bloom') === '0') this.bloomPass.enabled = false;
       composer.addPass(this.bloomPass);
       this.outputPass = new OutputPass();
       composer.addPass(this.outputPass);
+      const grade = new ShaderPass(GradeShader);
+      if (params.get('grade') === '0') grade.enabled = false;
+      composer.addPass(grade);
+      this.gradePass = grade;
       this.composer = composer;
     }
 
@@ -780,65 +934,63 @@ export class Renderer {
 
   /* ================================================================ Setup helpers ================================================================ */
 
-  private initTraffic(): {
-    body: THREE.InstancedMesh | null; glass: THREE.InstancedMesh | null; wheels: THREE.InstancedMesh | null;
-    head: THREE.InstancedMesh | null; tail: THREE.InstancedMesh | null; shadow: THREE.InstancedMesh | null;
-    headMat: THREE.MeshBasicMaterial | null; tailMat: THREE.MeshBasicMaterial | null;
-  } {
+  private initTraffic(): { groups: TrafficGroup[]; headMat: THREE.MeshBasicMaterial | null } {
     const cars = this.game.traffic.cars;
-    if (!cars.length) return { body: null, glass: null, wheels: null, head: null, tail: null, shadow: null, headMat: null, tailMat: null };
-    const N = cars.length;
-    const bodyGeo = mergeGeometries([
-      new RoundedBoxGeometry(4.15, 0.62, 1.78, 2, 0.18).translate(0, 0.64, 0),
-      new RoundedBoxGeometry(2.18, 0.13, 1.5, 2, 0.06).translate(-0.18, 1.42, 0),
-    ], false)!;
-    const glassGeo = new RoundedBoxGeometry(2.36, 0.43, 1.56, 2, 0.17).translate(-0.16, 1.17, 0);
-    const wheelParts: THREE.BufferGeometry[] = [];
-    for (const wx of [-1.3, 1.3]) for (const wz of [-0.86, 0.86]) {
-      const w = new THREE.CylinderGeometry(0.34, 0.34, 0.25, 12);
-      w.rotateX(Math.PI / 2);
-      w.translate(wx, 0.34, wz);
-      wheelParts.push(w);
-    }
-    const wheelGeo = mergeGeometries(wheelParts, false)!;
-    const headGeo = mergeGeometries([
-      new RoundedBoxGeometry(0.1, 0.15, 0.32, 2, 0.045).translate(2.02, 0.77, 0.5),
-      new RoundedBoxGeometry(0.1, 0.15, 0.32, 2, 0.045).translate(2.02, 0.77, -0.5),
-    ], false)!;
-    const tailGeo = mergeGeometries([
-      new RoundedBoxGeometry(0.08, 0.15, 0.33, 2, 0.04).translate(-2.09, 0.79, 0.5),
-      new RoundedBoxGeometry(0.08, 0.15, 0.33, 2, 0.04).translate(-2.09, 0.79, -0.5),
-    ], false)!;
-    const shadowGeo = new THREE.PlaneGeometry(5.5, 2.9);
-    shadowGeo.rotateX(-Math.PI / 2);
-
-    const bodyMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.36, metalness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.14, envMapIntensity: 1.1 });
-    const glassMat = new THREE.MeshPhysicalMaterial({ color: '#132235', roughness: 0.08, metalness: 0.55, envMapIntensity: 1.4 });
-    const wheelMat = new THREE.MeshStandardMaterial({ color: '#13161b', roughness: 0.88, metalness: 0.1 });
+    if (!cars.length) return { groups: [], headMat: null };
+    const bodyMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.32, metalness: 0.46, clearcoat: 0.88, clearcoatRoughness: 0.09, envMapIntensity: 1.15 });
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: '#0b1118', roughness: 0.06, metalness: 0.8, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.55 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: '#181b1f', roughness: 0.68, metalness: 0.2 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: '#0e1012', roughness: 0.9, metalness: 0.02 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: '#aeb4ba', roughness: 0.3, metalness: 0.88 });
     const headMat = new THREE.MeshBasicMaterial({ color: '#fff0c4', toneMapped: false });
     const tailMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
     const shadowMat = new THREE.MeshBasicMaterial({ map: makeTrafficShadowTexture(), transparent: true, opacity: 0.58, depthWrite: false, toneMapped: false });
+    const shadowGeo = new THREE.PlaneGeometry(5.7, 3.0);
+    shadowGeo.rotateX(-Math.PI / 2);
 
-    const body = new THREE.InstancedMesh(bodyGeo, bodyMat, N);
-    const glass = new THREE.InstancedMesh(glassGeo, glassMat, N);
-    const wheels = new THREE.InstancedMesh(wheelGeo, wheelMat, N);
-    const head = new THREE.InstancedMesh(headGeo, headMat, N);
-    const tail = new THREE.InstancedMesh(tailGeo, tailMat, N);
-    const shadow = new THREE.InstancedMesh(shadowGeo, shadowMat, N);
-    body.castShadow = this.quality !== 'low';
-    for (const m of [body, glass, wheels, head, tail, shadow]) {
-      m.frustumCulled = false;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.scene.add(m);
+    // Group moving traffic and kerbside-parked cars by body variant. Each variant owns one set of instanced
+    // meshes: the first slots hold the moving cars, the tail slots are refreshed each frame with only the
+    // parked cars close to the player (so the thousands city-wide stay cheap).
+    const PARKED_CAP = 72;
+    const byVariant: number[][] = [[], [], [], []];
+    cars.forEach((c, i) => byVariant[((c.variant % 4) + 4) % 4].push(i));
+    const parkedByVariant: ParkedCar[][] = [[], [], [], []];
+    for (const p of this.game.world.parkedCars) parkedByVariant[((p.variant % 4) + 4) % 4].push(p);
+    const groups: TrafficGroup[] = [];
+    for (let v = 0; v < 4; v++) {
+      const idxs = byVariant[v];
+      const parked = parkedByVariant[v];
+      if (!idxs.length && !parked.length) continue;
+      const geo = buildTrafficVariant(v);
+      const cap = idxs.length + PARKED_CAP;
+      const body = new THREE.InstancedMesh(geo.body, bodyMat, cap);
+      const glass = new THREE.InstancedMesh(geo.glass, glassMat, cap);
+      const dark = new THREE.InstancedMesh(geo.dark, darkMat, cap);
+      const wheels = new THREE.InstancedMesh(geo.wheels, tireMat, cap);
+      const rims = new THREE.InstancedMesh(geo.rims, rimMat, cap);
+      const head = new THREE.InstancedMesh(geo.head, headMat, cap);
+      const tail = new THREE.InstancedMesh(geo.tail, tailMat, cap);
+      const shadow = new THREE.InstancedMesh(shadowGeo, shadowMat, cap);
+      body.castShadow = this.quality !== 'low';
+      for (const m of [body, glass, dark, wheels, rims, head, tail, shadow]) {
+        m.frustumCulled = false;
+        m.count = idxs.length;
+        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.scene.add(m);
+      }
+      shadow.renderOrder = 1;
+      body.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
+      tail.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
+      idxs.forEach((carIdx, slot) => {
+        const car = cars[carIdx];
+        body.setColorAt(slot, _c1.set(TRAFFIC_COLORS[car.colorIdx % TRAFFIC_COLORS.length]));
+        tail.setColorAt(slot, _c1.setRGB(1.5, 0.12, 0.06));
+      });
+      if (body.instanceColor) body.instanceColor.needsUpdate = true;
+      if (tail.instanceColor) tail.instanceColor.needsUpdate = true;
+      groups.push({ variant: v, carIdx: idxs, parked, trafficCount: idxs.length, parkedCap: PARKED_CAP, body, glass, dark, wheels, rims, head, tail, shadow });
     }
-    shadow.renderOrder = 1;
-    tail.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3).fill(1), 3);
-    for (let i = 0; i < N; i++) {
-      body.setColorAt(i, _c1.set(TRAFFIC_COLORS[cars[i].colorIdx % TRAFFIC_COLORS.length]));
-      tail.setColorAt(i, _c1.setRGB(1.6, 0.16, 0.08));
-    }
-    if (body.instanceColor) body.instanceColor.needsUpdate = true;
-    return { body, glass, wheels, head, tail, shadow, headMat, tailMat };
+    return { groups, headMat };
   }
 
   /* ================================================================ Resize / quality ================================================================ */
@@ -939,16 +1091,23 @@ export class Renderer {
     fog.color.copy(cfg.fogColor); fog.density = cfg.fogDensity;
     this.hemi.color.copy(cfg.hemiSky); this.hemi.groundColor.copy(cfg.hemiGround); this.hemi.intensity = cfg.hemiIntensity;
     this.sun.color.copy(cfg.sunColor); this.sun.intensity = cfg.sunIntensity;
-    this.rimLight.color.set(this.isNight ? '#6f9bea' : this.isSnow ? '#dfeaff' : '#86b6ff');
-    this.rimLight.intensity = this.isNight ? 0.42 : this.isSnow ? 0.34 : 0.3;
-    this.heroLight.intensity = this.isNight ? 42 : this.isFoggy || this.isWet ? 6 : 0;
-    this.playerCar.bodyMat.envMapIntensity = this.isNight ? 2.1 : 1.35;
+    this.rimLight.color.set(this.isNight ? '#6d9bf0' : this.isSnow ? '#e2ecff' : '#8eb9ff');
+    this.rimLight.intensity = this.isNight ? 0.46 : this.isSnow ? 0.34 : 0.3;
+    this.heroLight.intensity = this.isNight ? 28 : this.isFoggy || this.isWet ? 5 : 0;
+    this.playerCar.bodyMat.envMapIntensity = this.isNight ? 1.9 : 1.45;
     this.renderer.toneMappingExposure = cfg.exposure;
     if (this.bloomPass) {
       // Keep bloom as a controlled kiss of light on lamps, neon and chrome rather than a milky haze.
-      this.bloomPass.strength = cfg.bloom * (this.isNight ? 0.72 : 0.66);
-      this.bloomPass.threshold = this.isNight ? 1.02 : 1.12;
-      this.bloomPass.radius = this.isNight ? 0.38 : 0.28;
+      this.bloomPass.strength = cfg.bloom * (this.isNight ? 0.7 : 0.62);
+      this.bloomPass.threshold = cfg.bloomThreshold;
+      this.bloomPass.radius = cfg.bloomRadius;
+    }
+    if (this.gradePass) {
+      const gu = this.gradePass.uniforms;
+      gu.uSaturation.value = this.isNight ? 1.02 : this.isSnow ? 0.96 : 1.07;
+      gu.uContrast.value = this.isNight ? 1.045 : 1.03;
+      gu.uVignette.value = this.isNight ? 0.42 : 0.32;
+      gu.uGrain.value = this.isNight ? 0.028 : 0.02;
     }
     if (this.trafficHeadMat) {
       if (this.isNight) this.trafficHeadMat.color.setRGB(2.6, 2.1, 1.35);
@@ -970,8 +1129,43 @@ export class Renderer {
       this.envKey = envKey;
       this.rebuildEnvironment(cfg);
     }
-    this.scene.environmentIntensity = this.isWet ? 0.95 : this.isSnow ? 0.72 : this.isNight ? 0.6 : 0.36;
+    this.scene.environmentIntensity = this.isWet ? 1.05 : this.isSnow ? 0.86 : this.isNight ? 0.86 : 0.72;
     if (this.city.lamps) void this.city.lamps.length;
+  }
+
+  /** Park a few practical point lights at the closest streetlamps so night tarmac, glass and paint pick up warm pools. */
+  private updateLampLights(carX: number, carY: number): void {
+    if (!this.lampLights.length) return;
+    const on = this.lampsOn || this.currentTheme?.headlights || false;
+    if (!on) {
+      for (const pl of this.lampLights) pl.intensity = 0;
+      return;
+    }
+    const lamps = this.city.lamps;
+    if (!lamps.length) { for (const pl of this.lampLights) pl.intensity = 0; return; }
+    const nearest: { d: number; x: number; z: number }[] = [];
+    const reach = this.lampArmReach;
+    for (let i = 0; i < lamps.length; i++) {
+      const l = lamps[i];
+      const dx = l.x - carX, dz = l.y - carY;
+      const d = dx * dx + dz * dz;
+      if (d > 72 * 72) continue;
+      const hx = l.x + Math.sin(l.angle) * reach;
+      const hz = l.y + Math.cos(l.angle) * reach;
+      const item = { d, x: hx, z: hz };
+      if (nearest.length < this.lampLights.length) { nearest.push(item); nearest.sort((a, b) => a.d - b.d); }
+      else if (d < nearest[nearest.length - 1].d) { nearest[nearest.length - 1] = item; nearest.sort((a, b) => a.d - b.d); }
+    }
+    const base = this.isNight ? 175 : this.isStorm ? 46 : 32;
+    for (let i = 0; i < this.lampLights.length; i++) {
+      const pl = this.lampLights[i];
+      const n = nearest[i];
+      if (!n) { pl.intensity = 0; continue; }
+      pl.position.set(n.x, 6.6, n.z);
+      const fade = 1 - smoothstep(44 * 44, 72 * 72, n.d) * 0.75;
+      pl.intensity = base * fade;
+      pl.color.set(this.isNight ? 0xffd096 : 0xffe0b6);
+    }
   }
 
   private rebuildEnvironment(cfg: ThemeCfg): void {
@@ -1267,14 +1461,14 @@ export class Renderer {
           this.routeTex = makeRouteTexture();
           this.routeTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
         }
-        this.routeCasingGeo = this.buildRouteGeometry(route.pts, 1.02, 0.098);
-        this.routeCoreGeo = this.buildRouteGeometry(route.pts, 0.66, 0.104);
+        this.routeCasingGeo = this.buildRouteGeometry(route.pts, 0.78, 0.098);
+        this.routeCoreGeo = this.buildRouteGeometry(route.pts, 0.74, 0.103);
         this.routeCasingMat = new THREE.MeshBasicMaterial({
-          color: '#fff5e3', transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
+          color: '#fff5e3', transparent: true, opacity: 0.36, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
           polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
         });
         this.routeCoreMat = new THREE.MeshBasicMaterial({
-          map: this.routeTex, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
+          map: this.routeTex, transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
           polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
         });
         this.routeGroup = new THREE.Group();
@@ -1410,38 +1604,61 @@ export class Renderer {
   /* ================================================================ Traffic ================================================================ */
 
   private syncTraffic(): void {
+    if (!this.trafficGroups.length) return;
     const cars = this.game.traffic.cars;
-    const count = cars.length;
-    if (!this.trafficBody || !this.trafficGlass || !this.trafficWheels || !this.trafficHead || !this.trafficTail || !this.trafficShadow) return;
     const night = this.isNight;
-    const dayLight = this.currentTheme?.headlights ? 1 : 0;
-    for (let i = 0; i < count; i++) {
-      const c = cars[i];
-      _q1.setFromAxisAngle(UP, -c.heading);
-      _s1.set(c.scale, 1, c.scale);
-      _v1.set(c.x, 0.06, c.y);
-      _m1.compose(_v1, _q1, _s1);
-      this.trafficBody.setMatrixAt(i, _m1);
-      this.trafficGlass.setMatrixAt(i, _m1);
-      this.trafficWheels.setMatrixAt(i, _m1);
-      this.trafficHead.setMatrixAt(i, _m1);
-      this.trafficTail.setMatrixAt(i, _m1);
-      _v2.set(c.x, 0.089, c.y);
-      _m1.compose(_v2, _q1, _s1);
-      this.trafficShadow.setMatrixAt(i, _m1);
-      const b = c.braking;
-      if (night) _c1.setRGB(b ? 3.9 : 1.75, b ? 0.32 : 0.14, b ? 0.18 : 0.08);
-      else _c1.setRGB(b ? 2.2 : 0.95, b ? 0.22 : 0.1, b ? 0.12 : 0.06);
-      this.trafficTail.setColorAt(i, _c1);
+    for (const g of this.trafficGroups) {
+      for (let slot = 0; slot < g.carIdx.length; slot++) {
+        const c = cars[g.carIdx[slot]];
+        _q1.setFromAxisAngle(UP, -c.heading);
+        _s1.set(c.scale, c.scale, c.scale);
+        _v1.set(c.x, 0.043, c.y);
+        _m1.compose(_v1, _q1, _s1);
+        g.body.setMatrixAt(slot, _m1);
+        g.glass.setMatrixAt(slot, _m1);
+        g.dark.setMatrixAt(slot, _m1);
+        g.wheels.setMatrixAt(slot, _m1);
+        g.rims.setMatrixAt(slot, _m1);
+        g.head.setMatrixAt(slot, _m1);
+        g.tail.setMatrixAt(slot, _m1);
+        _v2.set(c.x, 0.057, c.y);
+        _m1.compose(_v2, _q1, _s1);
+        g.shadow.setMatrixAt(slot, _m1);
+        const b = c.braking;
+        if (night) _c1.setRGB(b ? 3.9 : 1.55, b ? 0.3 : 0.11, b ? 0.16 : 0.06);
+        else _c1.setRGB(b ? 2.0 : 0.82, b ? 0.2 : 0.08, b ? 0.1 : 0.045);
+        g.tail.setColorAt(slot, _c1);
+      }
+      // Refresh the kerbside-parked slots with cars within ~120 m of the player; everything farther is not drawn.
+      const R2 = 124 * 124;
+      const px = this.game.car.x, pz = this.game.car.y;
+      let pCount = 0;
+      for (const p of g.parked) {
+        if (pCount >= g.parkedCap) break;
+        const dx = p.x - px, dz = p.y - pz;
+        if (dx * dx + dz * dz > R2) continue;
+        const slot = g.trafficCount + pCount;
+        _q1.setFromAxisAngle(UP, -p.heading);
+        _s1.set(p.scale, p.scale, p.scale);
+        _v1.set(p.x, 0.043, p.y);
+        _m1.compose(_v1, _q1, _s1);
+        g.body.setMatrixAt(slot, _m1); g.glass.setMatrixAt(slot, _m1); g.dark.setMatrixAt(slot, _m1);
+        g.wheels.setMatrixAt(slot, _m1); g.rims.setMatrixAt(slot, _m1); g.head.setMatrixAt(slot, _m1); g.tail.setMatrixAt(slot, _m1);
+        _v2.set(p.x, 0.057, p.y);
+        _m1.compose(_v2, _q1, _s1);
+        g.shadow.setMatrixAt(slot, _m1);
+        g.body.setColorAt(slot, _c1.set(TRAFFIC_COLORS[p.colorIdx % TRAFFIC_COLORS.length]));
+        g.tail.setColorAt(slot, _c1.setRGB(0.3, 0.03, 0.02));
+        pCount++;
+      }
+      const total = g.trafficCount + pCount;
+      for (const m of [g.body, g.glass, g.dark, g.wheels, g.rims, g.head, g.tail, g.shadow]) {
+        m.count = total;
+        m.instanceMatrix.needsUpdate = true;
+      }
+      if (g.body.instanceColor) g.body.instanceColor.needsUpdate = true;
+      if (g.tail.instanceColor) g.tail.instanceColor.needsUpdate = true;
     }
-    this.trafficBody.instanceMatrix.needsUpdate = true;
-    this.trafficGlass.instanceMatrix.needsUpdate = true;
-    this.trafficWheels.instanceMatrix.needsUpdate = true;
-    this.trafficHead.instanceMatrix.needsUpdate = true;
-    this.trafficTail.instanceMatrix.needsUpdate = true;
-    this.trafficShadow.instanceMatrix.needsUpdate = true;
-    if (this.trafficTail.instanceColor) this.trafficTail.instanceColor.needsUpdate = true;
-    void dayLight;
   }
 
   /* ================================================================ Main render ================================================================ */
@@ -1454,7 +1671,7 @@ export class Renderer {
     this.applyTheme();
     this.updateCamera(adt);
     this.updatePlayerCar(adt);
-    this.city.update(adt, this.time);
+    this.city.update(adt, this.time, { x: game.car.x, y: game.car.y });
     this.syncTraffic();
     this.updateRoute();
     this.updateBeacon(adt);
@@ -1495,6 +1712,8 @@ export class Renderer {
     this.heroLight.position.copy(this.camera.position).addScaledVector(_v4, 1.6);
     this.heroLight.position.y += 1.4;
     this.sky.position.copy(this.camera.position);
+    this.updateLampLights(car.x, car.y);
+    if (this.gradePass) this.gradePass.uniforms.uTime.value = this.time;
 
     if (this.useComposer && this.composer) {
       this.composer.render();
@@ -1531,10 +1750,10 @@ export class Renderer {
     if (game.splashT > 0) {
       const p = clamp(1 - game.splashT / 1.15, 0, 1);
       const sink = Math.sin(p * Math.PI) * 2.3;
-      model.root.position.y = 0.076 - sink;
+      model.root.position.y = 0.045 - sink;
       model.shadow.visible = sink < 0.22;
     } else {
-      model.root.position.y = 0.076;
+      model.root.position.y = 0.045;
       model.shadow.visible = true;
     }
   }

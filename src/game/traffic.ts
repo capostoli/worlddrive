@@ -18,6 +18,8 @@ export interface TrafficCar {
   vx: number;
   vy: number;
   colorIdx: number;
+  /** Vehicle body style index (0 hatch, 1 saloon, 2 SUV, 3 van/taxi). */
+  variant: number;
   scale: number;
   braking: boolean;
   stun: number;
@@ -47,13 +49,16 @@ export interface TrafficCollision {
 }
 
 export const TRAFFIC_COLORS = [
-  '#e9e2d4', // atlas cream
-  '#e2aa27', // taxi mustard
-  '#2e6f6c', // harbour teal
-  '#3b4a68', // midnight slate
-  '#b84c3a', // brick coral
-  '#8e9ba6', // silver
-  '#2c3038', // graphite
+  '#e6e3dc', // pearl white
+  '#d7a01c', // taxi yellow
+  '#2a5f66', // harbour teal
+  '#33425e', // navy
+  '#9c3b2e', // brick red
+  '#989ea4', // silver
+  '#24272c', // graphite
+  '#6b7a6d', // sage green
+  '#b8b0a0', // champagne beige
+  '#4c3044', // plum
 ];
 
 export const TRAFFIC_COUNT = 14;
@@ -98,7 +103,7 @@ export class TrafficSystem {
       const car: TrafficCar = {
         edge: 0, dir: 1, nextEdge: 0, nextDir: 1, s: 0, speed: 0,
         x: world.spawnX, y: world.spawnY, heading: 0, vx: 0, vy: 0,
-        colorIdx: i % TRAFFIC_COLORS.length, scale: 0.94 + Math.random() * 0.14,
+        colorIdx: i % TRAFFIC_COLORS.length, variant: (i + Math.floor(Math.random() * 2)) % 4, scale: 0.94 + Math.random() * 0.12,
         braking: false, stun: 0, nearMissCooldown: 0, hitCooldown: 0,
         zest: 0.86 + Math.random() * 0.28, blocked: 0,
       };

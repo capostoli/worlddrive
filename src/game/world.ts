@@ -64,6 +64,15 @@ export interface Waterway {
   path: Path2D;
 }
 
+export interface ParkedCar {
+  x: number;
+  y: number;
+  heading: number;
+  variant: number;
+  colorIdx: number;
+  scale: number;
+}
+
 export interface GameLandmark {
   id: string;
   name: string;
@@ -246,8 +255,17 @@ export class CityWorld {
   areas: Area[] = [];
   waterways: Waterway[] = [];
   trees: number[] = [];
+  parkedCars: ParkedCar[] = [];
   landmarks: GameLandmark[] = [];
   missions: GameLandmark[] = [];
+
+  /** Radius of all real geometry (roads, buildings, trees) plus a small buffer. */
+  contentRadius = 1560;
+  /** Radius of the walkable/drivable land disc: real city + a green park belt + quay. Beyond it a visible
+   *  river ring replaces the old invisible map boundary. */
+  playRadius = 1920;
+  /** Width of the visible boundary river (metres). */
+  waterRingWidth = 260;
 
   // Graph
   nodeX: number[] = [];
@@ -265,6 +283,7 @@ export class CityWorld {
   private roadGrid = new Map<number, number[]>(); // seg index list
   private segs: RoadSeg[] = [];
   private buildingGrid = new Map<number, number[]>();
+  private parkedGrid = new Map<number, number[]>();
   private waterGrid = new Map<number, number[]>();
   private waterAreas: { area: Area; pts: number[]; path: Path2D; idx: number }[] = [];
   private allNodesInMain: number[] = [];
@@ -275,9 +294,165 @@ export class CityWorld {
     this.buildAreas(raw.areas);
     this.buildBuildings(raw.buildings);
     this.buildWaterways(raw);
-    this.buildGraph(raw);
     this.buildSpatial();
+    this.computePlayRadius();
+    this.buildParkedCars(raw);
+    this.buildGraph(raw);
     this.resolveLandmarks(raw);
+  }
+
+  /** Deterministic kerbside parking on wide avenues: one car every ~12–15 m in the outer lane, clear of junctions. */
+  private buildParkedCars(raw: RawCityData) {
+    const LEFT_HAND_CITIES = new Set(['london', 'tokyo', 'sydney', 'singapore', 'cape-town']);
+    const leftHand = LEFT_HAND_CITIES.has(raw.id);
+    let seed = hashString(raw.id || 'worlddrive') % 100000 + 7;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const PCELL = 14;
+    for (const r of this.roads) {
+      if (r.cls < 2 || r.cls > 6 || r.width < 12.2 || r.length < 28) continue;
+      const pts = r.pts;
+      for (const side of [1, -1] as const) {
+        let next = r.width * 0.55 + 5.5 + rnd() * 6;
+        let total = 0;
+        for (let i = 0; i + 3 < pts.length; i += 2) {
+          const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
+          const dx = x2 - x1, dz = z2 - z1;
+          const segLen = Math.hypot(dx, dz);
+          if (segLen < 0.1) continue;
+          const ux = dx / segLen, uz = dz / segLen;
+          const nx = -uz, nz = ux; // left of travel direction
+          while (next <= total + segLen) {
+            const t = (next - total) / segLen;
+            const along = Math.max(0, next - total);
+            const lat = side * (r.width / 2 - 1.04);
+            const cx = x1 + ux * along + nx * lat;
+            const cz = z1 + uz * along + nz * lat;
+            next += 11.2 + rnd() * 4.4;
+            if (Math.hypot(cx, cz) > this.contentRadius - 3) continue;
+            const dirSign = side === -1 ? (leftHand ? -1 : 1) : (leftHand ? 1 : -1);
+            const hx = ux * dirSign, hz = uz * dirSign;
+            // Keep the whole car clear of side roads, buildings and existing parked cars.
+            const fx = Math.cos(Math.atan2(hz, hx)), fz = Math.sin(Math.atan2(hz, hx));
+            let ok = !this.isPointBlocked(cx, cz, 1.15);
+            for (const off of [-2.1, 0, 2.1]) {
+              const px = cx + fx * off, pz = cz + fz * off;
+              if (this.isInsideAnyRoad(px, pz, 0.35, r.idx) || this.isPointBlocked(px, pz, 0.55)) { ok = false; break; }
+            }
+            if (!ok) continue;
+            let tooClose = false;
+            const ccx = Math.floor(cx / PCELL), ccz = Math.floor(cz / PCELL);
+            for (let ox = -1; ox <= 1 && !tooClose; ox++) {
+              for (let oy = -1; oy <= 1 && !tooClose; oy++) {
+                const arr = this.parkedGrid.get(ckey(ccx + ox, ccz + oy));
+                if (!arr) continue;
+                for (const pi of arr) {
+                  const p = this.parkedCars[pi];
+                  if (Math.hypot(p.x - cx, p.y - cz) < 5.6) { tooClose = true; break; }
+                }
+              }
+            }
+            if (tooClose) continue;
+            const variantRoll = rnd();
+            const variant = variantRoll < 0.27 ? 1 : variantRoll < 0.55 ? 0 : variantRoll < 0.86 ? 2 : 3;
+            const car: ParkedCar = {
+              x: cx, y: cz, heading: Math.atan2(hz, hx), variant,
+              colorIdx: Math.floor(rnd() * 10), scale: 0.92 + rnd() * 0.1,
+            };
+            const pi = this.parkedCars.length;
+            this.parkedCars.push(car);
+            const reach = 2.5;
+            for (let gx = Math.floor((cx - reach) / PCELL); gx <= Math.floor((cx + reach) / PCELL); gx++) {
+              for (let gz = Math.floor((cz - reach) / PCELL); gz <= Math.floor((cz + reach) / PCELL); gz++) {
+                const k = ckey(gx, gz);
+                let arr = this.parkedGrid.get(k);
+                if (!arr) { arr = []; this.parkedGrid.set(k, arr); }
+                arr.push(pi);
+              }
+            }
+          }
+          total += segLen;
+        }
+      }
+    }
+  }
+
+  /** Resolve the hero hull against static parked cars (oriented boxes, two collision discs each). */
+  resolveParkedCollision(x: number, y: number, heading: number): { x: number; y: number; hit: boolean; nx: number; ny: number } {
+    if (!this.parkedCars.length) return { x, y, hit: false, nx: 0, ny: 0 };
+    const R = 0.94;
+    const OFFSETS = [-1.24, -0.62, 0, 0.62, 1.24];
+    const fx = Math.cos(heading), fy = Math.sin(heading);
+    const PCELL = 14;
+    let hit = false, hx = 0, hy = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      const cxCell = Math.floor(x / PCELL), cyCell = Math.floor(y / PCELL);
+      const seen = new Set<number>();
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          const arr = this.parkedGrid.get(ckey(cxCell + ox, cyCell + oy));
+          if (!arr) continue;
+          for (const pi of arr) {
+            if (seen.has(pi)) continue;
+            seen.add(pi);
+            const p = this.parkedCars[pi];
+            const pf = Math.cos(p.heading), ps = Math.sin(p.heading);
+            const prx = -ps, pry = pf;
+            const hl = 2.02 * p.scale, hw = 0.9 * p.scale;
+            const distSq = (p.x - x) ** 2 + (p.y - y) ** 2;
+            if (distSq > (hl + 3.4) ** 2) continue;
+            let hitThis = false;
+            for (let k = 0; k < OFFSETS.length; k++) {
+              const off = OFFSETS[k];
+              const ccx = x + fx * off, ccy = y + fy * off;
+              const dx = ccx - p.x, dy = ccy - p.y;
+              const lf = dx * pf + dy * ps, lr = dx * prx + dy * pry;
+              const qf = Math.max(-hl, Math.min(hl, lf)), qr = Math.max(-hw, Math.min(hw, lr));
+              let nf = 0, nr = 0, pen = 0;
+              const inside = Math.abs(lf) < hl && Math.abs(lr) < hw;
+              if (inside) {
+                const faceF = hl - Math.abs(lf), faceR = hw - Math.abs(lr);
+                if (faceF < faceR) { nf = lf >= 0 ? 1 : -1; pen = faceF + R; }
+                else { nr = lr >= 0 ? 1 : -1; pen = faceR + R; }
+              } else {
+                const df = lf - qf, dr = lr - qr;
+                const d2 = df * df + dr * dr;
+                if (d2 >= R * R) continue;
+                const d = Math.sqrt(d2) || 1e-4;
+                nf = df / d; nr = dr / d; pen = R - d;
+              }
+              const nx = nf * pf + nr * prx, ny = nf * ps + nr * pry;
+              x += nx * (pen + 0.015); y += ny * (pen + 0.015);
+              hx += nx; hy += ny;
+              hit = true; moved = true; hitThis = true;
+            }
+            if (hitThis) break; // one car per pass is enough; next pass catches the rest
+          }
+        }
+      }
+      if (!moved) break;
+    }
+    const nl = Math.hypot(hx, hy) || 1;
+    return { x, y, hit, nx: hx / nl, ny: hy / nl };
+  }
+
+  /** Find the outermost real geometry so the playable land disc encloses the whole dataset. */
+  private computePlayRadius() {
+    let maxR = 0;
+    const scan = (pts: number[]) => {
+      for (let i = 0; i + 1 < pts.length; i += 2) {
+        const r = Math.hypot(pts[i], pts[i + 1]);
+        if (r > maxR) maxR = r;
+      }
+    };
+    for (const b of this.buildings) scan(b.pts);
+    for (const r of this.roads) scan(r.pts);
+    for (const w of this.waterways) scan(w.pts);
+    scan(this.trees);
+    // Clip absurd outliers (a few clipped coastal polygons / stray nodes) while keeping all streets and buildings.
+    const hardCap = Math.max(this.raw.radius + 460, 1550);
+    this.contentRadius = Math.min(maxR, hardCap) + 12;
+    this.playRadius = this.contentRadius + 360;
   }
 
   /* ------------------------------- Builders ------------------------------- */
@@ -320,6 +495,69 @@ export class CityWorld {
     this.trees = raw.trees || [];
   }
 
+  /** True when a point lies inside a footprint or closer than `clear` metres to one of its walls. */
+  isPointBlocked(x: number, y: number, clear: number): boolean {
+    const cx = Math.floor(x / B_CELL), cy = Math.floor(y / B_CELL);
+    // A clearance of up to ~4 m can reach one neighbouring cell.
+    const span = clear > 1 ? 1 : 0;
+    for (let ox = -span; ox <= span; ox++) {
+      for (let oy = -span; oy <= span; oy++) {
+        const arr = this.buildingGrid.get(ckey(cx + ox, cy + oy));
+        if (!arr) continue;
+        for (let k = 0; k < arr.length; k++) {
+          const b = this.buildings[arr[k]];
+          if (x < b.minX - clear || x > b.maxX + clear || y < b.minY - clear || y > b.maxY + clear) continue;
+          if (pointInPoly(x, y, b.pts)) return true;
+          if (polyEdgeDist2(x, y, b.pts) < clear * clear) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** True when the centreline of a road segment comes within `clear` metres of any building. */
+  isSegmentBlocked(ax: number, ay: number, bx: number, by: number, clear: number): boolean {
+    const len = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(1, Math.ceil(len / 1.35));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      if (this.isPointBlocked(ax + (bx - ax) * t, ay + (by - ay) * t, clear)) return true;
+    }
+    return false;
+  }
+
+  /** True when (x,y) lies inside any road corridor (used to trim raised sidewalks at junctions). */
+  isInsideAnyRoad(x: number, y: number, margin = 0, ignoreRoadIdx = -1): boolean {
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        const arr = this.roadGrid.get(ckey(cx + ox, cy + oy));
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i++) {
+          const s = this.segs[arr[i]];
+          if (s.roadIdx === ignoreRoadIdx) continue;
+          // Flat-ended road corridor test (no round end-caps): being near the extension beyond a segment end
+          // must not count as being on that road, otherwise every OSM way joint would erase sidewalks for ~10 m.
+          const dx = s.x2 - s.x1, dz = s.y2 - s.y1;
+          const len = Math.hypot(dx, dz);
+          if (len < 1e-4) continue;
+          const ux = dx / len, uz = dz / len;
+          const rx = x - s.x1, rz = y - s.y1;
+          const along = rx * ux + rz * uz;
+          if (along < -margin || along > len + margin) continue;
+          const across = Math.abs(rx * uz - rz * ux);
+          if (across <= s.halfW + margin) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** True when a point is inside any road corridor AND that corridor is not a bridge over water. */
+  isOnRoad(x: number, y: number, margin = 0.45): boolean {
+    return this.nearestRoad(x, y, Math.max(2, margin + 1)).onRoad;
+  }
+
   private buildGraph(raw: RawCityData) {
     const nodeMap = new Map<number, number>();
     const keyOf = (x: number, y: number) => (Math.round(x * 10) + 100000) * 300000 + (Math.round(y * 10) + 100000);
@@ -335,10 +573,15 @@ export class CityWorld {
       }
       return id;
     };
+    // The game car is 1.9 m wide, so an edge whose centreline passes within 1.02 m of a facade (or straight
+    // through a building, as clipped OSM tunnels/arcades sometimes do) would be an invisible wall. Leave those
+    // edges out of the graph entirely: routing, traffic and recovery then never send anyone into a building.
+    const CLEAR = 1.02;
     for (const r of this.roads) {
       for (let i = 0; i + 3 < r.pts.length; i += 2) {
         const ax = r.pts[i], ay = r.pts[i + 1], bx = r.pts[i + 2], by = r.pts[i + 3];
         if (ax === bx && ay === by) continue;
+        if (this.isSegmentBlocked(ax, ay, bx, by, CLEAR)) continue;
         const a = nodeOf(ax, ay), b = nodeOf(bx, by);
         const len = Math.hypot(bx - ax, by - ay);
         const cost = len * CLASS_COST[r.cls];
@@ -365,30 +608,24 @@ export class CityWorld {
       this.compSizes.push(size);
       compId++;
     }
-    // Spawn: match exact quantised node, else nearest node with at least one edge
+    // Spawn: match exact quantised node, else nearest node in a real (non-fragment) component
     let sx = raw.spawn.x, sy = raw.spawn.y;
-    let spawnNode = -1;
+    let largestComp = 0;
+    for (let c = 1; c < this.compSizes.length; c++) if (this.compSizes[c] > this.compSizes[largestComp]) largestComp = c;
     const exact = nodeMap.get(keyOf(sx, sy));
-    if (exact !== undefined && this.adj[exact].length) spawnNode = exact;
+    let targetComp = largestComp;
+    if (exact !== undefined && this.adj[exact].length && this.compSizes[this.nodeComp[exact]] >= 20) targetComp = this.nodeComp[exact];
+    let spawnNode = -1;
+    if (exact !== undefined && this.adj[exact].length && this.nodeComp[exact] === targetComp) spawnNode = exact;
     if (spawnNode < 0) {
       let best = Infinity;
       for (let i = 0; i < n; i++) {
-        if (!this.adj[i].length) continue;
+        if (!this.adj[i].length || this.nodeComp[i] !== targetComp) continue;
         const d = (this.nodeX[i] - sx) ** 2 + (this.nodeY[i] - sy) ** 2;
         if (d < best) { best = d; spawnNode = i; }
       }
     }
     if (spawnNode < 0) throw new Error('Road network has no drivable nodes');
-    // Avoid tiny fragments
-    if (this.compSizes[this.nodeComp[spawnNode]] < 20) {
-      let best = Infinity, bestNode = spawnNode;
-      for (let i = 0; i < n; i++) {
-        if (!this.adj[i].length || this.compSizes[this.nodeComp[i]] < 20) continue;
-        const d = (this.nodeX[i] - sx) ** 2 + (this.nodeY[i] - sy) ** 2;
-        if (d < best) { best = d; bestNode = i; }
-      }
-      spawnNode = bestNode;
-    }
     this.spawnNode = spawnNode;
     this.mainComp = this.nodeComp[spawnNode];
     this.spawnX = this.nodeX[spawnNode];
@@ -522,6 +759,8 @@ export class CityWorld {
 
   /** Returns true if point lies in a water polygon, unless it's on a road (bridge/causeway). */
   isWaterAt(x: number, y: number, ignoreRoads = false): boolean {
+    // The visible boundary river ring around the playable land disc.
+    if (Math.hypot(x, y) > this.playRadius) return true;
     const cx = Math.floor(x / B_CELL), cy = Math.floor(y / B_CELL);
     const arr = this.waterGrid.get(ckey(cx, cy));
     if (!arr) return false;
@@ -572,6 +811,35 @@ export class CityWorld {
               hit = true; moved = true;
             }
           }
+        }
+      }
+      if (!moved) break;
+    }
+    const nl = Math.hypot(hx, hy) || 1;
+    return { x, y, hit, nx: hx / nl, ny: hy / nl };
+  }
+
+  /**
+   * Resolve the hero car's oriented hull (five overlapping 0.94 m discs along its centreline, 4.36 × 1.88 m)
+   * against building footprints. This matches the rendered car far more closely than a single fat circle:
+   * no invisible 0.5 m force-field alongside walls and no nose buried in facades.
+   */
+  resolveCarBuildingCollision(x: number, y: number, heading: number): { x: number; y: number; hit: boolean; nx: number; ny: number } {
+    const R = 0.94;
+    const OFFSETS = [-1.24, -0.62, 0, 0.62, 1.24];
+    const fx = Math.cos(heading), fy = Math.sin(heading);
+    let hit = false, hx = 0, hy = 0;
+    for (let pass = 0; pass < 5; pass++) {
+      let moved = false;
+      for (let k = 0; k < OFFSETS.length; k++) {
+        const off = OFFSETS[k];
+        const cx = x + fx * off, cy = y + fy * off;
+        const res = this.resolveBuildingCollision(cx, cy, R);
+        if (res.hit) {
+          const dx = res.x - cx, dy = res.y - cy;
+          x += dx; y += dy;
+          hx += res.nx; hy += res.ny;
+          hit = true; moved = true;
         }
       }
       if (!moved) break;
@@ -690,6 +958,23 @@ export class CityWorld {
 
 /* ------------------------------ Geometry helpers ------------------------------ */
 
+/** Squared distance from a point to the nearest polygon edge (0 when inside the polygon). */
+function polyEdgeDist2(px: number, py: number, pts: number[]): number {
+  if (pointInPoly(px, py, pts)) return 0;
+  let best = Infinity;
+  const n = pts.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i, i++) {
+    const ax = pts[j * 2], ay = pts[j * 2 + 1], bx = pts[i * 2], by = pts[i * 2 + 1];
+    const dx = bx - ax, dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    let t = l2 > 1e-9 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d2 = (px - (ax + t * dx)) ** 2 + (py - (ay + t * dy)) ** 2;
+    if (d2 < best) best = d2;
+  }
+  return best;
+}
+
 function segDist(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
   const dx = x2 - x1, dy = y2 - y1;
   const l2 = dx * dx + dy * dy;
@@ -703,7 +988,7 @@ function circlePolyCollision(x: number, y: number, r: number, pts: number[], cx:
   let closestX = 0, closestY = 0, closestD2 = Infinity;
   const n = pts.length / 2;
   for (let i = 0, j = n - 1; i < n; j = i, i++) {
-    const ax = pts[j], ay = pts[j + 1], bx = pts[i], by = pts[i + 1];
+    const ax = pts[j * 2], ay = pts[j * 2 + 1], bx = pts[i * 2], by = pts[i * 2 + 1];
     const dx = bx - ax, dy = by - ay;
     const l2 = dx * dx + dy * dy;
     let t = l2 > 1e-9 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;

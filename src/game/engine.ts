@@ -89,8 +89,7 @@ export type Phase = 'countdown' | 'driving' | 'finished';
 export type SkyMode = 'live' | 'day' | 'night';
 
 const ARRIVAL_RADIUS = 19;
-// Forgiving collision hull for tight old-town streets (the 3D body is ~1.9 m wide).
-const CAR_RADIUS = 1.42;
+// Collision uses the real oriented car hull (five 0.94 m discs along the 4.36 m body — see world.resolveCarBuildingCollision).
 const MAX_FWD = 37.5; // m/s (~135 km/h)
 const MAX_OFFROAD = 14.5;
 const MAX_REVERSE = 11.5;
@@ -197,8 +196,8 @@ export class Game {
       vf: 0,
       vr: 0,
     };
-    // Safety: if the spawn point clips a building, nudge it free
-    const fixed = world.resolveBuildingCollision(this.car.x, this.car.y, CAR_RADIUS);
+    // Safety: if the spawn point clips a building, nudge the full oriented hull free
+    const fixed = world.resolveCarBuildingCollision(this.car.x, this.car.y, this.car.heading);
     if (fixed.hit) { this.car.x = fixed.x; this.car.y = fixed.y; }
     this.lastSafe = { x: this.car.x, y: this.car.y, heading: this.car.heading };
     this.roadInfo = world.nearestRoad(this.car.x, this.car.y);
@@ -219,6 +218,9 @@ export class Game {
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    // Draw one warm-up frame synchronously while the loading card is still on screen. GPU pipeline/shader
+    // setup then happens before the countdown starts instead of freezing the first seconds of play.
+    try { this.renderer.render(0); } catch { /* non-fatal */ }
   }
 
   start() {
@@ -535,44 +537,48 @@ export class Game {
     car.heading += yawDelta;
     car.steer = input.steer;
 
-    // Move
-    let nx = car.x + car.vx * dt;
-    let ny = car.y + car.vy * dt;
-
-    // World boundary (soft)
-    const maxR = this.world.raw.radius + 205;
-    const dCenter = Math.hypot(nx, ny);
-    if (dCenter > maxR) {
-      const ux = nx / dCenter, uy = ny / dCenter;
-      nx = ux * maxR; ny = uy * maxR;
-      const outward = car.vx * ux + car.vy * uy;
-      if (outward > 0) { car.vx -= outward * ux * 1.1; car.vy -= outward * uy * 1.1; }
-      if (this.edgeToastArmed) {
-        this.edgeToastArmed = false;
-        this.edgeWarnT = 2.5;
-        this.callbacks.onToast({ eyebrow: 'MAP EDGE', title: 'End of the road', body: 'This city extract ends here — turn around and follow the route back.', tone: 'info' });
+    // Move in short substeps and resolve the oriented car hull against building footprints. Substepping
+    // stops fast cars tunnelling through a thin corner and keeps glancing hits smooth.
+    const totalDx = car.vx * dt, totalDy = car.vy * dt;
+    const travel = Math.hypot(totalDx, totalDy);
+    const subSteps = Math.max(1, Math.min(8, Math.ceil(travel / 0.34)));
+    const stepDx = totalDx / subSteps, stepDy = totalDy / subSteps;
+    let nx = car.x, ny = car.y;
+    let wallImpact = 0, wallNx = 0, wallNy = 0;
+    for (let s = 0; s < subSteps; s++) {
+      const tx = nx + stepDx, ty = ny + stepDy;
+      const res = this.world.resolveCarBuildingCollision(tx, ty, car.heading);
+      const resP = this.world.resolveParkedCollision(res.x, res.y, car.heading);
+      if (!res.hit && !resP.hit) { nx = tx; ny = ty; continue; }
+      nx = resP.x; ny = resP.y;
+      if (res.hit) {
+        const vn = car.vx * res.nx + car.vy * res.ny;
+        if (vn < 0) {
+          const impact = -vn;
+          if (impact > wallImpact) { wallImpact = impact; wallNx = res.nx; wallNy = res.ny; }
+          car.vx -= vn * res.nx * 1.1;
+          car.vy -= vn * res.ny * 1.1;
+          car.vx *= 0.9; car.vy *= 0.9;
+        }
       }
-    }
-
-    // Building collisions
-    const res = this.world.resolveBuildingCollision(nx, ny, CAR_RADIUS);
-    if (res.hit) {
-      nx = res.x; ny = res.y;
-      const vn = car.vx * res.nx + car.vy * res.ny;
-      if (vn < 0) {
-        const impact = -vn;
-        car.vx -= vn * res.nx * 1.12;
-        car.vy -= vn * res.ny * 1.12;
-        // extra scrub
-        car.vx *= 0.86; car.vy *= 0.86;
-        if (impact > 2.4) {
-          this.shake = Math.min(13, this.shake + impact * 0.85);
-          this.audio.crash(impact / 14);
-          this.spawnSparks(nx - res.nx * 1.5, ny - res.ny * 1.5, Math.min(9, Math.round(impact * 0.6)));
-          if (impact > 5.2) this.breakFlow(true);
+      if (resP.hit) {
+        const vn = car.vx * resP.nx + car.vy * resP.ny;
+        if (vn < 0) {
+          const impact = -vn;
+          if (impact > wallImpact) { wallImpact = impact; wallNx = resP.nx; wallNy = resP.ny; }
+          car.vx -= vn * resP.nx * 1.12;
+          car.vy -= vn * resP.ny * 1.12;
+          car.vx *= 0.88; car.vy *= 0.88;
         }
       }
     }
+    if (wallImpact > 2.4) {
+      this.shake = Math.min(13, this.shake + wallImpact * 0.85);
+      this.audio.crash(wallImpact / 14);
+      this.spawnSparks(nx - wallNx * 1.35, ny - wallNy * 1.35, Math.min(9, Math.round(wallImpact * 0.6)));
+      if (wallImpact > 5.2) this.breakFlow(true);
+    }
+    car.x = nx; car.y = ny;
 
     // Traffic collisions (the traffic system also yields/slows near us, so most bumps are gentle)
     const trafficHits = this.traffic.collidePlayer(car);
@@ -585,11 +591,7 @@ export class Game {
         this.spawnSparks(worst.x, worst.y, Math.min(8, Math.round(worst.impact * 0.55)));
         if (worst.impact > 4.4) this.breakFlow(true);
       }
-      nx = car.x;
-      ny = car.y;
     }
-    car.x = nx;
-    car.y = ny;
 
     // Refresh car-frame components for HUD/effects
     const fx2 = Math.cos(car.heading), fy2 = Math.sin(car.heading);
