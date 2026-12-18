@@ -2,6 +2,7 @@ import type { CityMeta, HudState, InputState, WeatherNow } from '../types';
 import { CityWorld, type GameLandmark, type NearestRoad, type Route, type RouteProgress } from './world';
 import { Renderer } from './render';
 import { AudioEngine } from './audio';
+import { TrafficSystem } from './traffic';
 import { angleDelta, clamp, damp } from '../utils';
 import { weatherGrip } from '../data/weather';
 
@@ -20,6 +21,7 @@ export interface DriveSummary {
   topSpeedKmh: number;
   driftM: number;
   resets: number;
+  styleScore: number;
   landmarks: { name: string; local?: string }[];
 }
 
@@ -29,7 +31,19 @@ export interface GameCallbacks {
   onToast: (t: ToastInfo) => void;
   onMissionAdvance: (p: { index: number; total: number; done: boolean }) => void;
   onFinish: (s: DriveSummary) => void;
+  onCamera?: (mode: CameraMode) => void;
 }
+
+export interface ScorePopup {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export type CameraMode = 'chase' | 'hood' | 'drone';
 
 export interface CarState {
   x: number;
@@ -75,7 +89,8 @@ export type Phase = 'countdown' | 'driving' | 'finished';
 export type SkyMode = 'live' | 'day' | 'night';
 
 const ARRIVAL_RADIUS = 19;
-const CAR_RADIUS = 1.62;
+// Forgiving collision hull for tight old-town streets (the 3D body is ~1.9 m wide).
+const CAR_RADIUS = 1.42;
 const MAX_FWD = 37.5; // m/s (~135 km/h)
 const MAX_OFFROAD = 14.5;
 const MAX_REVERSE = 11.5;
@@ -85,6 +100,7 @@ export class Game {
   readonly meta: CityMeta;
   readonly world: CityWorld;
   readonly audio: AudioEngine;
+  readonly traffic: TrafficSystem;
   private readonly callbacks: GameCallbacks;
   private renderer: Renderer;
 
@@ -115,6 +131,14 @@ export class Game {
   driftActive = false;
   throttleVisual = 0;
   brakeVisual = 0;
+
+  cameraMode: CameraMode = 'chase';
+  styleScore = 0;
+  styleMult = 1;
+  flowChain = 0;
+  flowT = 0;
+  popups: ScorePopup[] = [];
+  private driftChainT = 0;
 
   car: CarState;
   route: Route | null = null;
@@ -188,6 +212,7 @@ export class Game {
         this.lastSafe = { x: this.car.x, y: this.car.y, heading: this.car.heading };
       }
     }
+    this.traffic = new TrafficSystem(world, meta);
     this.renderer = new Renderer(canvas, minimap, this);
     this.audio.setWeather(this.weather ? weatherAmbience(this.weather) : 0);
     this.emitHud(true);
@@ -239,6 +264,14 @@ export class Game {
     this.paintIdx = ((idx % 5) + 5) % 5;
   }
 
+  cycleCamera() {
+    const order: CameraMode[] = ['chase', 'hood', 'drone'];
+    const next = order[(order.indexOf(this.cameraMode) + 1) % order.length];
+    this.cameraMode = next;
+    this.audio.click();
+    this.callbacks.onCamera?.(next);
+  }
+
   setVirtualControl(name: 'throttle' | 'brake' | 'left' | 'right' | 'handbrake', down: boolean) {
     this.virtual[name] = down;
   }
@@ -262,6 +295,7 @@ export class Game {
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) e.preventDefault();
     if (e.repeat) return;
+    if (code === 'KeyC') { this.cycleCamera(); return; }
     this.keys.add(code);
     if (code === 'KeyR') this.resetCar();
   };
@@ -314,6 +348,16 @@ export class Game {
     this.edgeWarnT = Math.max(0, this.edgeWarnT - dt);
     if (this.edgeWarnT === 0) this.edgeToastArmed = true;
     this.routeCooldown = Math.max(0, this.routeCooldown - dt);
+    this.updatePopups(dt);
+    if (this.flowT > 0 && this.phase === 'driving' && !this.paused) {
+      this.flowT -= dt;
+      if (this.flowT <= 0) {
+        this.flowT = 0;
+        this.flowChain = 0;
+        this.styleMult = 1;
+        this.driftChainT = 0;
+      }
+    }
 
     // Particles
     this.updateParticles(dt);
@@ -364,6 +408,11 @@ export class Game {
     this.brakeVisual = input.brake;
 
     if (!this.finishing) this.timeSec += dt;
+
+    // Ambient traffic follows the real street graph while we drive.
+    if (!this.finishing && this.phase === 'driving') {
+      this.traffic.update(dt, this.car);
+    }
 
     // Handle delivery pause timer
     if (this.legPause > 0) {
@@ -520,8 +569,24 @@ export class Game {
           this.shake = Math.min(13, this.shake + impact * 0.85);
           this.audio.crash(impact / 14);
           this.spawnSparks(nx - res.nx * 1.5, ny - res.ny * 1.5, Math.min(9, Math.round(impact * 0.6)));
+          if (impact > 5.2) this.breakFlow(true);
         }
       }
+    }
+
+    // Traffic collisions (the traffic system also yields/slows near us, so most bumps are gentle)
+    const trafficHits = this.traffic.collidePlayer(car);
+    if (trafficHits.length) {
+      let worst: typeof trafficHits[number] | null = null;
+      for (const h of trafficHits) if (!worst || h.impact > worst.impact) worst = h;
+      if (worst && worst.impact > 1.2) {
+        this.shake = Math.min(13, this.shake + worst.impact * 0.8);
+        this.audio.crash(worst.impact / 14);
+        this.spawnSparks(worst.x, worst.y, Math.min(8, Math.round(worst.impact * 0.55)));
+        if (worst.impact > 4.4) this.breakFlow(true);
+      }
+      nx = car.x;
+      ny = car.y;
     }
     car.x = nx;
     car.y = ny;
@@ -559,8 +624,17 @@ export class Game {
         }
       }
       if (this.skids.length > 300) this.skids.splice(0, this.skids.length - 300);
+
+      // Style chain: hold a drift for a beat and the flow multiplier climbs.
+      this.driftChainT += dt;
+      if (this.driftChainT >= 1.1) {
+        this.driftChainT = 0;
+        const base = Math.round(55 + speed * 4);
+        this.awardStyle('DRIFT', base, car.x - Math.cos(car.heading) * 2.2, car.y - Math.sin(car.heading) * 2.2, '#ffd16a');
+      }
     } else {
       this.lastSkid[0] = null; this.lastSkid[1] = null;
+      this.driftChainT = Math.max(0, this.driftChainT - dt * 0.7);
     }
 
     // Track safe respawn point
@@ -582,6 +656,15 @@ export class Game {
     const kmh = Math.abs(car.vf) * 3.6;
     if (kmh > this.topSpeedKmh) this.topSpeedKmh = kmh;
 
+    // Near-miss style bonuses for threading past ambient traffic.
+    if (this.phase === 'driving' && !this.finishing) {
+      const misses = this.traffic.detectNearMisses(car, Math.abs(car.vf));
+      for (const t of misses) {
+        this.awardStyle('NEAR MISS', 150, (car.x + t.x) * 0.5, (car.y + t.y) * 0.5, '#8fe3d0');
+        this.audio.whoosh();
+      }
+    }
+
     // Continuous smoke while drifting
     if (drifting && this.smokeAccum > 0.035) {
       this.smokeAccum = 0;
@@ -600,6 +683,40 @@ export class Game {
   }
 
   private lastSkid: ({ x: number; y: number } | null)[] = [null, null];
+
+  /* ----------------------------- Style / flow ----------------------------- */
+
+  addPopup(text: string, x: number, y: number, color = '#ffe3c2') {
+    this.popups.push({ x, y, text, color, life: 1.5, maxLife: 1.5 });
+    if (this.popups.length > 14) this.popups.splice(0, this.popups.length - 14);
+  }
+
+  private updatePopups(dt: number) {
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      this.popups[i].life -= dt;
+      if (this.popups[i].life <= 0) this.popups.splice(i, 1);
+    }
+  }
+
+  /** Add an event to the flow chain: bumps the multiplier, then scores base × multiplier. */
+  awardStyle(label: string, base: number, x: number, y: number, color: string) {
+    this.flowChain = Math.min(999, this.flowChain + 1);
+    this.flowT = 4.6;
+    this.styleMult = 1 + Math.min(4, Math.floor(this.flowChain / 2));
+    const pts = Math.round(base * this.styleMult);
+    this.styleScore += pts;
+    this.addPopup(`${label} +${pts}`, x, y, color);
+  }
+
+  /** Break the chain after a heavy crash, splash or manual reset. */
+  breakFlow(showPopup = true) {
+    const had = this.flowChain > 0 || this.styleMult > 1;
+    this.flowChain = 0;
+    this.flowT = 0;
+    this.styleMult = 1;
+    this.driftChainT = 0;
+    if (showPopup && had) this.addPopup('FLOW LOST', this.car.x, this.car.y, '#ff9a82');
+  }
 
   private updateParticles(dt: number) {
     for (let i = this.skids.length - 1; i >= 0; i--) {
@@ -678,6 +795,7 @@ export class Game {
     this.legPause = 1.25;
     this.deliveryFlash = 1;
     this.audio.chime();
+    this.awardStyle('POSTCARD', 500, target.roadX, target.roadY, '#ffc08f');
     const n = this.targetIndex + 1;
     const total = this.missions.length;
     this.callbacks.onToast({
@@ -718,6 +836,7 @@ export class Game {
       topSpeedKmh: this.topSpeedKmh,
       driftM: this.driftM,
       resets: this.resets,
+      styleScore: Math.round(this.styleScore),
       landmarks: this.missions.map((m) => ({ name: m.name, local: m.local })),
     };
   }
@@ -729,6 +848,7 @@ export class Game {
     this.splashT = 1.15;
     this.splashResetScheduled = true;
     this.resets++;
+    this.breakFlow(true);
     this.car.vx = 0; this.car.vy = 0; this.car.vf = 0; this.car.vr = 0;
     this.audio.splash();
     this.shake = Math.max(this.shake, 5);
@@ -773,6 +893,7 @@ export class Game {
     this.lastSafe = { x: nx, y: ny, heading };
     this.roadInfo = this.world.nearestRoad(nx, ny);
     this.resets++;
+    this.breakFlow(false);
     this.recalcRoute();
     // Face along the first route segment, not merely "roughly towards" the landmark — dual carriageways and
     // curving old towns otherwise tempt the player (and autopilots) into an impossible U-turn.
@@ -872,6 +993,9 @@ export class Game {
       localTime: '',
       weather: this.weather,
       isDay: this.isEffectiveDay(),
+      styleScore: Math.round(this.styleScore),
+      styleMult: this.styleMult,
+      flowActive: this.flowT > 0 && this.flowChain > 0,
     };
     void force;
     this.callbacks.onHud(hud);

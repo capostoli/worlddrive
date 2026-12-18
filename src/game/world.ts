@@ -88,7 +88,7 @@ interface RoadSeg {
   cls: number;
 }
 
-interface AdjEdge {
+export interface AdjEdge {
   to: number;
   len: number;
   cost: number;

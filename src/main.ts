@@ -7,9 +7,10 @@ import './style.css';
 import { CITIES, getCityMeta, loadRawCity, loadWeatherForCities, loadWeatherForCity } from './data/cities';
 import { geocodePlace, fetchLiveCityData } from './data/customCity';
 import { estimateWeather, weatherDrivingNote, conditionLabel } from './data/weather';
-import { Game, type DriveSummary, type GameCallbacks, type SkyMode } from './game/engine';
+import { Game, type CameraMode, type DriveSummary, type GameCallbacks, type SkyMode } from './game/engine';
 import { CityWorld } from './game/world';
-import { CAR_PAINTS } from './game/render';
+import { CAR_PAINTS } from './game/carModel';
+import { createPaintPreview, type PaintPreviewController } from './game/paintPreview';
 import { AudioEngine } from './game/audio';
 import { createWorldMap, type WorldMapController } from './ui/worldMap';
 import { icon, weatherIcon as wxIcon } from './ui/icons';
@@ -41,6 +42,7 @@ const minimapCanvas = $id<HTMLCanvasElement>('minimap');
 const btnExit = $id<HTMLButtonElement>('btn-exit');
 const btnSound = $id<HTMLButtonElement>('btn-sound');
 const btnSky = $id<HTMLButtonElement>('btn-sky');
+const btnCamera = $id<HTMLButtonElement>('btn-camera');
 const btnPause = $id<HTMLButtonElement>('btn-pause');
 const hudCityEl = $id('hud-city');
 const hudCitySubEl = $id('hud-city-sub');
@@ -64,6 +66,9 @@ const speedoGear = $id('speedo-gear');
 const speedoFill = $id('speedo-fill');
 const driftChip = $id('drift-chip');
 const offroadChip = $id('offroad-chip');
+const speedoStyleEl = $id('speedo-style');
+const styleScoreEl = $id('style-score');
+const styleComboEl = $id('style-combo');
 const hudHints = $id('hud-hints');
 const countdownEl = $id('countdown');
 const toastStack = $id('toast-stack');
@@ -147,6 +152,8 @@ let freshStampId: string | null = null;
 let finishNextMeta: CityMeta | null = null;
 let hintsTimer = 0;
 let searchErrorTimer = 0;
+let paintPreview3D: PaintPreviewController | null = null;
+let cameraModeUI: CameraMode = 'chase';
 
 /* ------------------------------- Small utils ------------------------------- */
 
@@ -180,6 +187,7 @@ function fallbackWeather(meta: CityMeta): WeatherNow {
 
 function bindStaticIcons() {
   setHtml(btnExit, icon('arrow-left', 20));
+  updateCameraUI('chase');
   setHtml(btnPause, icon('pause', 19));
   setHtml(pauseClose, icon('close', 18));
   setHtml(searchIconEl, icon('search', 16));
@@ -264,7 +272,17 @@ function renderPaintShop() {
     });
   });
   setText(paintName, CAR_PAINTS[save.paint]?.name || '');
-  drawPaintPreview(save.paint);
+  if (paintPreview3D) paintPreview3D.setPaint(save.paint);
+  else drawPaintPreview(save.paint);
+}
+
+function updateCameraUI(mode: CameraMode) {
+  cameraModeUI = mode;
+  const labels: Record<CameraMode, string> = { chase: 'CHASE', hood: 'HOOD', drone: 'DRONE' };
+  setHtml(btnCamera, `${icon('camera', 18)}<span>${labels[mode]}</span>`);
+  btnCamera.title = `Camera: ${labels[mode]} — click or press C to cycle. Drag the view to look around, scroll to zoom.`;
+  btnCamera.setAttribute('aria-label', `Camera: ${labels[mode]}. Cycle camera`);
+  btnCamera.classList.toggle('is-on', mode !== 'chase');
 }
 
 /* ------------------------------ Passport & home ------------------------------ */
@@ -445,7 +463,7 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
     if (seq !== launchSeq) return;
     if (weather.source === 'live' && weather.timezone) meta.tz = weather.timezone;
     if (!opts.live) cityWeather[meta.id] = weather;
-    updateLoading('Measuring the route and warming the engine…', 86);
+    updateLoading('Raising the 3D city and warming the engine…', 86);
     const world = new CityWorld(raw);
     if (world.missions.length < 3) {
       throw new Error(opts.live
@@ -499,6 +517,10 @@ function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWorld, w
   speedoFill.style.width = '0%';
   driftChip.classList.remove('is-on');
   offroadChip.classList.remove('is-on');
+  setText(styleScoreEl, '0');
+  setText(styleComboEl, '×1');
+  speedoStyleEl.classList.remove('is-active', 'is-hot');
+  updateCameraUI('chase');
   htmlSig.delete(missionEyebrow); htmlSig.delete(missionPips); htmlSig.delete(missionTarget); htmlSig.delete(missionSub);
   htmlSig.delete(missionDist); htmlSig.delete(missionTimer); htmlSig.delete(missionRoad);
   htmlSig.delete(turnIcon); htmlSig.delete(turnText); htmlSig.delete(turnDist);
@@ -515,6 +537,7 @@ function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWorld, w
       if (!p.done) srAnnounce(`Postcard delivered. Next stop: ${world.missions[Math.min(p.index, world.missions.length - 1)]?.name || ''}`);
     },
     onFinish: (summary) => handleFinish(summary, meta, weather),
+    onCamera: (mode) => updateCameraUI(mode),
   };
   game = new Game(gameCanvas, minimapCanvas, meta, world, weather, audio, { paintIdx: save.paint, skyMode }, callbacks);
   game.start();
@@ -543,6 +566,10 @@ function updateHud(h: HudState, meta: CityMeta, weather: WeatherNow) {
   speedoRoad.classList.toggle('is-off', !h.onRoad);
   driftChip.classList.toggle('is-on', h.drift);
   offroadChip.classList.toggle('is-on', !h.onRoad);
+  setText(styleScoreEl, h.styleScore.toLocaleString('en-US'));
+  setText(styleComboEl, `×${h.styleMult}`);
+  speedoStyleEl.classList.toggle('is-active', h.flowActive && h.styleMult > 1);
+  speedoStyleEl.classList.toggle('is-hot', h.styleMult >= 3);
 
   const isDoneDelivered = h.delivered > h.targetIndex;
   let eyebrow: string;
@@ -727,6 +754,7 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
     distance: summary.distanceM,
     topSpeed: summary.topSpeedKmh,
     date: new Date().toISOString(),
+    style: Math.max(prev?.style ?? 0, summary.styleScore),
   };
   save.totalDrives = (save.totalDrives || 0) + 1;
   save.totalDistance = (save.totalDistance || 0) + summary.distanceM;
@@ -754,11 +782,13 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
   const distTxt = (summary.distanceM / 1000).toFixed(2);
   const driftTxt = summary.driftM >= 1000 ? `${(summary.driftM / 1000).toFixed(2)}` : `${Math.round(summary.driftM)}`;
   const driftUnit = summary.driftM >= 1000 ? 'km' : 'm';
+  const styleSub = summary.styleScore >= 6000 ? 'street legend' : summary.styleScore >= 3000 ? 'flow state' : summary.styleScore >= 1200 ? 'smooth operator' : summary.styleScore >= 400 ? 'finding the flow' : 'chain up drifts & near misses';
   finishStats.innerHTML = `
     <div class="finish-stat"><div class="fs-label">Time</div><div class="fs-value">${formatTime(summary.timeSec)}</div><div class="fs-sub">${isBest ? (prev ? 'NEW BEST' : 'FIRST STAMP') : `BEST ${formatTime(save.stamps[summary.cityId].time)}`}</div></div>
-    <div class="finish-stat"><div class="fs-label">Distance</div><div class="fs-value">${distTxt}<small>km</small></div><div class="fs-sub">${Math.round(avgKmh)} km/h avg door-to-door</div></div>
-    <div class="finish-stat"><div class="fs-label">Top speed</div><div class="fs-value">${Math.round(summary.topSpeedKmh)}<small>km/h</small></div><div class="fs-sub">${summary.resets === 0 ? '0 resets · clean run' : `${summary.resets} reset${summary.resets === 1 ? '' : 's'}`}</div></div>
-    <div class="finish-stat"><div class="fs-label">Drifting</div><div class="fs-value">${driftTxt}<small>${driftUnit}</small></div><div class="fs-sub">${summary.driftM > 90 ? 'tyre whisperer' : summary.driftM > 25 ? 'a little sideways fun' : 'grip kept, mostly'}</div></div>`;
+    <div class="finish-stat"><div class="fs-label">Distance</div><div class="fs-value">${distTxt}<small>km</small></div><div class="fs-sub">${Math.round(avgKmh)} km/h avg</div></div>
+    <div class="finish-stat"><div class="fs-label">Top speed</div><div class="fs-value">${Math.round(summary.topSpeedKmh)}<small>km/h</small></div><div class="fs-sub">${summary.resets === 0 ? '0 resets · clean' : `${summary.resets} reset${summary.resets === 1 ? '' : 's'}`}</div></div>
+    <div class="finish-stat"><div class="fs-label">Drifting</div><div class="fs-value">${driftTxt}<small>${driftUnit}</small></div><div class="fs-sub">${summary.driftM > 90 ? 'tyre whisperer' : summary.driftM > 25 ? 'sideways fun' : 'grip kept'}</div></div>
+    <div class="finish-stat finish-stat-style"><div class="fs-label">Style</div><div class="fs-value">${summary.styleScore.toLocaleString('en-US')}</div><div class="fs-sub">${styleSub}</div></div>`;
   finishLandmarks.innerHTML = summary.landmarks.map((l) =>
     `<div class="fl-row"><span class="fl-check">${icon('check', 12)}</span>${escapeHtml(l.name)}${l.local ? `<em>${escapeHtml(l.local)}</em>` : ''}</div>`,
   ).join('');
@@ -867,6 +897,7 @@ function bindEvents() {
   refreshMap();
   renderCityCard(false);
   renderPassport();
+  paintPreview3D = createPaintPreview(paintPreview);
   renderPaintShop();
   bindStaticIcons();
   updateSoundUI();
@@ -902,6 +933,7 @@ function bindEvents() {
   btnExit.title = 'Pause / exit to atlas';
   btnSound.addEventListener('click', () => { setMuted(!save.muted); audio.click(); });
   btnSky.addEventListener('click', cycleSky);
+  btnCamera.addEventListener('click', () => { audio.unlock(); game?.cycleCamera(); });
   btnPause.addEventListener('click', () => { audio.click(); togglePause(); });
 
   // Pause modal
@@ -993,4 +1025,27 @@ function bindEvents() {
 
 bindEvents();
 
-// No app-level debug hook ships in production — the game is a self-contained static page.
+// Opt-in diagnostics for automated playtests: add ?debug=1 to the URL. Nothing is exposed without it.
+if (new URLSearchParams(window.location.search).has('debug')) {
+  (window as unknown as Record<string, unknown>).__worlddrive = {
+    get game() { return game; },
+    get save() { return save; },
+    get cameraModeUI() { return cameraModeUI; },
+    startCity,
+    goHome,
+    setSky(mode: SkyMode) { skyMode = mode; updateSkyUI(); },
+    setWeather(condition: WeatherNow['condition']) {
+      if (!currentWeather || !game) return;
+      const labels: Record<WeatherNow['condition'], string> = {
+        clear: 'Clear', partly: 'Partly cloudy', overcast: 'Overcast', fog: 'Fog',
+        drizzle: 'Light drizzle', rain: 'Rain', snow: 'Snow', thunder: 'Thunderstorm',
+      };
+      const surface: WeatherNow['surface'] = condition === 'snow' ? 'snowy' : ['rain', 'drizzle', 'thunder'].includes(condition) ? 'wet' : 'dry';
+      currentWeather = { ...currentWeather, condition, label: labels[condition], surface };
+      game.weather = currentWeather;
+      setWeatherChip(currentWeather);
+    },
+  };
+}
+
+// The game itself is a self-contained static page; diagnostics only switch on with the ?debug=1 query flag.

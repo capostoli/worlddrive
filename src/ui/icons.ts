@@ -39,6 +39,7 @@ const P: Record<string, string> = {
   car: '<path d="M4 15.5V13l2-5.5h12L20 13v2.5"/><path d="M3 13h18v4H3z"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/><path d="M6.5 13 8 10h8l1.5 3"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>',
   clouds: '<path d="M6.5 18.5h10a3.8 3.8 0 0 0 .6-7.5A5.5 5.5 0 0 0 6.7 9.8a4.4 4.4 0 0 0-.2 8.7z"/>',
+  camera: '<path d="M4 8h3l1.2-2h7.6L17 8h3v10H4z"/><circle cx="12" cy="13" r="3.2"/>',
 };
 
 export function icon(name: string, size = 20, cls = ''): string {

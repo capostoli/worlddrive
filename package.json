@@ -1,7 +1,7 @@
 {
   "name": "worlddrive",
   "version": "1.0.0",
-  "description": "WorldDrive — a browser driving game on real OpenStreetMap streets with live weather from Open-Meteo.",
+  "description": "WorldDrive — a 3D browser driving game on real OpenStreetMap streets with live weather from Open-Meteo, ambient traffic and style scoring.",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,6 +16,8 @@
     "game",
     "openstreetmap",
     "driving",
+    "3d",
+    "threejs",
     "world",
     "weather"
   ],
@@ -25,11 +27,13 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.1",
     "d3-geo": "^3.1.2",
+    "three": "^0.187.0",
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"
   },
   "devDependencies": {
     "@types/d3-geo": "^3.1.1",
+    "@types/three": "^0.187.0",
     "@types/topojson-client": "^3.1.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"

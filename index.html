@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#14332D" />
-    <meta name="description" content="WorldDrive — drive real streets around the world using live OpenStreetMap data and real weather. No install, just pick a city and go." />
+    <meta name="description" content="WorldDrive — a 3D browser driving game on real OpenStreetMap streets with live weather, ambient traffic and real landmarks. No install, just pick a city and drive." />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>WorldDrive — Drive the real world</title>
   </head>
@@ -26,7 +26,7 @@
             </span>
             <div class="brand-text">
               <span class="brand-name">World<b>Drive</b></span>
-              <span class="brand-sub">The open-road atlas</span>
+              <span class="brand-sub">The open-road atlas · now in 3D</span>
             </div>
           </div>
           <div class="header-right">
@@ -46,10 +46,10 @@
         <main class="home-main">
           <aside class="home-rail">
             <div class="hero">
-              <div class="eyebrow"><span class="eyebrow-line"></span> REAL STREETS · REAL SKIES · ZERO CARGO</div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> REAL STREETS · REAL SKIES · FULL 3D</div>
               <h1>Drive the<br /><em>real</em> world.</h1>
               <p class="hero-copy">
-                Pick a city, follow the coral line and deliver three postcards along streets pulled from OpenStreetMap — under that city's live sky. No downloads, no fake maps, no wrong side of the road.
+                Drop into a living 3D city built from real OpenStreetMap streets. Follow the coral line through live traffic, thread past landmarks and deliver three postcards under that city's real sky.
               </p>
               <div class="hero-chips">
                 <span class="mini-chip"><b>10</b> cities</span>
@@ -76,7 +76,7 @@
                 </ol>
               </section>
               <section class="garage-card">
-                <div class="section-head"><h3>The paint shop</h3></div>
+                <div class="section-head"><h3>The 3D paint shop</h3></div>
                 <div class="garage-inner">
                   <div class="paint-preview">
                     <canvas id="paint-preview-canvas" width="240" height="120" aria-hidden="true"></canvas>
@@ -124,7 +124,7 @@
       <!-- ============================== GAME ============================== -->
       <section id="screen-game" class="screen game" hidden aria-label="Driving game">
         <div class="game-stage">
-          <canvas id="game-canvas" aria-label="Top-down driving view of the city"></canvas>
+          <canvas id="game-canvas" aria-label="3D driving view of the city"></canvas>
         </div>
 
         <div id="hud" class="hud">
@@ -139,6 +139,7 @@
           <div class="hud-topright">
             <div class="hud-weather" id="hud-weather"></div>
             <button id="btn-sound" class="hud-round-btn" title="Toggle sound" aria-label="Toggle sound"></button>
+            <button id="btn-camera" class="hud-round-btn hud-cam-btn" title="Camera: Chase (C)" aria-label="Cycle camera"></button>
             <button id="btn-sky" class="hud-round-btn hud-sky-btn" title="Toggle lighting: live local time / daylight" aria-label="Toggle lighting"></button>
             <button id="btn-pause" class="hud-round-btn" title="Pause" aria-label="Pause"></button>
           </div>
@@ -181,6 +182,11 @@
               </div>
             </div>
             <div class="speedo-bar"><i id="speedo-fill"></i><span class="tick t50"></span><span class="tick t100"></span></div>
+            <div class="speedo-style" id="speedo-style">
+              <span class="style-label">STYLE</span>
+              <b class="style-score" id="style-score">0</b>
+              <span class="style-combo" id="style-combo">×1</span>
+            </div>
             <div class="speedo-flags">
               <span class="flag-chip drift-chip" id="drift-chip">DRIFT</span>
               <span class="flag-chip offroad-chip" id="offroad-chip">OFF-ROAD</span>
@@ -196,6 +202,7 @@
           <div class="hud-hints" id="hud-hints">
             <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive</span>
             <span><kbd>Space</kbd> handbrake</span>
+            <span><kbd>C</kbd> camera</span>
             <span><kbd>R</kbd> recover</span>
             <span><kbd>Esc</kbd> pause</span>
           </div>
@@ -250,6 +257,7 @@
               <div><kbd>S</kbd> / <kbd>↓</kbd><span>Brake · reverse</span></div>
               <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd><span>Steer</span></div>
               <div><kbd>Space</kbd><span>Handbrake drift</span></div>
+              <div><kbd>C</kbd><span>Cycle camera · drag to look</span></div>
               <div><kbd>R</kbd><span>Recover onto nearest road</span></div>
               <div><kbd>Esc</kbd><span>Pause / resume</span></div>
             </div>

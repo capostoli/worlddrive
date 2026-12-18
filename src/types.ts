@@ -109,8 +109,16 @@ export interface RawCityData {
   stats?: Record<string, number>;
 }
 
+export interface StampData {
+  time: number;
+  distance: number;
+  topSpeed: number;
+  date: string;
+  style?: number;
+}
+
 export interface SaveData {
-  stamps: Record<string, { time: number; distance: number; topSpeed: number; date: string }>;
+  stamps: Record<string, StampData>;
   paint: number;
   muted: boolean;
   totalDistance: number;
@@ -143,4 +151,7 @@ export interface HudState {
   localTime: string;
   weather: WeatherNow;
   isDay: boolean;
+  styleScore: number;
+  styleMult: number;
+  flowActive: boolean;
 }

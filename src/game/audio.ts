@@ -237,6 +237,26 @@ export class AudioEngine {
       this.tone(f / 2, t + off, 0.4, 0.03, 'sine');
     }
   }
+  /** Short doppler-ish whoosh for near misses. */
+  whoosh() {
+    const t = this.now(); if (t == null || !this.ctx || !this.master || !this.noiseBuf) return;
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.Q.value = 1.4;
+    f.frequency.setValueAtTime(220, t);
+    f.frequency.exponentialRampToValueAtTime(1250, t + 0.16);
+    f.frequency.exponentialRampToValueAtTime(280, t + 0.34);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.07, t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random());
+    src.stop(t + 0.4);
+  }
+
   crash(intensity = 1) {
     const t = this.now(); if (t == null) return;
     const k = Math.min(1, Math.max(0.25, intensity));
