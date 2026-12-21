@@ -1,0 +1,2134 @@
+import * as THREE from 'three';
+import type { CityWorld, Road } from './world';
+import type { CityArchStyle } from './cityStyle';
+
+/* ================================================================
+ *  WorldDrive — Street furniture layer
+ *
+ *  A self-contained, deterministic builder for ground-level street
+ *  realism: mast-arm traffic signals + street-name blades at real
+ *  geometric road crossings, and city-specific pavement props
+ *  (subway entrances, Morris columns, phone boxes, vending machines…).
+ *
+ *  Everything is merged into a handful of vertex-coloured meshes plus
+ *  one canvas-texture sign atlas, so a whole city costs ~6 draw calls.
+ *  No external assets, no imports from the landmark kit.
+ * ================================================================ */
+
+export interface StreetFurnitureOptions {
+  /** Cast sun shadows from solid props (default true). */
+  shadows?: boolean;
+  /** Override the deterministic seed (defaults to a hash of the city id). */
+  seed?: number;
+  /** Max traffic-signal pole assemblies city-wide (default 260). */
+  maxSignals?: number;
+  /** Set false to skip the city-specific pavement props. */
+  props?: boolean;
+  /** Set false to skip traffic signals / street blades. */
+  signals?: boolean;
+}
+
+/* ================================================================ Small utilities ================================================================ */
+
+const TAU = Math.PI * 2;
+const SIDEWALK_Y = 0.16; // top of the raised pavements built by CityScene
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function hashStr(s: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+/** Deterministic PRNG (mulberry32). */
+function makeRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+type RGB = [number, number, number];
+type Col = string | RGB;
+type V3 = [number, number, number];
+
+const _tmpCol = new THREE.Color();
+const colCache = new Map<string, RGB>();
+/** Linear-space RGB triple for a hex colour, optionally multiplied by a gain (>1 for emissive glow). */
+function C(hex: string, scale = 1): RGB {
+  const key = scale === 1 ? hex : `${hex}*${scale}`;
+  let c = colCache.get(key);
+  if (!c) {
+    _tmpCol.set(hex);
+    c = [_tmpCol.r * scale, _tmpCol.g * scale, _tmpCol.b * scale];
+    colCache.set(key, c);
+  }
+  return c;
+}
+function resolveCol(c: Col): RGB { return typeof c === 'string' ? C(c) : c; }
+/** sRGB hex shade (for canvas painting). */
+function tint(hex: string, k: number): string {
+  _tmpCol.set(hex); _tmpCol.multiplyScalar(k);
+  return '#' + _tmpCol.getHexString();
+}
+
+/* ================================================================ Merged geometry buckets ================================================================ */
+
+/**
+ * Vertex-coloured triangle buffer with a movable local frame. All primitives take local
+ * coordinates (x right, y up, z forward when yaw = 0) and emit counters-clockwise faces
+ * viewed from outside.
+ */
+class FB {
+  pos: number[] = [];
+  nrm: number[] = [];
+  col: number[] = [];
+  private ox = 0; private oy = 0; private oz = 0; private fz = 1; private fx = 0;
+
+  get tris(): number { return this.pos.length / 9; }
+
+  frame(x: number, y: number, z: number, yaw: number): void {
+    this.ox = x; this.oy = y; this.oz = z; this.fx = Math.cos(yaw); this.fz = Math.sin(yaw);
+  }
+  private wp(lx: number, ly: number, lz: number): V3 {
+    return [this.ox + lx * this.fx + lz * this.fz, this.oy + ly, this.oz - lx * this.fz + lz * this.fx];
+  }
+  private wn(nx: number, ny: number, nz: number): V3 {
+    return [nx * this.fx + nz * this.fz, ny, -nx * this.fz + nz * this.fx];
+  }
+  private v(p: V3, n: V3, c: RGB): void {
+    const P = this.wp(p[0], p[1], p[2]); const N = this.wn(n[0], n[1], n[2]);
+    this.pos.push(P[0], P[1], P[2]); this.nrm.push(N[0], N[1], N[2]); this.col.push(c[0], c[1], c[2]);
+  }
+  private triN(c: RGB, a: V3, b: V3, d: V3, na: V3, nb: V3, nd: V3): void {
+    this.v(a, na, c); this.v(b, nb, c); this.v(d, nd, c);
+  }
+
+  /** Flat triangle; front face is the winding order (CCW). */
+  tri(col: Col, a: V3, b: V3, d: V3): void {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-9) return;
+    nx /= l; ny /= l; nz /= l;
+    const c = resolveCol(col); const n: V3 = [nx, ny, nz];
+    this.v(a, n, c); this.v(b, n, c); this.v(d, n, c);
+  }
+
+  /** Flat quad a,b,c,d (CCW from the front). */
+  quad(col: Col, a: V3, b: V3, c: V3, d: V3): void {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-9) return;
+    nx /= l; ny /= l; nz /= l;
+    const cc = resolveCol(col); const n: V3 = [nx, ny, nz];
+    this.v(a, n, cc); this.v(b, n, cc); this.v(c, n, cc);
+    this.v(a, n, cc); this.v(c, n, cc); this.v(d, n, cc);
+  }
+
+  /** Vertical quad facing local horizontal normal (nx, nz); (x, z) is the bottom centre. */
+  vquad(col: Col, x: number, y0: number, z: number, w: number, h: number, nx: number, nz: number): void {
+    const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+    const rx = nz, rz = -nx, hw = w / 2;
+    this.quad(col,
+      [x - rx * hw, y0, z - rz * hw], [x + rx * hw, y0, z + rz * hw],
+      [x + rx * hw, y0 + h, z + rz * hw], [x - rx * hw, y0 + h, z - rz * hw]);
+  }
+
+  /** Box: bottom-centre at (x, y0, z); rot rotates around its own Y axis. */
+  box(col: Col, x: number, y0: number, z: number, w: number, h: number, d: number, rot = 0, bottom = false): void {
+    const c = resolveCol(col);
+    const hw = w / 2, hd = d / 2, cr = Math.cos(rot), sr = Math.sin(rot);
+    const base: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+    const rb: [number, number][] = base.map(([px, pz]) => [x + px * cr + pz * sr, z - px * sr + pz * cr]);
+    const topY = y0 + h;
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      const mx = (base[i][0] + base[j][0]) / 2, mz = (base[i][1] + base[j][1]) / 2;
+      const ml = Math.hypot(mx, mz) || 1;
+      const n: V3 = [(mx * cr + mz * sr) / ml, 0, (-mx * sr + mz * cr) / ml];
+      const A: V3 = [rb[i][0], y0, rb[i][1]], B: V3 = [rb[i][0], topY, rb[i][1]];
+      const Cc: V3 = [rb[j][0], topY, rb[j][1]], D: V3 = [rb[j][0], y0, rb[j][1]];
+      this.v(A, n, c); this.v(B, n, c); this.v(Cc, n, c);
+      this.v(A, n, c); this.v(Cc, n, c); this.v(D, n, c);
+    }
+    const up: V3 = [0, 1, 0];
+    const T = (k: number): V3 => [rb[k][0], topY, rb[k][1]];
+    this.v(T(3), up, c); this.v(T(2), up, c); this.v(T(1), up, c);
+    this.v(T(3), up, c); this.v(T(1), up, c); this.v(T(0), up, c);
+    if (bottom) {
+      const dn: V3 = [0, -1, 0];
+      const Bm = (k: number): V3 => [rb[k][0], y0, rb[k][1]];
+      this.v(Bm(0), dn, c); this.v(Bm(1), dn, c); this.v(Bm(2), dn, c);
+      this.v(Bm(0), dn, c); this.v(Bm(2), dn, c); this.v(Bm(3), dn, c);
+    }
+  }
+
+  /** Vertical cylinder / truncated cone from y0 to y0 + h, smooth radial normals, top cap. */
+  cyl(col: Col, x: number, z: number, rb: number, rt: number, y0: number, h: number, seg = 8, cap = true): void {
+    const c = resolveCol(col);
+    const slope = rb - rt;
+    const nl = Math.hypot(h, slope) || 1;
+    const ny = slope / nl, nr = h / nl;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const b0: V3 = [x + c0 * rb, y0, z + s0 * rb], b1: V3 = [x + c1 * rb, y0, z + s1 * rb];
+      const t0: V3 = [x + c0 * rt, y0 + h, z + s0 * rt], t1: V3 = [x + c1 * rt, y0 + h, z + s1 * rt];
+      const n0: V3 = [c0 * nr, ny, s0 * nr], n1: V3 = [c1 * nr, ny, s1 * nr];
+      if (rt > 1e-4) {
+        this.triN(c, b0, t0, t1, n0, n0, n1);
+        this.triN(c, b0, t1, b1, n0, n1, n1);
+      } else {
+        this.v(b0, n0, c); this.v(t0, [0, 1, 0], c); this.v(b1, n1, c);
+      }
+    }
+    if (cap && rt > 1e-4) {
+      const up: V3 = [0, 1, 0];
+      for (let i = 0; i < seg; i++) {
+        const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+        this.v([x, y0 + h, z], up, c);
+        this.v([x + Math.cos(a1) * rt, y0 + h, z + Math.sin(a1) * rt], up, c);
+        this.v([x + Math.cos(a0) * rt, y0 + h, z + Math.sin(a0) * rt], up, c);
+      }
+    }
+  }
+
+  /** Hemispherical dome: base ring radius r (x) / rz (z) at y0, apex at y0 + h. */
+  dome(col: Col, x: number, z: number, r: number, y0: number, h: number, seg = 8, rings = 3, rz = r): void {
+    const c = resolveCol(col);
+    const ringIdx: number[] = [];
+    for (let j = 0; j < rings; j++) ringIdx.push(j);
+    for (let j = 0; j < rings; j++) {
+      const p0 = (j / rings) * (Math.PI / 2), p1 = ((j + 1) / rings) * (Math.PI / 2);
+      const c0 = Math.cos(p0), s0 = Math.sin(p0), c1 = Math.cos(p1), s1 = Math.sin(p1);
+      const apex = j === rings - 1;
+      for (let i = 0; i < seg; i++) {
+        const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+        const ca0 = Math.cos(a0), sa0 = Math.sin(a0), ca1 = Math.cos(a1), sa1 = Math.sin(a1);
+        const nrm = (ca: number, sa: number, cf: number, sf: number): V3 => {
+          const nx = (ca * cf) / r, ny = sf / h, nz = (sa * cf) / rz;
+          const l = Math.hypot(nx, ny, nz) || 1;
+          return [nx / l, ny / l, nz / l];
+        };
+        const b0: V3 = [x + ca0 * r * c0, y0 + h * s0, z + sa0 * rz * c0];
+        const b1: V3 = [x + ca1 * r * c0, y0 + h * s0, z + sa1 * rz * c0];
+        const n0 = nrm(ca0, sa0, c0, s0), n1 = nrm(ca1, sa1, c0, s0);
+        if (!apex) {
+          const t0: V3 = [x + ca0 * r * c1, y0 + h * s1, z + sa0 * rz * c1];
+          const t1: V3 = [x + ca1 * r * c1, y0 + h * s1, z + sa1 * rz * c1];
+          const m0 = nrm(ca0, sa0, c1, s1), m1 = nrm(ca1, sa1, c1, s1);
+          this.triN(c, b0, t0, t1, n0, m0, m1);
+          this.triN(c, b0, t1, b1, n0, m1, n1);
+        } else {
+          const ap: V3 = [x, y0 + h, z];
+          const an: V3 = [0, 1, 0];
+          this.triN(c, b0, ap, b1, n0, an, n1);
+        }
+      }
+    }
+  }
+
+  /** Low-poly ellipsoid (full sphere) centred at (x, y, z). */
+  ball(col: Col, x: number, y: number, z: number, rx: number, ry: number, rz: number, seg = 7, rings = 4): void {
+    const c = resolveCol(col);
+    const ringP = (j: number, a: number): { p: V3; n: V3 } => {
+      const ph = -Math.PI / 2 + (j / rings) * Math.PI;
+      const cf = Math.cos(ph), sf = Math.sin(ph);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nx = (ca * cf) / rx, ny = sf / ry, nz = (sa * cf) / rz;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      return { p: [x + ca * rx * cf, y + ry * sf, z + sa * rz * cf], n: [nx / l, ny / l, nz / l] };
+    };
+    const bot = { p: [x, y - ry, z] as V3, n: [0, -1, 0] as V3 };
+    const top = { p: [x, y + ry, z] as V3, n: [0, 1, 0] as V3 };
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+      const p0 = ringP(1, a0), p1 = ringP(1, a1);
+      this.triN(c, bot.p, p0.p, p1.p, bot.n, p0.n, p1.n);
+    }
+    for (let j = 1; j < rings - 1; j++) {
+      for (let i = 0; i < seg; i++) {
+        const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+        const b0 = ringP(j, a0), b1 = ringP(j, a1), t0 = ringP(j + 1, a0), t1 = ringP(j + 1, a1);
+        this.triN(c, b0.p, t0.p, t1.p, b0.n, t0.n, t1.n);
+        this.triN(c, b0.p, t1.p, b1.p, b0.n, t1.n, b1.n);
+      }
+    }
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+      const p0 = ringP(rings - 1, a0), p1 = ringP(rings - 1, a1);
+      this.triN(c, p0.p, top.p, p1.p, p0.n, top.n, p1.n);
+    }
+  }
+
+  /** Flat disc facing local horizontal normal (nx, nz) — lenses, pedestrian icons. */
+  disc(col: Col, x: number, y: number, z: number, r: number, nx: number, nz: number, seg = 8): void {
+    const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+    const rx = nz, rz = -nx;
+    const c = resolveCol(col); const n: V3 = [nx, 0, nz];
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+      this.v([x, y, z], n, c);
+      this.v([x + rx * Math.cos(a0) * r, y + Math.sin(a0) * r, z + rz * Math.cos(a0) * r], n, c);
+      this.v([x + rx * Math.cos(a1) * r, y + Math.sin(a1) * r, z + rz * Math.cos(a1) * r], n, c);
+    }
+  }
+
+  /** Horizontal cylinder along local X centred at (x, y, z) — cart wheels, pipes. */
+  cylX(col: Col, x: number, y: number, z: number, r: number, len: number, seg = 8): void {
+    const c = resolveCol(col);
+    const h = len / 2, x0 = x - h, x1 = x + h;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const n0: V3 = [0, c0, s0], n1: V3 = [0, c1, s1];
+      const a0p: V3 = [x0, y + c0 * r, z + s0 * r], a1p: V3 = [x0, y + c1 * r, z + s1 * r];
+      const b0p: V3 = [x1, y + c0 * r, z + s0 * r], b1p: V3 = [x1, y + c1 * r, z + s1 * r];
+      this.triN(c, a0p, a1p, b1p, n0, n1, n1);
+      this.triN(c, a0p, b1p, b0p, n0, n1, n0);
+    }
+    const nx1: V3 = [1, 0, 0], nx0: V3 = [-1, 0, 0];
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * TAU, a1 = ((i + 1) / seg) * TAU;
+      const p0: V3 = [x1, y + Math.cos(a0) * r, z + Math.sin(a0) * r];
+      const p1: V3 = [x1, y + Math.cos(a1) * r, z + Math.sin(a1) * r];
+      this.v([x1, y, z], nx1, c); this.v(p0, nx1, c); this.v(p1, nx1, c);
+      const q0: V3 = [x0, y + Math.cos(a0) * r, z + Math.sin(a0) * r];
+      const q1: V3 = [x0, y + Math.cos(a1) * r, z + Math.sin(a1) * r];
+      this.v([x0, y, z], nx0, c); this.v(q1, nx0, c); this.v(q0, nx0, c);
+    }
+  }
+}
+
+/* ================================================================ Sign atlas ================================================================ */
+
+const ATLAS_SIZE = 2048;
+const CELL_W = 256;
+const CELL_H = 64;
+const ATLAS_COLS = 8;
+const ATLAS_ROWS = 32;
+const ATLAS_MAX = ATLAS_COLS * ATLAS_ROWS;
+
+const FONT_LATIN = '"Arial Narrow", "Helvetica Neue", Arial, "Segoe UI", sans-serif';
+const FONT_JP = '"Yu Gothic", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Meiryo", "MS Gothic", sans-serif';
+
+interface SignDesign {
+  text: string;
+  bg: string;
+  bg2?: string;
+  fg: string;
+  border?: string;
+  accent?: string;
+  sub?: string;
+  /** World w/h aspect of horizontal sign quads that sample this cell (text is pre-compensated). */
+  aspect?: number;
+  /** 'h' = horizontal text, 'v' = upright glyphs stacked along cell X (for vertical blade signs). */
+  mode?: 'h' | 'v';
+  jp?: boolean;
+  weight?: number;
+  /** Custom painter (ctx is translated to the cell origin; 256×64 cell). Overrides text rendering. */
+  art?: (ctx: CanvasRenderingContext2D) => void;
+}
+
+/** Abbreviate long English street names only when auto-shrink would get too small to read. */
+function abbrEn(s: string): string {
+  let t = s;
+  t = t.replace(/\bStreet\b/g, 'St').replace(/\bAvenue\b/g, 'Ave').replace(/\bBoulevard\b/g, 'Blvd')
+    .replace(/\bRoad\b/g, 'Rd').replace(/\bDrive\b/g, 'Dr').replace(/\bLane\b/g, 'Ln')
+    .replace(/\bPlace\b/g, 'Pl').replace(/\bCrescent\b/g, 'Cres').replace(/\bTerrace\b/g, 'Tce')
+    .replace(/\bSquare\b/g, 'Sq');
+  t = t.replace(/^West\s+/i, 'W ').replace(/^East\s+/i, 'E ').replace(/^North\s+/i, 'N ').replace(/^South\s+/i, 'S ');
+  return t;
+}
+
+function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign): void {
+  const W = CELL_W, H = CELL_H;
+  const bg2 = d.bg2 ?? tint(d.bg, 0.86);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, d.bg); g.addColorStop(1, bg2);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // Soft top sheen so signs read as painted metal / lit plastic rather than flat blocks.
+  const sheen = ctx.createLinearGradient(0, 0, 0, H * 0.5);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.10)'); sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen; ctx.fillRect(0, 0, W, H * 0.5);
+  if (d.accent) {
+    ctx.fillStyle = d.accent; ctx.fillRect(0, H - 6, W, 6); ctx.fillRect(0, 0, W, 3);
+  }
+  if (d.border) {
+    ctx.strokeStyle = d.border; ctx.lineWidth = 3; ctx.strokeRect(2.5, 2.5, W - 5, H - 5);
+  }
+  if (d.art) { ctx.save(); d.art(ctx); ctx.restore(); return; }
+
+  const stack = d.jp ? FONT_JP : FONT_LATIN;
+  const weight = d.weight ?? 800;
+  const fg = d.fg;
+
+  if (d.mode === 'v') {
+    // Upright glyphs stacked along cell X; first glyph sits near the cell's right edge so it lands at the top of a vertical blade.
+    const chars = Array.from(d.text).slice(0, 8);
+    const n = Math.max(1, chars.length);
+    const pad = 10;
+    const span = W - pad * 2;
+    const spacing = span / n;
+    const fontPx = Math.min(46, spacing * 0.96);
+    ctx.font = `${weight} ${fontPx}px ${stack}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = fg;
+    for (let i = 0; i < n; i++) {
+      const cx = W - pad - spacing * (i + 0.5);
+      ctx.save();
+      ctx.translate(cx, H / 2 + 1);
+      ctx.rotate(Math.PI / 2);
+      ctx.fillText(chars[i], 0, 0);
+      ctx.restore();
+    }
+    return;
+  }
+
+  const aspect = d.aspect ?? 4;
+  const sx = Math.max(0.25, Math.min(4, 4 / aspect));
+  const maxW = (W - 22) / sx;
+  let text = d.text;
+  let fontPx = d.sub ? 36 : 43;
+  const setFont = (px: number) => { ctx.font = `${weight} ${px}px ${stack}`; return ctx.measureText(text).width; };
+  let tw = setFont(fontPx);
+  if (tw > maxW) {
+    const ab = abbrEn(text);
+    if (ab !== text) {
+      const abW = ctx.measureText(ab).width;
+      if (fontPx * maxW / tw < 30 && abW < tw) { text = ab; tw = abW; }
+    }
+  }
+  if (tw > maxW) {
+    fontPx = Math.max(14, fontPx * maxW / tw);
+    tw = setFont(fontPx);
+  }
+  while (tw > maxW && text.length > 4) {
+    text = text.slice(0, -2).trimEnd() + '…';
+    tw = setFont(fontPx);
+  }
+  const hasSub = !!d.sub;
+  const cy = hasSub ? 24.5 : 33.5;
+  // Subtle drop shadow keeps white lettering crisp against bright backgrounds.
+  ctx.save();
+  ctx.translate(W / 2, cy);
+  ctx.scale(sx, 1);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillText(text, 1.2, 1.8);
+  ctx.fillStyle = fg;
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+  if (hasSub && d.sub) {
+    ctx.save();
+    ctx.translate(W / 2, 51);
+    ctx.scale(sx, 1);
+    ctx.font = `700 14px ${stack}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = d.fg; ctx.globalAlpha = 0.92;
+    ctx.fillText(d.sub, 0, 0);
+    ctx.restore();
+  }
+}
+
+/** Allocates 256×64 cells in a 2048² atlas; dedupes designs by key and politely refuses when full. */
+class Atlas {
+  readonly designs: SignDesign[] = [];
+  private readonly map = new Map<string, number>();
+
+  add(key: string, d: SignDesign): number {
+    const hit = this.map.get(key);
+    if (hit !== undefined) return hit;
+    if (this.designs.length >= ATLAS_MAX) return -1;
+    const idx = this.designs.length;
+    this.designs.push(d);
+    this.map.set(key, idx);
+    return idx;
+  }
+  get count(): number { return this.designs.length; }
+  rect(cell: number): { u0: number; u1: number; vBot: number; vTop: number } {
+    const col = cell % ATLAS_COLS, row = Math.floor(cell / ATLAS_COLS);
+    const iu = 1 / ATLAS_SIZE, iv = 1 / ATLAS_SIZE;
+    return {
+      u0: (col * CELL_W) / ATLAS_SIZE + iu,
+      u1: ((col + 1) * CELL_W) / ATLAS_SIZE - iu,
+      vTop: 1 - (row * CELL_H) / ATLAS_SIZE - iv,
+      vBot: 1 - ((row + 1) * CELL_H) / ATLAS_SIZE + iv,
+    };
+  }
+  buildTexture(): THREE.CanvasTexture | null {
+    if (!this.designs.length || typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = ATLAS_SIZE; canvas.height = ATLAS_SIZE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#14171a'; ctx.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
+    for (let i = 0; i < this.designs.length; i++) {
+      const col = i % ATLAS_COLS, row = Math.floor(i / ATLAS_COLS);
+      ctx.save();
+      ctx.translate(col * CELL_W, row * CELL_H);
+      ctx.beginPath(); ctx.rect(0, 0, CELL_W, CELL_H); ctx.clip();
+      try { paintCell(ctx, this.designs[i]); } catch { /* keep atlas robust even if a font call fails */ }
+      ctx.restore();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = 8;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return tex;
+  }
+}
+
+/* ================================================================ Geo: buckets + sign quads + pose ================================================================ */
+
+interface SignBuf { pos: number[]; nrm: number[]; uv: number[]; }
+
+class Geo {
+  readonly atlas: Atlas;
+  readonly metal = new FB();
+  readonly matte = new FB();
+  readonly glow = new FB();
+  readonly steam = new FB();
+  readonly signs: SignBuf = { pos: [], nrm: [], uv: [] };
+  readonly signsLit: SignBuf = { pos: [], nrm: [], uv: [] };
+  private px = 0; private py = 0; private pz = 0; private pyaw = 0; private pc = 1; private ps = 0;
+
+  constructor(atlas: Atlas) { this.atlas = atlas; }
+
+  /** Set the local frame used by both primitive buckets and sign quads. */
+  setPose(x: number, y: number, z: number, yaw: number): void {
+    this.px = x; this.py = y; this.pz = z; this.pyaw = yaw; this.pc = Math.cos(yaw); this.ps = Math.sin(yaw);
+    this.metal.frame(x, y, z, yaw); this.matte.frame(x, y, z, yaw);
+    this.glow.frame(x, y, z, yaw); this.steam.frame(x, y, z, yaw);
+  }
+  world(): void { this.setPose(0, 0, 0, 0); }
+  /** Move the current frame to a child offset (local X/Z, local Y, extra yaw) of the current pose. */
+  sub(lx: number, ly: number, lz: number, rot = 0): void {
+    const wx = this.px + lx * this.pc + lz * this.ps, wy = this.py + ly, wz = this.pz - lx * this.ps + lz * this.pc;
+    this.setPose(wx, wy, wz, this.pyaw + rot);
+  }
+
+  /** Box-backed double-sided sign panel: quads sit just proud of both faces of a `thick` slab. */
+  signPanel(cell: number, lit: boolean, lx: number, ly: number, lz: number, w: number, h: number, thick: number, lnx: number, lnz: number, vertical = false): void {
+    if (cell < 0) return;
+    const l = Math.hypot(lnx, lnz) || 1; const ux = lnx / l, uz = lnz / l;
+    const d = thick * 0.5 + 0.006;
+    this.sign(cell, lit, lx + ux * d, ly, lz + uz * d, w, h, ux, uz, vertical);
+    this.sign(cell, lit, lx - ux * d, ly, lz - uz * d, w, h, -ux, -uz, vertical);
+  }
+
+  /** World-space atlas quad facing horizontal normal (nx, nz). */
+  signWorld(cell: number, lit: boolean, cx: number, cy: number, cz: number, w: number, h: number, nx: number, nz: number, vertical = false): void {
+    if (cell < 0) return;
+    const sb = lit ? this.signsLit : this.signs;
+    const r = this.atlas.rect(cell);
+    const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+    const rx = nz, rz = -nx, hw = w / 2, hh = h / 2;
+    const A: V3 = [cx - rx * hw, cy - hh, cz - rz * hw];
+    const B: V3 = [cx + rx * hw, cy - hh, cz + rz * hw];
+    const Cc: V3 = [cx + rx * hw, cy + hh, cz + rz * hw];
+    const D: V3 = [cx - rx * hw, cy + hh, cz - rz * hw];
+    const push = (p: V3, u: number, v: number) => {
+      sb.pos.push(p[0], p[1], p[2]); sb.nrm.push(nx, 0, nz); sb.uv.push(u, v);
+    };
+    if (!vertical) {
+      push(A, r.u0, r.vBot); push(B, r.u1, r.vBot); push(Cc, r.u1, r.vTop);
+      push(A, r.u0, r.vBot); push(Cc, r.u1, r.vTop); push(D, r.u0, r.vTop);
+    } else {
+      push(A, r.u0, r.vTop); push(B, r.u0, r.vBot); push(Cc, r.u1, r.vBot);
+      push(A, r.u0, r.vTop); push(Cc, r.u1, r.vBot); push(D, r.u1, r.vTop);
+    }
+  }
+
+  /** Sign quad in the current pose frame: (lx, ly, lz) is the centre, (lnx, lnz) the local facing normal. */
+  sign(cell: number, lit: boolean, lx: number, ly: number, lz: number, w: number, h: number, lnx: number, lnz: number, vertical = false): void {
+    if (cell < 0) return;
+    const cx = this.px + lx * this.pc + lz * this.ps, cy = this.py + ly, cz = this.pz - lx * this.ps + lz * this.pc;
+    const nx = lnx * this.pc + lnz * this.ps, nz = -lnx * this.ps + lnz * this.pc;
+    this.signWorld(cell, lit, cx, cy, cz, w, h, nx, nz, vertical);
+  }
+
+  /** Double-sided sign quad (readable from both sides). */
+  sign2(cell: number, lit: boolean, lx: number, ly: number, lz: number, w: number, h: number, lnx: number, lnz: number, vertical = false): void {
+    if (cell < 0) return;
+    this.sign(cell, lit, lx, ly, lz, w, h, lnx, lnz, vertical);
+    this.sign(cell, lit, lx, ly, lz, w, h, -lnx, -lnz, vertical);
+  }
+
+  get tris(): number {
+    return this.metal.tris + this.matte.tris + this.glow.tris + this.steam.tris
+      + this.signs.pos.length / 9 + this.signsLit.pos.length / 9;
+  }
+}
+
+/* ================================================================ City style tables ================================================================ */
+
+interface BladeStyle { bg: string; fg: string; border?: string; accent?: string; }
+
+/** Enamel street-name blade conventions per city. */
+const BLADE_STYLES: Record<string, BladeStyle> = {
+  'new-york': { bg: '#0d6a3e', fg: '#f5f3e9', border: '#f5f3e9' },
+  paris: { bg: '#193d60', fg: '#f3f0e6', border: '#2e6b50' },
+  london: { bg: '#eeeae0', fg: '#16181b', border: '#1b1d20' },
+  tokyo: { bg: '#1a4c8c', fg: '#ffffff', border: '#ffffff' },
+  sydney: { bg: '#f0eee7', fg: '#13253b', border: '#1b4e8f' },
+  rio: { bg: '#1d5da3', fg: '#ffffff', border: '#ffffff' },
+  reykjavik: { bg: '#f0f0ec', fg: '#16314e', border: '#16314e' },
+  'cape-town': { bg: '#1e4b77', fg: '#ffffff', border: '#ffffff' },
+  rome: { bg: '#efeade', fg: '#23252d', border: '#6f2c26' },
+  singapore: { bg: '#16674a', fg: '#ffffff', border: '#ffffff' },
+  generic: { bg: '#143a52', fg: '#ffffff', border: '#ffffff' },
+};
+
+const POLE_COLORS: Record<string, string> = {
+  'new-york': '#242a26', paris: '#272b2e', london: '#2a2d30', tokyo: '#34383b', sydney: '#2f3336',
+  rio: '#343a3f', reykjavik: '#363d41', 'cape-town': '#2e3336', rome: '#2b2f32', singapore: '#2f3538',
+  generic: '#2c3033',
+};
+
+const BLADE_ASPECT = 1.7 / 0.34;
+
+function bladeCell(atlas: Atlas, cityId: string, name: string): number {
+  const clean = name.replace(/\s+/g, ' ').trim();
+  if (!clean) return -1;
+  const st = BLADE_STYLES[cityId] || BLADE_STYLES.generic;
+  const isJP = /[\u3000-\u9fff\uff00-\uffef]/.test(clean);
+  return atlas.add(`blade|${cityId}|${clean}`, {
+    text: clean, bg: st.bg, fg: st.fg, border: st.border, accent: st.accent,
+    aspect: BLADE_ASPECT, jp: isJP, weight: 800,
+  });
+}
+
+/* ================================================================ Traffic signals ================================================================ */
+
+/** Road names that are almost certainly grade-separated (tunnels, expressways, ramps) and never get a surface signal. */
+const SKIP_ROAD_RE = /tunnel|túnel|tunel|expressway|freeway|motorway|flyover|overpass|underpass|on[\s-]?ramp|off[\s-]?ramp|\bramp\b|高速|高架|首都高/i;
+
+interface Seg {
+  road: Road; ri: number; x1: number; z1: number; x2: number; z2: number;
+  ux: number; uz: number; len: number;
+}
+
+interface CrossCand {
+  x: number; z: number;
+  ax: number; az: number; nx: number; nz: number;
+  sinT: number; cosT: number;
+  wA: number; wB: number; clsA: number; clsB: number;
+  nameA: string; nameB: string; roadA: number; roadB: number;
+  score: number; tier: number;
+}
+
+interface CornerPlan {
+  x: number; z: number;
+  armDx: number; armDz: number; armLen: number;
+  headNx: number; headNz: number; headX: number; headZ: number;
+  axis: 'A' | 'B';
+  centerDx: number; centerDz: number;
+}
+
+interface PlannedPole extends CornerPlan {
+  active: 'red' | 'green';
+  pedWalk: boolean;
+  pedT: number;
+  bladeA: number; bladeB: number;
+  ax: number; az: number; bx: number; bz: number;
+}
+
+interface PlannedInter {
+  cand: CrossCand;
+  poles: PlannedPole[];
+}
+
+function normName(s: string): string {
+  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+/g, ' ').trim();
+}
+
+/** Arm length so the hanging head ends up over the carriageway of the road it spans. */
+function armLenFor(roadW: number, sb: number): number {
+  const r = clamp(roadW * 0.28, 1.0, 4.6);
+  return clamp(roadW * 0.5 + sb - r, 3.0, 7.2);
+}
+
+/** Find real geometric road crossings (roads rarely share graph nodes in the clipped OSM data). */
+function findCrossCandidates(world: CityWorld): CrossCand[] {
+  const segs: Seg[] = [];
+  for (let ri = 0; ri < world.roads.length; ri++) {
+    const r = world.roads[ri];
+    if (r.cls === 0 || r.cls === 7 || r.cls === 9 || r.width < 4.2) continue;
+    if (SKIP_ROAD_RE.test(r.name)) continue;
+    if (r.length < 6) continue;
+    const pts = r.pts;
+    for (let i = 0; i + 3 < pts.length; i += 2) {
+      const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      if (len < 2.5) continue;
+      segs.push({ road: r, ri, x1, z1, x2, z2, ux: dx / len, uz: dz / len, len });
+    }
+  }
+  if (!segs.length) return [];
+
+  const CELL = 72;
+  const grid = new Map<number, number[]>();
+  const keyOf = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const c0 = Math.floor(Math.min(s.x1, s.x2) / CELL), c1 = Math.floor(Math.max(s.x1, s.x2) / CELL);
+    const r0 = Math.floor(Math.min(s.z1, s.z2) / CELL), r1 = Math.floor(Math.max(s.z1, s.z2) / CELL);
+    for (let cx = c0; cx <= c1; cx++) for (let cz = r0; cz <= r1; cz++) {
+      const k = keyOf(cx, cz);
+      let arr = grid.get(k);
+      if (!arr) { arr = []; grid.set(k, arr); }
+      arr.push(i);
+    }
+  }
+
+  const maxR = world.contentRadius - 8;
+  const cands: CrossCand[] = [];
+  const seen = new Set<number>();
+  const impCls = (c: number) => (c <= 2 ? 16 : c <= 3 ? 12 : c <= 4 ? 8 : c <= 5 ? 4 : 1);
+
+  for (const arr of grid.values()) {
+    for (let i = 0; i < arr.length; i++) {
+      for (let j = i + 1; j < arr.length; j++) {
+        const ia = arr[i], ib = arr[j];
+        const pk = ia < ib ? ia * 65536 + ib : ib * 65536 + ia;
+        if (seen.has(pk)) continue;
+        seen.add(pk);
+        const sa = segs[ia], sb = segs[ib];
+        if (sa.ri === sb.ri) continue;
+        const dax = sa.x2 - sa.x1, daz = sa.z2 - sa.z1, dbx = sb.x2 - sb.x1, dbz = sb.z2 - sb.z1;
+        const den = dax * dbz - daz * dbx;
+        const sinRaw = Math.abs(den) / (sa.len * sb.len);
+        if (sinRaw < 0.5) continue; // ignore near-parallel overlaps / dual carriageways
+        const t = ((sb.x1 - sa.x1) * dbz - (sb.z1 - sa.z1) * dbx) / den;
+        const u = ((sb.x1 - sa.x1) * daz - (sb.z1 - sa.z1) * dax) / den;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        const px = sa.x1 + dax * t, pz = sa.z1 + daz * t;
+        if (Math.hypot(px, pz) > maxR) continue;
+
+        // Primary road = better class, then wider, then the longer segment at the crossing.
+        let A = sa, B = sb;
+        const better = (p: Seg, q: Seg) => p.road.cls !== q.road.cls ? p.road.cls < q.road.cls : p.road.width !== q.road.width ? p.road.width > q.road.width : p.len >= q.len;
+        if (!better(A, B)) { const tmp = A; A = B; B = tmp; }
+        const ra = A.road, rb = B.road;
+        const nA = ra.name.trim(), nB = rb.name.trim();
+        if (!nA && !nB) continue;
+        if (nA && nB && normName(nA) === normName(nB)) continue;
+        const wA = ra.width, wB = rb.width, cA = ra.cls, cB = rb.cls;
+        const maxW = Math.max(wA, wB), minW = Math.min(wA, wB), minC = Math.min(cA, cB), maxC = Math.max(cA, cB);
+
+        let tier: number;
+        if ((minC <= 2 && maxW >= 11) || (maxW >= 13 && minC <= 4) || (minC <= 4 && minW >= 8.5)) tier = 0;
+        else if (minC <= 4 && maxW >= 8.5) tier = 1;
+        else {
+          // Minor crossing: both roads should be at least proper two-way-sized streets; unnamed alleys are skipped.
+          if (maxW < 6.2 || (minW < 4.6)) continue;
+          if (!nA || !nB) { if (maxW < 8) continue; }
+          tier = 2;
+        }
+
+        const ax = A.ux, az = A.uz;
+        const bx = B.ux, bz = B.uz;
+        // n = perpendicular to A, oriented so dot(b, n) > 0.
+        let nx = -az, nz = ax;
+        if (bx * nx + bz * nz < 0) { nx = -nx; nz = -nz; }
+        const sinT = bx * nx + bz * nz;
+        const cosT = clamp(ax * bx + az * bz, -1, 1);
+        if (sinT < 0.5) continue;
+
+        const jitter = (Math.sin(px * 12.9898 + pz * 78.233) * 43758.5453) % 1;
+        const score = impCls(cA) + impCls(cB) + 0.55 * (Math.min(wA, 20) + Math.min(wB, 20))
+          + (cA <= 4 && cB <= 4 ? 6 : 0) + (cA <= 2 && wA >= 10 ? 4 : 0) + Math.abs(jitter) * 3 - tier * 2;
+        cands.push({
+          x: px, z: pz, ax, az, nx, nz, sinT, cosT, wA, wB, clsA: cA, clsB: cB, nameA: nA, nameB: nB,
+          roadA: ra.idx, roadB: rb.idx, score, tier,
+        });
+      }
+    }
+  }
+  cands.sort((p, q) => q.score - p.score || p.x - q.x || p.z - q.z);
+  return cands;
+}
+
+function tryCorner(world: CityWorld, cand: CrossCand, sideA: 1 | -1, sideB: 1 | -1, sb: number, occ: Occupancy): CornerPlan | null {
+  const { x: ox, z: oz, ax, az, nx, nz, sinT, cosT, wA, wB } = cand;
+  const yOff = sideA * (wA * 0.5 + sb);
+  const xOff = (yOff * cosT - sideB * (wB * 0.5 + sb)) / sinT;
+  const px = ox + ax * xOff + nx * yOff;
+  const pz = oz + az * xOff + nz * yOff;
+  if (Math.hypot(px, pz) > world.contentRadius - 6) return null;
+  if (occ && !occ.free(px, pz, 0.3, 0.3)) return null;
+  if (world.isPointBlocked(px, pz, 0.42)) return null;
+  if (world.isInsideAnyRoad(px, pz, 0.2)) return null;
+  if (world.isWaterAt(px, pz)) return null;
+
+  const sideU = xOff >= 0 ? 1 : -1;
+  const axis: 'A' | 'B' = sideA === sideB ? 'A' : 'B';
+  let armDx: number, armDz: number, armLen: number, headNx: number, headNz: number;
+  if (axis === 'A') {
+    armDx = -sideA * nx; armDz = -sideA * nz;
+    armLen = armLenFor(wA, sb);
+    headNx = -sideU * ax; headNz = -sideU * az;
+  } else {
+    const mx = -sinT * ax + cosT * nx, mz = -sinT * az + cosT * nz; // normal to road B pointing to +sideB
+    armDx = -sideB * mx; armDz = -sideB * mz;
+    armLen = armLenFor(wB, sb);
+    const bx = cosT * ax + sinT * nx, bz = cosT * az + sinT * nz;
+    headNx = -sideB * bx; headNz = -sideB * bz;
+  }
+  const headX = px + armDx * armLen, headZ = pz + armDz * armLen;
+  // The hanging head must actually sit over some carriageway (sanity check against odd geometry).
+  if (!world.isInsideAnyRoad(headX, headZ, -0.25)) return null;
+  const cdx = ox - px, cdz = oz - pz;
+  const cl = Math.hypot(cdx, cdz) || 1;
+  return { x: px, z: pz, armDx, armDz, armLen, headNx, headNz, headX, headZ, axis, centerDx: cdx / cl, centerDz: cdz / cl };
+}
+
+/**
+ * Pick signalised intersections (greedy by importance, spaced out) and plan 2-4 corner pole
+ * assemblies on each. Street-name cells are reserved in the atlas in the same priority order.
+ */
+function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: number, rnd: () => number, occ: Occupancy): PlannedInter[] {
+  const cands = findCrossCandidates(world);
+  const selected: PlannedInter[] = [];
+  let polesUsed = 0, fourUsed = 0;
+  const fourCap = Math.floor(maxPoles * 0.5);
+
+  for (const cand of cands) {
+    if (polesUsed >= maxPoles) break;
+    // Spacing keeps dense grids from turning into a forest of poles and dedupes multi-road junctions.
+    let tooClose = false;
+    const minSep = cand.tier === 0 ? 46 : 36;
+    for (const s of selected) {
+      const d = Math.hypot(s.cand.x - cand.x, s.cand.z - cand.z);
+      if (d < (s.cand.tier === 0 ? Math.max(minSep, 46) : minSep)) { tooClose = true; break; }
+    }
+    if (tooClose) continue;
+
+    // Corner order alternates parity (A, B, A, B) so a 2-pole set covers one approach on each road.
+    const plans: CornerPlan[] = [];
+    const order: [1 | -1, 1 | -1][] = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+    for (const [sa, sb] of order) {
+      let plan: CornerPlan | null = null;
+      for (const off of [1.75, 2.2, 1.4, 2.65]) { plan = tryCorner(world, cand, sa, sb, off, occ); if (plan) break; }
+      if (plan) plans.push(plan);
+    }
+    if (plans.length < 2) continue;
+
+    let take: CornerPlan[];
+    if (cand.tier === 0 && plans.length >= 3 && fourUsed + plans.length <= fourCap) {
+      take = plans;
+      fourUsed += plans.length;
+    } else {
+      take = plans.slice(0, 2);
+    }
+    if (polesUsed + take.length > maxPoles) {
+      if (polesUsed + 2 > maxPoles) continue;
+      take = take.slice(0, 2);
+      if (take.length < 2) continue;
+    }
+
+    // Reserve street-name cells now so important intersections always get their blades.
+    const cellA = cand.nameA ? bladeCell(atlas, cityId, cand.nameA) : -1;
+    const cellB = cand.nameB ? bladeCell(atlas, cityId, cand.nameB) : -1;
+
+    // Deterministic signal phase: one axis green, the other red; the wider road is green a little more often.
+    const greenA = rnd() < (cand.wA >= cand.wB * 1.2 ? 0.62 : 0.5);
+    // Road B direction (oriented so dot(b, n) > 0).
+    const bx = cand.cosT * cand.ax + cand.sinT * cand.nx, bz = cand.cosT * cand.az + cand.sinT * cand.nz;
+
+    const poles: PlannedPole[] = take.map((p) => ({
+      ...p,
+      active: p.axis === 'A' ? (greenA ? 'green' : 'red') : (greenA ? 'red' : 'green'),
+      pedWalk: rnd() < 0.46,
+      pedT: rnd(),
+      bladeA: cellA, bladeB: cellB,
+      ax: cand.ax, az: cand.az, bx, bz,
+    }));
+    selected.push({ cand, poles });
+    polesUsed += poles.length;
+    for (const p of poles) occ.add(p.x, p.z, 0.45);
+  }
+  return selected;
+}
+
+const SIGNAL_ARM_Y = 4.5;      // absolute height of mast-arm centreline
+const SIGNAL_HEAD_DY = 0.68;   // head centre sits this far below the arm
+const LENS_COLS = { red: '#ff3b2f', amber: '#ffb02e', green: '#3dff8a' };
+const LENS_DARK = { red: '#3a1714', amber: '#3a2a13', green: '#12301f' };
+
+/** Emit one planned intersection: poles, mast arms, signal heads + lenses, ped boxes and street blades. */
+function emitSignalIntersection(g: Geo, inter: PlannedInter, poleCol: string): void {
+  const metal = g.metal, glow = g.glow;
+  const housing = '#1c2022', backplate = '#0e1012', visor = '#262b2e';
+  const armY = SIGNAL_ARM_Y, headY = armY - SIGNAL_HEAD_DY;
+
+  for (const p of inter.poles) {
+    /* ---- pole ---- */
+    g.world();
+    metal.cyl(poleCol, p.x, p.z, 0.2, 0.16, SIDEWALK_Y, 0.26, 8);
+    metal.cyl(poleCol, p.x, p.z, 0.135, 0.095, SIDEWALK_Y + 0.2, 4.56, 8);
+    // small cap
+    metal.cyl(poleCol, p.x, p.z, 0.115, 0.06, SIDEWALK_Y + 4.74, 0.09, 8);
+
+    /* ---- mast arm toward the junction ---- */
+    const armRot = Math.atan2(p.armDx, p.armDz);
+    const acx = p.x + p.armDx * p.armLen * 0.5, acz = p.z + p.armDz * p.armLen * 0.5;
+    g.world();
+    metal.box(poleCol, acx, armY - 0.045, acz, 0.09, 0.09, p.armLen, armRot);
+    // small gusset where the arm meets the pole
+    const gx = p.x + p.armDx * 0.32, gz = p.z + p.armDz * 0.32;
+    metal.box(poleCol, gx, armY + 0.045, gz, 0.06, 0.06, 0.62, armRot);
+    // hanger down to the head
+    metal.box(poleCol, p.headX, headY + 0.5, p.headZ, 0.075, 0.16, 0.075, Math.atan2(p.headNx, p.headNz));
+
+    /* ---- signal head (local +Z = head normal) ---- */
+    g.setPose(p.headX, 0, p.headZ, Math.atan2(p.headNx, p.headNz));
+    metal.box(backplate, 0, headY - 0.64, -0.165, 0.62, 1.28, 0.035);
+    metal.box(housing, 0, headY - 0.54, 0, 0.36, 1.08, 0.28);
+    const lensY = [headY + 0.34, headY, headY - 0.34];
+    const names: ('red' | 'amber' | 'green')[] = ['red', 'amber', 'green'];
+    for (let i = 0; i < 3; i++) {
+      const isLit = names[i] === p.active;
+      const ly = lensY[i];
+      if (isLit) {
+        const gain = names[i] === 'green' ? 1.9 : 2.15;
+        glow.disc(C(LENS_COLS[names[i]], gain), 0, ly, 0.147, 0.118, 0, 1, 8);
+        // thin bright halo ring baked flat behind the lens (reads as a lit LED edge)
+        glow.disc(C(LENS_COLS[names[i]], gain * 0.55), 0, ly, 0.142, 0.142, 0, 1, 8);
+      } else {
+        metal.disc(LENS_DARK[names[i]], 0, ly, 0.147, 0.118, 0, 1, 8);
+      }
+      // visor hood above each lens
+      metal.box(visor, 0, ly + 0.112, 0.205, 0.27, 0.028, 0.15);
+    }
+
+    /* ---- pedestrian signal on the pole, facing the junction ---- */
+    g.setPose(p.x, 0, p.z, Math.atan2(p.centerDx, p.centerDz));
+    metal.box(housing, 0, 2.36, 0.16, 0.36, 0.38, 0.14);
+    metal.box(visor, 0, 2.74, 0.23, 0.4, 0.03, 0.18);
+    glow.vquad(p.pedWalk ? C('#fff3dc', 1.5) : C('#ff5a2a', 1.95), 0, 2.46, 0.236, 0.2, 0.2, 0, 1);
+
+    /* ---- street-name blades on top of the pole ---- */
+    g.world();
+    const blades: { cell: number; dirX: number; dirZ: number; y: number }[] = [
+      { cell: p.bladeA, dirX: p.ax, dirZ: p.az, y: 3.06 },
+      { cell: p.bladeB, dirX: p.bx, dirZ: p.bz, y: 3.4 },
+    ];
+    for (const bl of blades) {
+      if (bl.cell < 0) continue;
+      // Thin metal backing whose long axis (+X of the rotated box) follows the named road.
+      const boxRot = Math.atan2(-bl.dirZ, bl.dirX); // local +X → (cos rot, -sin rot) = (dirX, dirZ)
+      metal.box(poleCol, p.x, bl.y - 0.175, p.z, 1.72, 0.35, 0.045, boxRot);
+      // Front & back enamel faces, normals perpendicular to the road heading.
+      const nx = -bl.dirZ, nz = bl.dirX;
+      g.signWorld(bl.cell, false, p.x + nx * 0.025, bl.y, p.z + nz * 0.025, 1.68, 0.32, nx, nz, false);
+      g.signWorld(bl.cell, false, p.x - nx * 0.025, bl.y, p.z - nz * 0.025, 1.68, 0.32, -nx, -nz, false);
+    }
+  }
+}
+
+/* ================================================================ Sidewalk placement helpers ================================================================ */
+
+/** Spatial hash of occupied discs so props never overlap each other or signal poles. */
+class Occupancy {
+  private readonly cell = 14;
+  private readonly grid = new Map<number, { x: number; z: number; r: number }[]>();
+  private key(cx: number, cz: number): number { return (cx + 4096) * 8192 + (cz + 4096); }
+  free(x: number, z: number, r: number, gap = 0.45): boolean {
+    const reach = r + gap + 3.5;
+    const c0 = Math.floor((x - reach) / this.cell), c1 = Math.floor((x + reach) / this.cell);
+    const r0 = Math.floor((z - reach) / this.cell), r1 = Math.floor((z + reach) / this.cell);
+    for (let cx = c0; cx <= c1; cx++) for (let cz = r0; cz <= r1; cz++) {
+      const arr = this.grid.get(this.key(cx, cz));
+      if (!arr) continue;
+      for (const o of arr) {
+        if (Math.hypot(o.x - x, o.z - z) < o.r + r + gap) return false;
+      }
+    }
+    return true;
+  }
+  add(x: number, z: number, r: number): void {
+    const cx = Math.floor(x / this.cell), cz = Math.floor(z / this.cell);
+    const k = this.key(cx, cz);
+    let arr = this.grid.get(k);
+    if (!arr) { arr = []; this.grid.set(k, arr); }
+    arr.push({ x, z, r });
+  }
+}
+
+function sidewalkWidthFor(cls: number): number {
+  return cls <= 2 ? 3.8 : cls <= 4 ? 3.15 : cls === 7 ? 2.0 : 2.55;
+}
+
+/**
+ * True when an oriented rectangle (half extents halfW along the local X / road tangent, halfD along the
+ * local Z / facing normal) clears buildings, carriageways and water. Sample centre, corners and edge mids.
+ */
+function canPlaceShape(world: CityWorld, x: number, z: number, nx: number, nz: number, halfW: number, halfD: number, clear = 0.14): boolean {
+  const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+  // local +Z = (nx, nz), local +X = (nz, -nx)
+  const tx = nz, tz = -nx;
+  const maxR = world.contentRadius - 8;
+  const pts: [number, number][] = [
+    [0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1],
+  ];
+  for (const [a, b] of pts) {
+    const px = x + tx * halfW * a + nx * halfD * b;
+    const pz = z + tz * halfW * a + nz * halfD * b;
+    if (px * px + pz * pz > maxR * maxR) return false;
+    if (world.isPointBlocked(px, pz, clear)) return false;
+    if (world.isInsideAnyRoad(px, pz, 0.16)) return false;
+    if (world.isWaterAt(px, pz)) return false;
+  }
+  return true;
+}
+
+interface SideSpot {
+  x: number; z: number;
+  tx: number; tz: number;       // road tangent
+  nx: number; nz: number;       // facing normal, pointing toward the carriageway
+  yaw: number;                  // atan2(nx, nz)
+  road: Road;
+  lateral: number;              // centre distance from carriageway edge
+}
+
+interface SpotOptions {
+  count: number;
+  halfW: number; halfD: number;
+  offMin: number; offMax?: number;
+  clear?: number;
+  minWidth?: number; maxCls?: number;
+  minGap?: number;
+  focus?: { x: number; z: number; r: number };
+  prefer?: (r: Road) => number;
+  require?: (r: Road) => boolean;
+  step?: number;
+  maxPerRoad?: number;
+  /** Max instances of this prop type on roads sharing one name (spreads props across different streets). */
+  maxPerName?: number;
+}
+
+/** Sample pavement spots along the main roads nearest the focus point (spawn), widest & most important first. */
+function placeSpots(world: CityWorld, occ: Occupancy, rnd: () => number, o: SpotOptions): SideSpot[] {
+  const fx = o.focus?.x ?? world.spawnX, fz = o.focus?.z ?? world.spawnY;
+  const fr = o.focus?.r ?? 760;
+  const focus = { x: fx, z: fz, r: fr };
+  const minW = o.minWidth ?? 7.0, maxCls = o.maxCls ?? 5;
+  const clear = o.clear ?? 0.14;
+  const minGap = o.minGap ?? 9;
+  const step = o.step ?? 9;
+
+  interface RoadCand { r: Road; pri: number; }
+  const roads: RoadCand[] = [];
+  for (const r of world.roads) {
+    if (r.cls > maxCls || r.cls === 0 || r.cls === 7 || r.cls === 9) continue;
+    if (r.width < minW || r.length < 18) continue;
+    if (o.require && !o.require(r)) continue;
+    // Nearest vertex of the road to the focus point.
+    let best = Infinity;
+    for (let i = 0; i + 1 < r.pts.length; i += 2) {
+      const d = Math.hypot(r.pts[i] - focus.x, r.pts[i + 1] - focus.z);
+      if (d < best) best = d;
+    }
+    if (best > focus.r) continue;
+    const sw = sidewalkWidthFor(r.cls);
+    if (sw - 0.3 - o.halfD < o.offMin) continue;
+    const pri = (o.prefer ? o.prefer(r) : 0) + (r.cls <= 2 ? 11 : r.cls <= 4 ? 7 : 3)
+      + Math.min(r.width, 18) * 0.55 - best * 0.014 + rnd() * 4;
+    roads.push({ r, pri });
+  }
+  roads.sort((a, b) => b.pri - a.pri);
+
+  const placed: SideSpot[] = [];
+  const rcap = Math.max(o.halfW, o.halfD);
+  const perRoadCap = o.maxPerRoad ?? Math.max(2, Math.ceil(o.count * 0.45));
+  const perNameCap = o.maxPerName ?? Math.max(1, Math.ceil(o.count * 0.34));
+  const nameCount = new Map<string, number>();
+
+  for (const { r } of roads) {
+    if (placed.length >= o.count) break;
+    const sw = sidewalkWidthFor(r.cls);
+    const maxOff = Math.min(o.offMax ?? 99, sw - 0.26 - o.halfD);
+    if (maxOff < o.offMin) continue;
+    const nameKey = normName(r.name) || `#${r.idx}`;
+    if ((nameCount.get(nameKey) ?? 0) >= perNameCap) continue;
+    let onThisRoad = 0;
+    const pts = r.pts;
+    for (let i = 0; i + 3 < pts.length && placed.length < o.count && onThisRoad < perRoadCap; i += 2) {
+      const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      if (len < 6) continue;
+      const ux = dx / len, uz = dz / len;
+      const lx = -uz, lz = ux; // left normal
+      // Start a little way into the segment so junction corners stay clear.
+      let along = Math.min(len * 0.5, 4 + rnd() * step);
+      const sides: (1 | -1)[] = rnd() < 0.5 ? [1, -1] : [-1, 1];
+      for (; along < len - 3 && placed.length < o.count && onThisRoad < perRoadCap && (nameCount.get(nameKey) ?? 0) < perNameCap; along += step * (0.75 + rnd() * 0.5)) {
+        for (const side of sides) {
+          const off = o.offMin + rnd() * (maxOff - o.offMin);
+          const lat = r.width * 0.5 + off;
+          const px = x1 + ux * along + lx * side * lat;
+          const pz = z1 + uz * along + lz * side * lat;
+          const nx = -lx * side, nz = -lz * side; // facing the road
+          if (px * px + pz * pz > (world.contentRadius - 10) ** 2) continue;
+          if (!occ.free(px, pz, rcap, 0.55)) continue;
+          // Keep same-type props apart along the street network.
+          let bad = false;
+          for (const q of placed) {
+            if (Math.hypot(q.x - px, q.z - pz) < minGap) { bad = true; break; }
+          }
+          if (bad) continue;
+          if (!canPlaceShape(world, px, pz, nx, nz, o.halfW, o.halfD, clear)) continue;
+          const spot: SideSpot = { x: px, z: pz, tx: ux, tz: uz, nx, nz, yaw: Math.atan2(nx, nz), road: r, lateral: off };
+          placed.push(spot);
+          occ.add(px, pz, rcap);
+          onThisRoad++;
+          nameCount.set(nameKey, (nameCount.get(nameKey) ?? 0) + 1);
+          break; // one prop per station; alternate sides on the next station
+        }
+        // Alternate which side is tried first.
+        if (sides[0] === 1) { sides[0] = -1; sides[1] = 1; } else { sides[0] = 1; sides[1] = -1; }
+      }
+    }
+  }
+  return placed;
+}
+
+/* ================================================================ Shared prop builders ================================================================ */
+
+interface PropCtx {
+  occ: Occupancy;
+  rnd: () => number;
+  focus: { x: number; z: number; r: number };
+  counts: Record<string, number>;
+  sites: Record<string, { x: number; z: number; yaw: number; road: string }[]>;
+  /** placeSpots bound to this context, recording where (and how many) instances of each prop type landed. */
+  place(label: string, o: SpotOptions): SideSpot[];
+}
+
+function hCell(atlas: Atlas, cityId: string, key: string, text: string, bg: string, fg: string, aspect: number, extra: Partial<SignDesign> = {}): number {
+  return atlas.add(`${cityId}|h|${key}`, { text, bg, fg, aspect, ...extra });
+}
+function vCell(atlas: Atlas, cityId: string, key: string, text: string, bg: string, fg: string, extra: Partial<SignDesign> = {}): number {
+  return atlas.add(`${cityId}|v|${key}`, { text, bg, fg, mode: 'v', jp: /[\u3000-\u9fff\uff00-\uffef]/.test(text), ...extra });
+}
+
+/** Cylindrical cast-iron / painted street bollard with base ring and domed cap. */
+function roundBollard(g: Geo, b: FB, col: Col, r: number, h: number, seg = 6, capCol?: Col): void {
+  b.cyl(col, 0, 0, r * 1.28, r * 1.12, 0, h * 0.13, seg);
+  b.cyl(col, 0, 0, r, r * 0.9, h * 0.13, h * 0.79, seg);
+  b.dome(capCol ?? col, 0, 0, r * 0.92, h * 0.92, r * 0.85, seg, 2);
+}
+
+/** Open-topped cylindrical mesh litter bin. */
+function trashRound(g: Geo, col: Col, rimCol: Col): void {
+  const m = g.metal;
+  m.cyl(col, 0, 0, 0.22, 0.27, 0, 0.06, 8);
+  m.cyl(col, 0, 0, 0.28, 0.3, 0.06, 0.76, 8, false);
+  m.cyl(rimCol, 0, 0, 0.325, 0.325, 0.82, 0.07, 8, false);
+  m.cyl('#0d0f11', 0, 0, 0.27, 0.27, 0.845, 0.03, 8);
+}
+
+/** Square street litter bin with lid and optional recycling colour band. */
+function trashBox(g: Geo, col: Col, lidCol: Col, bandCol?: Col): void {
+  const m = g.metal;
+  m.box(col, 0, 0.06, 0, 0.56, 0.86, 0.56);
+  m.box(lidCol, 0, 0.92, 0, 0.62, 0.08, 0.62);
+  m.box(lidCol, 0, 0, 0, 0.6, 0.07, 0.6);
+  if (bandCol) g.matte.vquad(bandCol, 0, 0.44, 0.283, 0.42, 0.2, 0, 1);
+}
+
+/** Slatted wooden park bench; faces local +Z. */
+function benchWood(g: Geo, woodCol: Col, legCol: Col, w = 1.7): void {
+  const m = g.metal, t = g.matte;
+  for (const sx of [-1, 1]) {
+    m.box(legCol, sx * (w / 2 - 0.2), 0, 0, 0.08, 0.43, 0.5);
+    m.box(legCol, sx * (w / 2 - 0.2), 0.43, -0.26, 0.06, 0.5, 0.06);
+  }
+  t.box(woodCol, 0, 0.43, 0.17, w, 0.045, 0.14);
+  t.box(woodCol, 0, 0.43, 0, w, 0.045, 0.14);
+  t.box(woodCol, 0, 0.43, -0.17, w, 0.045, 0.14);
+  t.box(woodCol, 0, 0.62, -0.25, w, 0.11, 0.04);
+  t.box(woodCol, 0, 0.77, -0.28, w, 0.11, 0.04);
+}
+
+/** Striped parasol: centre pole at (lx, lz) and a faceted canopy. */
+function umbrella(g: Geo, lx: number, lz: number, r: number, poleH: number, canopyH: number, cols: Col[], segs = 8, poleCol = '#34383c'): void {
+  g.metal.cyl(poleCol, lx, lz, 0.032, 0.026, 0, poleH, 6);
+  g.metal.cyl(poleCol, lx, lz, 0.055, 0.02, poleH, 0.13, 6);
+  const rimY = poleH - canopyH;
+  const apex: V3 = [lx, poleH + 0.01, lz];
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * TAU, a1 = ((i + 1) / segs) * TAU;
+    const p0: V3 = [lx + Math.cos(a0) * r, rimY - (i % 2) * 0.025, lz + Math.sin(a0) * r];
+    const p1: V3 = [lx + Math.cos(a1) * r, rimY - ((i + 1) % 2) * 0.025, lz + Math.sin(a1) * r];
+    g.matte.tri(cols[i % cols.length], apex, p1, p0);
+  }
+}
+
+/** Bistro chair facing local +Z. */
+function seatChair(g: Geo, col: Col, frameCol: Col = '#2b3034'): void {
+  g.metal.box(frameCol, -0.2, 0, 0.01, 0.035, 0.43, 0.4);
+  g.metal.box(frameCol, 0.2, 0, 0.01, 0.035, 0.43, 0.4);
+  g.matte.box(col, 0, 0.43, 0.01, 0.43, 0.045, 0.42);
+  g.matte.box(col, 0, 0.475, -0.2, 0.43, 0.4, 0.04);
+  g.metal.box(frameCol, -0.2, 0.45, -0.2, 0.035, 0.46, 0.035);
+  g.metal.box(frameCol, 0.2, 0.45, -0.2, 0.035, 0.46, 0.035);
+}
+
+/** Round bistro table centred on the local origin. */
+function cafeTable(g: Geo, topCol: Col, frameCol: Col = '#2b3034'): void {
+  g.metal.cyl(frameCol, 0, 0, 0.25, 0.2, 0, 0.035, 8);
+  g.metal.cyl(frameCol, 0, 0, 0.035, 0.03, 0.035, 0.68, 6);
+  g.matte.cyl(topCol, 0, 0, 0.42, 0.42, 0.715, 0.035, 10);
+}
+
+/** Café terrace: two parasols, two bistro tables and five chairs within a ~3.3 × 2.2 m footprint. */
+function cafeCluster(g: Geo, s: SideSpot, rnd: () => number, par1: Col[], par2: Col[], tableTop: Col, chairCols: Col[], frameCol: Col = '#2b3034'): void {
+  const base = () => g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+  const flip = rnd() < 0.5 ? 1 : -1;
+  base();
+  umbrella(g, -0.55 * flip, -0.12, 1.18, 2.52, 0.42, par1, 8);
+  g.sub(-0.55 * flip, 0, -0.12, 0); cafeTable(g, tableTop, frameCol);
+  const chairAngles = [1.15, 2.2, 3.35];
+  for (let k = 0; k < 3; k++) {
+    const a = chairAngles[k] + (rnd() - 0.5) * 0.5;
+    const dx = Math.cos(a), dz = Math.sin(a);
+    g.sub(-0.55 * flip + dx * 0.84, 0, -0.12 + dz * 0.84, Math.atan2(-dx, -dz));
+    seatChair(g, chairCols[k % chairCols.length], frameCol);
+  }
+  base();
+  umbrella(g, 1.06 * flip, 0.02, 0.9, 2.4, 0.36, par2, 8);
+  g.sub(1.06 * flip, 0, 0.02, 0); cafeTable(g, tableTop, frameCol);
+  for (const a0 of [Math.PI / 2 + 0.2, -Math.PI / 2 - 0.25]) {
+    const a = a0 + (rnd() - 0.5) * 0.35;
+    const dx = Math.cos(a), dz = Math.sin(a);
+    g.sub(1.06 * flip + dx * 0.82, 0, 0.02 + dz * 0.82, Math.atan2(-dx, -dz));
+    seatChair(g, chairCols[(chairCols.length + 1) % chairCols.length], frameCol);
+  }
+  base();
+}
+
+/** Trapezoid traffic cone with reflective white band. */
+function trafficCone(g: Geo, orange: Col = '#f0641f', band: Col = '#f1ede4'): void {
+  const m = g.matte;
+  m.box(tint('#d8481f', 0.82), 0, 0, 0, 0.36, 0.035, 0.36);
+  m.cyl(orange, 0, 0, 0.155, 0.11, 0.035, 0.3, 7, false);
+  m.cyl(band, 0, 0, 0.112, 0.075, 0.335, 0.14, 7, false);
+  m.cyl(orange, 0, 0, 0.076, 0.0, 0.475, 0.27, 7, false);
+}
+
+/** Classic US collection mailbox (rounded top, blue) with atlas label plate. */
+function buildMailbox(g: Geo, cell: number): void {
+  const blue = '#1d55a8', dark = '#163f80';
+  g.metal.box(dark, 0, 0, 0, 0.5, 0.24, 0.46);
+  g.metal.box(blue, 0, 0.24, 0, 0.64, 0.72, 0.56);
+  g.metal.dome(blue, 0, 0, 0.32, 0.96, 0.24, 8, 2, 0.28);
+  g.matte.vquad('#0e141b', 0, 0.84, 0.283, 0.42, 0.05, 0, 1);
+  g.sign(cell, false, 0, 0.62, 0.284, 0.44, 0.16, 0, 1);
+  g.sign(cell, false, 0, 0.62, -0.284, 0.44, 0.16, 0, -1);
+}
+
+/** Fire hydrant: flanged base, barrel, bonnet and capped hose nozzles. */
+function buildHydrant(g: Geo, body: Col = '#b23a2b', cap: Col = '#c9c4b8'): void {
+  const m = g.metal;
+  m.cyl(body, 0, 0, 0.17, 0.14, 0, 0.1, 8);
+  m.cyl(body, 0, 0, 0.11, 0.105, 0.1, 0.42, 8, false);
+  m.cyl(cap, 0, 0, 0.145, 0.145, 0.5, 0.06, 8);
+  m.dome(cap, 0, 0, 0.12, 0.56, 0.17, 8, 2);
+  m.cyl(cap, 0, 0, 0.04, 0.04, 0.72, 0.07, 6);
+  m.cylX(body, 0, 0.42, 0, 0.062, 0.42, 6);
+  m.cylX(cap, -0.21, 0.42, 0, 0.075, 0.05, 6);
+  m.cylX(cap, 0.21, 0.42, 0, 0.075, 0.05, 6);
+  m.box(body, 0, 0.34, 0.08, 0.14, 0.14, 0.12);
+  m.box(cap, 0, 0.335, 0.135, 0.16, 0.16, 0.04);
+}
+
+/** Sidewalk newsstand kiosk with awning, magazine rows and an atlas fascia sign. */
+function buildNewsstand(g: Geo, cell: number, bodyCol: Col, awningCol: Col, trimCol: Col, rnd: () => number): void {
+  g.matte.box(bodyCol, 0, 0, 0, 2.2, 2.08, 1.25);
+  g.matte.box(tint(typeof bodyCol === 'string' ? bodyCol : '#3d4a3c', 0.84), 0, 2.08, 0, 2.32, 0.14, 1.36);
+  g.matte.box(awningCol, 0, 2.2, 0.82, 2.36, 0.07, 0.62);
+  g.matte.box(trimCol, 0, 2.14, 1.11, 2.38, 0.13, 0.05);
+  const mags = ['#d94f4f', '#e8b23a', '#e9e3d3', '#3f7fb5', '#4f9a5a', '#c95f8a', '#2f3f5c', '#e0783a'];
+  const seed = Math.floor(rnd() * 8);
+  for (let row = 0; row < 2; row++) for (let cidx = 0; cidx < 6; cidx++) {
+    g.matte.vquad(mags[(cidx + row * 3 + seed) % mags.length], -0.85 + cidx * 0.34, 1.04 + row * 0.36, 0.632, 0.28, 0.31, 0, 1);
+  }
+  g.metal.box('#14191b', 0, 1.82, 0.63, 1.3, 0.34, 0.045);
+  g.signPanel(cell, false, 0, 1.99, 0.63, 1.24, 0.29, 0.045, 0, 1);
+  g.matte.vquad('#1f2a2a', 1.105, 1.05, 0, 0.72, 0.66, 1, 0);
+  g.matte.vquad('#1f2a2a', -1.105, 1.05, 0, 0.72, 0.66, -1, 0);
+}
+
+/** Glass-and-steel bus shelter with bench and atlas flag sign. */
+function buildBusShelter(g: Geo, cell: number, frameCol: Col, roofCol: Col, glassCol: Col, flagCol: Col, benchCol: Col): void {
+  const m = g.metal, t = g.matte;
+  // posts
+  for (const sx of [-1, 1]) {
+    m.box(frameCol, sx * 1.68, 0, -0.5, 0.075, 2.52, 0.075);
+    m.box(frameCol, sx * 1.68, 0, 0.36, 0.075, 2.52, 0.075);
+    m.box(frameCol, sx * 1.68, 2.45, -0.07, 0.065, 0.07, 0.95);
+  }
+  // canopy + fascia rails
+  t.box(roofCol, 0, 2.52, -0.06, 3.72, 0.06, 1.48);
+  m.box(frameCol, 0, 2.47, 0.6, 3.74, 0.09, 0.08);
+  m.box(frameCol, 0, 2.47, -0.72, 3.74, 0.09, 0.08);
+  // back glass + safety rails
+  t.vquad(glassCol, 0, 0.58, -0.53, 3.12, 1.5, 0, 1);
+  m.box(frameCol, 0, 0.55, -0.56, 3.2, 0.06, 0.06);
+  m.box(frameCol, 0, 1.28, -0.56, 3.2, 0.05, 0.05);
+  // bench
+  m.box(benchCol, 0, 0.42, -0.24, 1.9, 0.06, 0.36);
+  m.box(frameCol, -0.72, 0, -0.24, 0.09, 0.42, 0.32);
+  m.box(frameCol, 0.72, 0, -0.24, 0.09, 0.42, 0.32);
+  // flag sign perched on the roof edge
+  m.box(flagCol, 1.38, 2.6, 0.5, 0.62, 0.38, 0.05);
+  m.box(frameCol, 1.69, 2.56, 0.5, 0.06, 0.24, 0.06);
+  g.sign(cell, false, 1.38, 2.79, 0.53, 0.58, 0.34, 0, 1);
+  g.sign(cell, false, 1.38, 2.79, 0.47, 0.58, 0.34, 0, -1);
+}
+
+/** Pole-mounted parking sign facing along the road (±X) so approaching drivers read it. */
+function buildParkingSign(g: Geo, cell: number, poleCol: Col, frameCol: Col): void {
+  g.metal.cyl(poleCol, 0, 0, 0.04, 0.032, 0, 2.66, 6);
+  g.metal.ball(poleCol, 0, 2.68, 0, 0.05, 0.05, 0.05, 6, 3);
+  g.metal.box(frameCol, 0, 2.24, 0, 0.05, 0.38, 0.64);
+  g.signPanel(cell, false, 0, 2.43, 0, 0.6, 0.33, 0.05, 1, 0);
+}
+
+/** Round planter with a small palm. */
+function buildPalmPlanter(g: Geo, rnd: () => number, planterCol: Col, trunkCol: Col): void {
+  g.matte.cyl(planterCol, 0, 0, 0.56, 0.64, 0, 0.5, 8);
+  g.matte.cyl(tint('#b8ad9c', 1.06), 0, 0, 0.68, 0.68, 0.5, 0.08, 8);
+  g.matte.cyl('#3a3026', 0, 0, 0.55, 0.55, 0.575, 0.025, 8);
+  g.matte.cyl(trunkCol, 0, 0, 0.09, 0.065, 0.55, 1.5, 6);
+  const greens: Col[] = ['#3e7a3c', '#4d8a45', '#356c37'];
+  g.matte.ball('#3e7a3c', 0, 2.08, 0, 0.17, 0.14, 0.17, 6, 3);
+  const n = 11;
+  const rot0 = rnd() * TAU;
+  for (let k = 0; k < n; k++) {
+    const a = rot0 + (k / n) * TAU + (rnd() - 0.5) * 0.25;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const L = 1.0 + rnd() * 0.28, w = 0.16 + rnd() * 0.04;
+    const apex: V3 = [0, 2.1, 0];
+    const mx = dx * L * 0.48, mz = dz * L * 0.48, my = 2.28 + rnd() * 0.08;
+    const tip: V3 = [dx * L, 2.1 - 0.5 - rnd() * 0.2, dz * L];
+    const l: V3 = [mx + px * w, my, mz + pz * w], r: V3 = [mx - px * w, my, mz - pz * w];
+    const col = greens[k % greens.length];
+    g.matte.tri(col, apex, r, l);
+    g.matte.tri(col, l, tip, r);
+  }
+}
+
+/* ================================================================ City prop sets ================================================================ */
+
+function propsNewYork(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Subway entrances: green railings, twin globe lamps and a SUBWAY fascia near Broadway / 7th Ave / 42nd St. */
+  {
+    const cell = hCell(A, 'new-york', 'subway', 'SUBWAY', '#101315', '#f5f3e9', 1.42 / 0.34, { accent: '#1f8f55' });
+    const spots = P.place('newyork-1', {
+      count: 4, halfW: 0.9, halfD: 0.82, offMin: 1.04, offMax: 1.26, minGap: 60, minWidth: 9, maxCls: 4, step: 8, maxPerName: 1, focus: P.focus,
+      prefer: (r) => (/broadway|7th avenue|avenue of the americas|42nd|34th|5th avenue|lexington|8th avenue|park avenue|canal|chambers|fulton|herald|union square|grand central|times square|columbus|23rd|14th|west 57th|east 57th/i.test(r.name) ? 140 : 0),
+    });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const rail = '#1d4a34', railDark = '#163b2a';
+      g.matte.box('#0b0d0f', 0, 0.004, -0.04, 1.32, 0.014, 1.22); // stairwell opening
+      for (const sx of [-1, 1]) {
+        g.metal.box(rail, sx * 0.7, 0, -0.68, 0.07, 1.08, 0.07);
+        g.metal.box(rail, sx * 0.7, 0.92, 0, 0.055, 0.065, 1.44);
+        g.metal.box(railDark, sx * 0.7, 0.52, 0, 0.045, 0.05, 1.44);
+        g.metal.box(rail, sx * 0.7, 0, 0.7, 0.075, 2.5, 0.075);
+        g.metal.cyl(railDark, sx * 0.7, 0.7, 0.07, 0.085, 2.5, 0.12, 6);
+        g.glow.ball(C('#fff0cc', 1.55), sx * 0.7, 2.74, 0.7, 0.135, 0.14, 0.135, 7, 4);
+      }
+      g.metal.box(rail, 0, 0.9, -0.7, 1.47, 0.065, 0.06);
+      g.metal.box(railDark, 0, 0.5, -0.7, 1.47, 0.05, 0.05);
+      g.metal.box('#15191b', 0, 2.02, 0.7, 1.5, 0.42, 0.07);
+      g.metal.box('#1f8f55', 0, 1.975, 0.7, 1.54, 0.05, 0.08);
+      g.signPanel(cell, false, 0, 2.23, 0.7, 1.42, 0.34, 0.07, 0, 1);
+    }
+  }
+  /* 2 — Orange/white Con Edison steam stacks with low-poly steam cones. */
+  {
+    const spots = P.place('newyork-2', {
+      count: 8, halfW: 0.4, halfD: 0.4, offMin: 0.78, offMax: 1.3, minGap: 42, minWidth: 9, maxCls: 4, focus: P.focus,
+    });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const bands = ['#db6423', '#ece7dd', '#db6423', '#ece7dd'];
+      g.metal.cyl('#2c2f31', 0, 0, 0.4, 0.37, 0, 0.08, 8);
+      let y = 0.08;
+      for (let i = 0; i < bands.length; i++) {
+        g.matte.cyl(bands[i], 0, 0, 0.33, 0.32, y, 0.28, 8, i === bands.length - 1);
+        y += 0.28;
+      }
+      g.steam.cyl(C('#eef3f7', 0.95), 0, 0, 0.2, 0.62, y, 2.5, 7, false);
+      g.steam.cyl(C('#eef3f7', 0.9), 0, 0, 0.1, 0.34, y, 1.6, 6, false);
+    }
+  }
+  /* 3 — Classic blue USPS collection boxes. */
+  {
+    const cell = hCell(A, 'new-york', 'usmail', 'U.S. MAIL', '#1c4f9e', '#ffffff', 0.44 / 0.16, { border: '#ffffff' });
+    const spots = P.place('newyork-3', { count: 6, halfW: 0.36, halfD: 0.32, offMin: 0.72, offMax: 1.02, minGap: 42, minWidth: 7.5, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); buildMailbox(g, cell); }
+  }
+  /* 4 — Fire hydrants. */
+  {
+    const spots = P.place('newyork-4', { count: 8, halfW: 0.3, halfD: 0.28, offMin: 0.52, offMax: 0.82, minGap: 34, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      buildHydrant(g, rnd() < 0.7 ? '#b23a2b' : '#c7a22c', '#c9c4b8');
+    }
+  }
+  /* 5 — Dark green NYC litter baskets. */
+  {
+    const spots = P.place('newyork-5', { count: 10, halfW: 0.34, halfD: 0.34, offMin: 0.55, offMax: 0.92, minGap: 28, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trashRound(g, '#20402f', '#16291f'); }
+  }
+  /* 6 — Sidewalk newsstand kiosks near the busiest streets. */
+  {
+    const cell = hCell(A, 'new-york', 'news', 'NEWSSTAND', '#1c4634', '#f5f2e4', 1.24 / 0.29, { accent: '#d9b04a' });
+    const spots = P.place('newyork-6', { count: 2, halfW: 1.2, halfD: 0.72, offMin: 0.98, offMax: 1.15, minGap: 320, minWidth: 10, maxCls: 4, step: 7, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      buildNewsstand(g, cell, '#214a37', '#d9ccb2', '#2c5c44', rnd);
+    }
+  }
+}
+
+function propsParis(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Colonnes Morris with stacked-letter theatre posters. */
+  {
+    const posters = [
+      vCell(A, 'paris', 'poster1', 'THÉÂTRE', '#a5261f', '#f4e6c2', { border: '#f4e6c2' }),
+      vCell(A, 'paris', 'poster2', 'EXPOSITION', '#1c3f6e', '#f2efe4', { border: '#f2efe4' }),
+      vCell(A, 'paris', 'poster3', 'OPÉRA', '#d9a62c', '#26180c', { border: '#26180c' }),
+      vCell(A, 'paris', 'poster4', 'CINÉMA', '#e9dfc8', '#1c1c1c', { border: '#1c1c1c' }),
+    ];
+    const spots = P.place('paris-1', { count: 5, halfW: 0.84, halfD: 0.84, offMin: 0.95, offMax: 1.16, minGap: 65, minWidth: 10, maxCls: 4, focus: P.focus });
+    spots.forEach((s, idx) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const green = '#1f3a2d', greenHi = '#274a3b';
+      g.metal.cyl(green, 0, 0, 0.8, 0.74, 0, 0.1, 10);
+      g.metal.cyl(green, 0, 0, 0.68, 0.68, 0.1, 0.18, 10, false);
+      g.matte.cyl('#1b3328', 0, 0, 0.61, 0.61, 0.28, 2.36, 10, false);
+      g.metal.cyl(greenHi, 0, 0, 0.69, 0.69, 2.64, 0.13, 10);
+      g.metal.dome(greenHi, 0, 0, 0.7, 2.77, 0.42, 10, 3);
+      g.metal.cyl(green, 0, 0, 0.085, 0.06, 3.16, 0.16, 8);
+      g.metal.ball(greenHi, 0, 3.38, 0, 0.11, 0.12, 0.11, 7, 3);
+      for (let k = 0; k < 3; k++) {
+        const ang = k * (TAU / 3) + 0.35 + (idx % 2) * 0.3;
+        const nx = Math.sin(ang), nz = Math.cos(ang);
+        g.sign(posters[(idx + k) % posters.length], false, nx * 0.635, 1.54, nz * 0.635, 0.8, 1.86, nx, nz, true);
+      }
+    });
+  }
+  /* 2 — Café terraces with red/cream striped parasols on wide boulevards. */
+  {
+    const spots = P.place('paris-2', { count: 6, halfW: 1.68, halfD: 1.16, offMin: 1.52, offMax: 1.74, minGap: 38, minWidth: 9.5, maxCls: 4, focus: P.focus });
+    const parasols: string[][] = [['#a52a24', '#efe4cf'], ['#efe4cf', '#a52a24'], ['#2f5a4a', '#f0e8d6']];
+    const chairs = ['#8f2f25', '#2f5a4a', '#2b3644', '#7a3b2e'];
+    const tables = ['#e8e2d5', '#d9d2c4', '#2f3438'];
+    spots.forEach((s, i) => cafeCluster(g, s, rnd, parasols[i % parasols.length], parasols[(i + 1) % parasols.length], tables[i % tables.length], [chairs[i % chairs.length], chairs[(i + 2) % chairs.length]]));
+  }
+  /* 3 — Wallace fountains in dark green cast iron. */
+  {
+    const spots = P.place('paris-3', { count: 4, halfW: 0.68, halfD: 0.68, offMin: 0.92, offMax: 1.12, minGap: 70, minWidth: 9, maxCls: 4, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const green = '#1e4837', greenHi = '#285742';
+      g.metal.cyl(green, 0, 0, 0.62, 0.56, 0, 0.26, 8);
+      g.metal.cyl(green, 0, 0, 0.34, 0.28, 0.26, 0.26, 8, false);
+      g.metal.cyl(green, 0, 0, 0.2, 0.2, 0.52, 1.12, 8, false);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        g.metal.cyl(greenHi, sx * 0.42, sz * 0.24, 0.06, 0.05, 0.52, 1.12, 6);
+      }
+      g.metal.dome(greenHi, 0, 0, 0.62, 1.64, 0.42, 8, 3, 0.54);
+      g.metal.cyl(green, 0, 0, 0.055, 0.045, 2.02, 0.2, 6);
+      g.metal.ball(greenHi, 0, 2.28, 0, 0.08, 0.09, 0.08, 6, 3);
+      g.glow.vquad(C('#a6dcea', 1.05), 0, 0.9, 0.205, 0.16, 0.34, 0, 1);
+    }
+  }
+  /* 4 — Parisian dark green bollards. */
+  {
+    const spots = P.place('paris-4', { count: 12, halfW: 0.2, halfD: 0.2, offMin: 0.5, offMax: 0.78, minGap: 14, minWidth: 8, focus: { ...P.focus, r: 520 } });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      roundBollard(g, g.metal, '#214233', 0.12, 0.92, 6, '#2a5340');
+    }
+  }
+  /* 5 — Green pharmacy crosses on slim posts with PHARMACIE panels. */
+  {
+    const cell = hCell(A, 'paris', 'pharma', 'PHARMACIE', '#0f7a3f', '#ffffff', 1.16 / 0.28, { accent: '#19e070' });
+    const spots = P.place('paris-5', { count: 4, halfW: 0.68, halfD: 0.18, offMin: 0.7, offMax: 0.95, minGap: 80, minWidth: 8, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.metal.cyl('#2d3134', 0, 0, 0.07, 0.055, 0, 3.3, 8);
+      g.metal.box('#143024', 0, 2.0, 0, 1.24, 0.36, 0.05);
+      g.signPanel(cell, false, 0, 2.18, 0, 1.18, 0.3, 0.05, 0, 1);
+      const cx = 0, cy = 3.62;
+      g.glow.box(C('#19e070', 1.65), cx, cy - 0.34, 0, 0.2, 0.68, 0.09);
+      g.glow.box(C('#19e070', 1.65), cx, cy - 0.1, 0, 0.68, 0.2, 0.09);
+    }
+  }
+}
+
+function propsLondon(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Red K6 telephone boxes. */
+  {
+    const cell = hCell(A, 'london', 'tel', 'TELEPHONE', '#b0191c', '#f6f1e4', 0.62 / 0.155, { border: '#7d0f12' });
+    const spots = P.place('london-1', { count: 5, halfW: 0.52, halfD: 0.52, offMin: 0.82, offMax: 1.02, minGap: 70, minWidth: 8, focus: P.focus });
+    for (const s of spots) {
+      const red = '#b0191c', redDark = '#8f1417', glass = '#22303a';
+      const face = (k: number, fn: () => void) => { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); g.sub(0, 0, 0, k * (Math.PI / 2)); fn(); };
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.metal.box('#151719', 0, 0, 0, 0.96, 0.14, 0.96);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.metal.box(red, sx * 0.44, 0.14, sz * 0.44, 0.095, 2.12, 0.095);
+      // Each of the four identical faces is modelled in the +Z frame and rotated into place.
+      for (let k = 0; k < 4; k++) {
+        face(k, () => {
+          g.metal.box(red, 0, 0.16, 0.41, 0.78, 0.46, 0.07);                  // lower door / kick panel
+          g.matte.vquad(glass, 0, 0.64, 0.4, 0.74, 1.22, 0, 1);                // glazing
+          for (const gy of [0.64, 1.03, 1.44]) g.metal.box(redDark, 0, gy, 0.415, 0.8, 0.045, 0.05);
+          for (const gx of [-0.125, 0.125]) g.metal.box(redDark, gx, 0.64, 0.415, 0.045, 1.22, 0.05);
+          g.sign(cell, false, 0, 2.09, 0.474, 0.62, 0.155, 0, 1);              // illuminated TELEPHONE strip
+        });
+      }
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.metal.box(red, 0, 1.86, 0, 0.94, 0.38, 0.94);
+      g.metal.box(redDark, 0, 2.24, 0, 0.98, 0.06, 0.98);
+      g.metal.dome(redDark, 0, 0, 0.46, 2.3, 0.22, 8, 2, 0.46);
+      g.metal.box(redDark, 0, 2.5, 0, 0.3, 0.06, 0.3);
+    }
+  }
+  /* 2 — Red pillar post boxes. */
+  {
+    const cell = hCell(A, 'london', 'post', 'POST', '#f1ede1', '#17181a', 0.27 / 0.13, { border: '#17181a' });
+    const spots = P.place('london-2', { count: 5, halfW: 0.36, halfD: 0.36, offMin: 0.72, offMax: 0.98, minGap: 55, minWidth: 7.5, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const red = '#b0191c', dark = '#7f1114';
+      g.metal.cyl(red, 0, 0, 0.35, 0.3, 0, 0.1, 10);
+      g.metal.cyl(dark, 0, 0, 0.292, 0.292, 0.26, 0.035, 10, false);
+      g.metal.cyl(red, 0, 0, 0.28, 0.28, 0.1, 1.14, 10, false);
+      g.metal.cyl(red, 0, 0, 0.335, 0.335, 1.24, 0.07, 10);
+      g.metal.dome(dark, 0, 0, 0.33, 1.31, 0.2, 10, 2);
+      g.metal.cyl(red, 0, 0, 0.16, 0.13, 1.5, 0.07, 8);
+      g.metal.ball(dark, 0, 1.63, 0, 0.085, 0.09, 0.085, 6, 3);
+      g.metal.box('#141618', 0, 1.02, 0.272, 0.3, 0.11, 0.04);
+      g.metal.box('#d9d5cb', 0, 1.045, 0.29, 0.22, 0.05, 0.02);
+      g.sign(cell, false, 0, 0.86, 0.284, 0.27, 0.13, 0, 1);
+    }
+  }
+  /* 3 — London bus stop flags with timetable cases. */
+  {
+    const cell = hCell(A, 'london', 'bus', 'BUS STOP', '#c21f24', '#ffffff', 0.74 / 0.4, { border: '#ffffff' });
+    const spots = P.place('london-3', { count: 5, halfW: 0.52, halfD: 0.18, offMin: 0.6, offMax: 0.88, minGap: 70, minWidth: 9, maxCls: 4, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const pole = '#3a3f44', red = '#b0191c';
+      g.metal.cyl(pole, 0, 0, 0.045, 0.036, 0, 3.06, 6);
+      g.metal.ball(pole, 0, 3.08, 0, 0.055, 0.055, 0.055, 6, 3);
+      // flag faces along the road (±X) and projects toward the kerb so approaching buses/traffic read it
+      g.metal.box(red, 0, 2.62, 0.35, 0.055, 0.44, 0.72);
+      g.sign(cell, false, 0.031, 2.84, 0.35, 0.68, 0.4, 1, 0);
+      g.sign(cell, false, -0.031, 2.84, 0.35, 0.68, 0.4, -1, 0);
+      g.metal.box('#2b3034', 0, 1.1, 0.02, 0.34, 0.46, 0.055);
+      g.matte.vquad('#e7e2d4', 0, 1.14, 0.052, 0.27, 0.38, 0, 1);
+    }
+  }
+  /* 4 — Red/white traffic cones. */
+  {
+    const spots = P.place('london-4', { count: 8, halfW: 0.22, halfD: 0.22, offMin: 0.5, offMax: 0.88, minGap: 15, minWidth: 7, focus: { ...P.focus, r: 520 } });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trafficCone(g, '#f0641f', '#f1ede4'); }
+  }
+}
+
+function propsTokyo(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Lit vending machines along the pavements. */
+  {
+    const spots = P.place('tokyo-1', { count: 14, halfW: 0.52, halfD: 0.38, offMin: 0.68, offMax: 0.96, minGap: 15, minWidth: 7, focus: P.focus });
+    const bodies = ['#e6e9ec', '#c9282d', '#22559a', '#e9e4d8', '#2b7a52', '#e6e9ec', '#c9282d', '#dfe3e6'];
+    const items = ['#ff5a4f', '#ffd23f', '#4fc3f7', '#7ee081', '#ff9f43', '#f78fb3', '#ffffff', '#b388ff'];
+    spots.forEach((s, idx) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const col = bodies[(idx + Math.floor(rnd() * 3)) % bodies.length];
+      g.metal.box('#2a2e32', 0, 0, 0, 0.98, 0.08, 0.7);
+      g.metal.box(col, 0, 0.08, 0, 0.95, 1.76, 0.66);
+      g.metal.box(tint(col, 0.84), 0, 1.84, 0.02, 0.97, 0.06, 0.72);
+      g.matte.vquad('#1d2329', 0, 0.98, 0.333, 0.86, 0.72, 0, 1);
+      for (let row = 0; row < 3; row++) for (let cidx = 0; cidx < 5; cidx++) {
+        const c = items[(cidx * 3 + row * 5 + idx * 2) % items.length];
+        g.glow.vquad(C(c, 1.12), -0.31 + cidx * 0.155, 1.05 + row * 0.215, 0.337, 0.115, 0.155, 0, 1);
+      }
+      g.matte.vquad('#191d21', 0, 0.25, 0.333, 0.7, 0.16, 0, 1);
+      g.matte.vquad(tint(col, 0.9), 0, 0.6, 0.333, 0.78, 0.22, 0, 1);
+    });
+  }
+  /* 2 — Vertical backlit izakaya / ramen blade signs on slim posts. */
+  {
+    const labels = ['ラーメン', 'カフェ', '居酒屋', '寿司', '焼肉', '薬', '本', '酒', '定食', '喫茶'];
+    const bgs = ['#c8261f', '#e07a1f', '#1d2a4a', '#f1e6cf', '#8f1f24', '#1d7a46', '#2b5ea8', '#3a2a22', '#d9a021', '#2e6d63'];
+    const cells = labels.map((t, i) => vCell(A, 'tokyo', `neon${i}`, t, bgs[i], bgs[i] === '#f1e6cf' || bgs[i] === '#d9a021' ? '#2a1a0c' : '#fff7e8', { border: bgs[i] === '#f1e6cf' || bgs[i] === '#d9a021' ? '#2a1a0c' : '#fff7e8' }));
+    const spots = P.place('tokyo-2', { count: 10, halfW: 0.3, halfD: 0.16, offMin: 0.55, offMax: 0.78, minGap: 26, minWidth: 7, focus: P.focus });
+    spots.forEach((s, idx) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.metal.cyl('#34383b', 0, 0, 0.06, 0.05, 0, 4.02, 6);
+      g.metal.box('#1a1d20', 0, 2.25, 0.09, 0.56, 1.66, 0.07);
+      g.metal.box('#2c3134', 0, 3.91, 0.09, 0.6, 0.06, 0.11);
+      g.metal.box('#1a1d20', 0, 2.28, 0.0, 0.5, 0.06, 0.2);
+      g.signPanel(cells[(idx * 3 + Math.floor(rnd() * 2)) % cells.length], true, 0, 3.08, 0.09, 0.52, 1.6, 0.07, 0, 1, true);
+    });
+  }
+  /* 3 — Traffic cones. */
+  {
+    const spots = P.place('tokyo-3', { count: 10, halfW: 0.22, halfD: 0.22, offMin: 0.45, offMax: 0.85, minGap: 13, minWidth: 7, focus: { ...P.focus, r: 550 } });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trafficCone(g, '#ff6a1f', '#f3efe6'); }
+  }
+  /* 4 — Bicycle racks (three inverted-U hoops). */
+  {
+    const spots = P.place('tokyo-4', { count: 4, halfW: 1.15, halfD: 0.32, offMin: 0.62, offMax: 0.86, minGap: 90, minWidth: 8, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.metal.box('#5c6268', 0, 0, 0, 2.1, 0.045, 0.14);
+      for (const hx of [-0.7, 0, 0.7]) {
+        g.metal.box('#9ba2a8', hx - 0.3, 0, 0, 0.045, 0.82, 0.045);
+        g.metal.box('#9ba2a8', hx + 0.3, 0, 0, 0.045, 0.82, 0.045);
+        g.metal.box('#9ba2a8', hx, 0.8, 0, 0.68, 0.045, 0.045);
+      }
+    }
+  }
+}
+
+function propsSydney(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Glass-roofed bus shelters. */
+  {
+    const cell = hCell(A, 'sydney', 'bus', 'BUS STOP', '#1b4f9c', '#ffffff', 0.58 / 0.34, { border: '#ffffff' });
+    const spots = P.place('sydney-1', { count: 5, halfW: 1.86, halfD: 0.74, offMin: 1.04, offMax: 1.22, minGap: 80, minWidth: 9, maxCls: 4, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      buildBusShelter(g, cell, '#474e54', '#9db7c6', '#8aa7b8', '#1b4f9c', '#7b858c');
+    }
+  }
+  /* 2 — Blue / green / red parking signs facing traffic. */
+  {
+    const cells = [
+      hCell(A, 'sydney', 'p1', '2P PARKING', '#1b4f9c', '#ffffff', 0.6 / 0.33, { border: '#ffffff' }),
+      hCell(A, 'sydney', 'p2', 'NO STOPPING', '#c8261f', '#ffffff', 0.6 / 0.33, { border: '#ffffff' }),
+      hCell(A, 'sydney', 'p3', '1P TICKET', '#1c7a4a', '#ffffff', 0.6 / 0.33, { border: '#ffffff' }),
+    ];
+    const spots = P.place('sydney-2', { count: 8, halfW: 0.34, halfD: 0.14, offMin: 0.55, offMax: 0.82, minGap: 42, minWidth: 7.5, focus: P.focus });
+    spots.forEach((s, idx) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      buildParkingSign(g, cells[idx % cells.length], '#5b6268', '#1b4f9c');
+    });
+  }
+  /* 3 — Concrete eucalyptus planters. */
+  {
+    const spots = P.place('sydney-3', { count: 8, halfW: 0.7, halfD: 0.38, offMin: 0.7, offMax: 0.92, minGap: 26, minWidth: 7, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.matte.box('#8f8b82', 0, 0, 0, 1.35, 0.52, 0.66);
+      g.matte.box('#9a968d', 0, 0.5, 0, 1.4, 0.06, 0.71);
+      g.matte.box('#3c3329', 0, 0.55, 0, 1.2, 0.03, 0.52);
+      g.matte.cyl('#8a7a66', 0, 0, 0.065, 0.045, 0.55, 1.2, 6);
+      g.matte.ball('#6f8f6a', 0, 1.95, 0, 0.55, 0.78, 0.38, 6, 4);
+      g.matte.ball('#7c9a78', 0.26, 2.4, 0.04, 0.38, 0.46, 0.3, 6, 3);
+      g.matte.ball('#5f8263', -0.3, 2.2, -0.04, 0.36, 0.42, 0.28, 6, 3);
+    }
+  }
+  /* 4 — Wheelie-style litter bins. */
+  {
+    const spots = P.place('sydney-4', { count: 8, halfW: 0.32, halfD: 0.3, offMin: 0.55, offMax: 0.88, minGap: 30, minWidth: 7, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trashBox(g, '#3d4a44', '#2b3531', '#3f7fb5'); }
+  }
+}
+
+function propsRio(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Colourful concrete bollards. */
+  {
+    const cols = ['#e8b229', '#e2603c', '#2f8f8a', '#3a6fb0', '#f0e6d2'];
+    const spots = P.place('rio-1', { count: 14, halfW: 0.22, halfD: 0.22, offMin: 0.55, offMax: 0.88, minGap: 13, minWidth: 7, focus: { ...P.focus, r: 520 } });
+    spots.forEach((s, i) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      roundBollard(g, g.matte, cols[i % cols.length], 0.15, 0.94, 7, tint(cols[i % cols.length], 0.86));
+    });
+  }
+  /* 2 — Portuguese-mosaic style benches in bright ceramic colours. */
+  {
+    const cols = ['#2f6fb0', '#ece5d6', '#e8b229', '#2f8f8a', '#e2603c'];
+    const spots = P.place('rio-2', { count: 6, halfW: 0.95, halfD: 0.34, offMin: 0.66, offMax: 0.88, minGap: 48, minWidth: 7.5, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.matte.box('#d8d2c4', -0.72, 0, 0, 0.16, 0.42, 0.52);
+      g.matte.box('#d8d2c4', 0.72, 0, 0, 0.16, 0.42, 0.52);
+      for (let k = 0; k < 5; k++) {
+        const x = -0.72 + k * 0.36, c = cols[(k + Math.floor(rnd() * 3)) % cols.length];
+        g.matte.box(c, x, 0.42, 0.02, 0.35, 0.07, 0.56);
+        g.matte.box(tint(c, 0.9), x, 0.56, -0.25, 0.35, 0.16, 0.05);
+      }
+    }
+  }
+  /* 3 — Terracotta planters with small palms. */
+  {
+    const spots = P.place('rio-3', { count: 6, halfW: 0.66, halfD: 0.66, offMin: 0.92, offMax: 1.12, minGap: 42, minWidth: 8, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); buildPalmPlanter(g, rnd, '#c2a389', '#8f7b63'); }
+  }
+  /* 4 — Beach juice kiosks with yellow roofs and green SUCO sign. */
+  {
+    const cell = hCell(A, 'rio', 'suco', 'SUCO • ÁGUA', '#1f7a5a', '#fff7e6', 1.5 / 0.26, { border: '#fff7e6' });
+    const spots = P.place('rio-4', { count: 4, halfW: 1.0, halfD: 0.64, offMin: 0.92, offMax: 1.08, minGap: 65, minWidth: 8.5, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.matte.box('#e9e0ce', 0, 0, 0, 1.7, 0.95, 1.0);
+      g.metal.box('#2f6b5a', 0, 0.95, 0.03, 1.8, 0.06, 1.08);
+      g.matte.box('#2f8f8a', -0.42, 0.08, 0.505, 0.7, 0.82, 0.03);
+      g.matte.box('#e8b229', 0.42, 0.08, 0.505, 0.7, 0.82, 0.03);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.metal.box('#3a4448', sx * 0.86, 1.01, sz * 0.52, 0.055, 1.1, 0.055);
+      g.matte.box('#e8b229', 0, 2.11, 0, 1.94, 0.07, 1.26);
+      g.metal.box('#173f33', 0, 1.93, 0.57, 1.62, 0.31, 0.05);
+      g.signPanel(cell, false, 0, 2.085, 0.57, 1.54, 0.27, 0.05, 0, 1);
+    }
+  }
+  /* 5 — Round litter bins. */
+  {
+    const spots = P.place('rio-5', { count: 8, halfW: 0.34, halfD: 0.34, offMin: 0.55, offMax: 0.9, minGap: 30, minWidth: 7, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trashRound(g, '#3a5a6a', '#24343d'); }
+  }
+}
+
+function propsReykjavik(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Coloured corrugated-metal bollards. */
+  {
+    const cols = ['#b9483e', '#3f6482', '#d2a63f', '#4f7670', '#e6e2da'];
+    const spots = P.place('reykjavik-1', { count: 12, halfW: 0.2, halfD: 0.2, offMin: 0.55, offMax: 0.88, minGap: 13, minWidth: 7, focus: { ...P.focus, r: 520 } });
+    spots.forEach((s, i) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const c = cols[i % cols.length];
+      roundBollard(g, g.metal, c, 0.13, 0.94, 6, tint(c, 0.86));
+    });
+  }
+  /* 2 — Geothermal steam vent pipes. */
+  {
+    const spots = P.place('reykjavik-2', { count: 6, halfW: 0.46, halfD: 0.32, offMin: 0.74, offMax: 0.98, minGap: 38, minWidth: 7.5, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.matte.cyl('#9a9c9e', 0, 0, 0.25, 0.23, 0, 0.12, 8);
+      g.metal.cyl('#b9bfc4', -0.1, -0.05, 0.115, 0.11, 0.12, 0.95, 8);
+      g.metal.cyl('#8e969c', -0.1, -0.05, 0.155, 0.155, 0.36, 0.07, 8);
+      g.metal.cylX('#b3b9be', 0.16, 1.06, -0.05, 0.11, 0.52, 8);
+      g.metal.cyl('#c2c8cc', 0.42, -0.05, 0.09, 0.08, 1.06, 0.42, 8);
+      g.metal.cyl('#8e969c', 0.42, -0.05, 0.12, 0.12, 1.34, 0.05, 8);
+      g.metal.cyl('#b83a30', -0.1, -0.05, 0.16, 0.16, 1.08, 0.035, 8);
+      g.steam.cyl(C('#f1f5f8', 0.98), 0.42, -0.05, 0.1, 0.64, 1.48, 3.0, 7, false);
+      g.steam.cyl(C('#f1f5f8', 0.92), 0.42, -0.05, 0.06, 0.36, 1.48, 2.0, 6, false);
+    }
+  }
+  /* 3 — Icelandic hot-dog carts (pylsa) with red/white parasols. */
+  {
+    const cell = hCell(A, 'reykjavik', 'pylsa', 'PYLSA', '#b9382f', '#f7efe0', 1.14 / 0.31, { sub: 'HOT DOG', border: '#f7efe0' });
+    const spots = P.place('reykjavik-3', { count: 4, halfW: 1.0, halfD: 0.66, offMin: 0.94, offMax: 1.1, minGap: 75, minWidth: 8.5, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.metal.box('#f0ede6', 0, 0.34, 0, 1.52, 0.76, 0.8);
+      g.metal.box('#b9382f', 0, 0.62, 0, 1.53, 0.16, 0.81);
+      g.metal.box('#c9ccd0', 0, 1.1, 0, 1.62, 0.05, 0.9);
+      g.metal.cylX('#1c1f22', -0.83, 0.27, -0.06, 0.27, 0.09, 8);
+      g.metal.cylX('#1c1f22', 0.83, 0.27, -0.06, 0.27, 0.09, 8);
+      g.metal.cylX('#8f979d', -0.865, 0.27, -0.06, 0.12, 0.02, 6);
+      g.metal.cylX('#8f979d', 0.835, 0.27, -0.06, 0.12, 0.02, 6);
+      // push handle
+      g.metal.cyl('#8f979d', -0.6, -0.62, 0.03, 0.03, 1.1, 0.42, 6);
+      g.metal.cyl('#8f979d', 0.6, -0.62, 0.03, 0.03, 1.1, 0.42, 6);
+      g.metal.box('#8f979d', 0, 1.49, -0.62, 1.26, 0.05, 0.05);
+      // menu board on posts behind the counter
+      g.metal.box('#3a2b24', 0, 1.42, -0.32, 1.26, 0.38, 0.05);
+      g.metal.box('#3a2b24', -0.48, 1.15, -0.32, 0.05, 0.3, 0.05);
+      g.metal.box('#3a2b24', 0.48, 1.15, -0.32, 0.05, 0.3, 0.05);
+      g.signPanel(cell, false, 0, 1.61, -0.32, 1.18, 0.32, 0.05, 0, 1);
+      umbrella(g, 0.15, -0.2, 1.04, 2.46, 0.42, ['#b9382f', '#f1ece0'], 8);
+    }
+  }
+  /* 4 — Wooden slatted benches. */
+  {
+    const spots = P.place('reykjavik-4', { count: 6, halfW: 0.92, halfD: 0.34, offMin: 0.64, offMax: 0.88, minGap: 48, minWidth: 7, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); benchWood(g, '#8a5a38', '#2f3336'); }
+  }
+}
+
+function propsCapeTown(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Bo-Kaap coloured bollards. */
+  {
+    const cols = ['#e8788a', '#3aa6a0', '#e8c23a', '#8fc24a', '#4f93c9', '#8f66ad', '#f08a4b'];
+    const spots = P.place('capetown-1', { count: 14, halfW: 0.22, halfD: 0.22, offMin: 0.55, offMax: 0.88, minGap: 13, minWidth: 7, focus: { ...P.focus, r: 520 } });
+    spots.forEach((s, i) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const c = cols[i % cols.length];
+      roundBollard(g, g.metal, c, 0.15, 0.94, 7, tint(c, 0.85));
+    });
+  }
+  /* 2 — Wooden benches. */
+  {
+    const spots = P.place('capetown-2', { count: 6, halfW: 0.92, halfD: 0.34, offMin: 0.64, offMax: 0.88, minGap: 48, minWidth: 7, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); benchWood(g, '#9a6a3e', '#33383c'); }
+  }
+  /* 3 — Street vendor stalls with striped parasols and produce crates. */
+  {
+    const designs = [
+      hCell(A, 'cape-town', 'fruit', 'FRUIT', '#d9a12c', '#2a1c0c', 1.24 / 0.3, { border: '#2a1c0c' }),
+      hCell(A, 'cape-town', 'crafts', 'CRAFTS', '#1f6a5a', '#fff7e2', 1.24 / 0.3, { border: '#fff7e2' }),
+      hCell(A, 'cape-town', 'curios', 'CURIOS', '#b23a3a', '#fff3df', 1.24 / 0.3, { border: '#fff3df' }),
+    ];
+    const cloths = ['#f0e6d2', '#e8c23a', '#3aa6a0'];
+    const parasols: string[][] = [['#e8c23a', '#f4eee0'], ['#e2603c', '#f4eee0'], ['#3aa6a0', '#f4eee0']];
+    const spots = P.place('capetown-3', { count: 5, halfW: 1.02, halfD: 0.66, offMin: 0.92, offMax: 1.06, minGap: 58, minWidth: 8, focus: P.focus });
+    spots.forEach((s, idx) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const cloth = cloths[idx % cloths.length];
+      g.matte.box('#8a5a34', 0, 0, 0, 1.7, 0.82, 0.8);
+      g.matte.vquad(cloth, 0, 0.04, 0.405, 1.68, 0.76, 0, 1);
+      g.matte.box(cloth, 0, 0.82, 0.02, 1.74, 0.03, 0.86);
+      const produce = ['#e2603c', '#8fc24a', '#e8c23a'];
+      for (let k = 0; k < 3; k++) {
+        const px = -0.56 + k * 0.56;
+        g.matte.box('#a9793f', px, 0.85, 0.05, 0.44, 0.15, 0.5);
+        g.matte.box(produce[(k + idx) % 3], px, 1.0, 0.05, 0.4, 0.045, 0.46);
+      }
+      // sign board on posts at the back
+      g.metal.box('#4a3524', -0.55, 0.82, -0.34, 0.055, 1.16, 0.055);
+      g.metal.box('#4a3524', 0.55, 0.82, -0.34, 0.055, 1.16, 0.055);
+      g.metal.box('#2a2018', 0, 1.63, -0.34, 1.32, 0.36, 0.05);
+      g.signPanel(designs[idx % designs.length], false, 0, 1.81, -0.34, 1.25, 0.3, 0.05, 0, 1);
+      umbrella(g, 0.28, -0.08, 1.08, 2.86, 0.46, parasols[idx % parasols.length], 8);
+    });
+  }
+  /* 4 — Table Mountain trail signs. */
+  {
+    const cell = hCell(A, 'cape-town', 'trail', 'TABLE MOUNTAIN', '#5a3d22', '#f3e7cd', 1.34 / 0.29, { sub: 'HIKING TRAIL  ↑', border: '#f3e7cd' });
+    const spots = P.place('capetown-4', { count: 3, halfW: 0.74, halfD: 0.16, offMin: 0.55, offMax: 0.78, minGap: 110, minWidth: 8, focus: { ...P.focus, r: 620 } });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.matte.box('#6b4a2c', 0, 0, -0.03, 0.12, 2.42, 0.12);
+      g.matte.box('#5a3d22', 0, 1.94, 0, 1.42, 0.36, 0.05);
+      g.signPanel(cell, false, 0, 2.12, 0, 1.34, 0.29, 0.05, 0, 1);
+    }
+  }
+  /* 5 — Dark green litter bins. */
+  {
+    const spots = P.place('capetown-5', { count: 8, halfW: 0.33, halfD: 0.33, offMin: 0.55, offMax: 0.9, minGap: 30, minWidth: 7, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trashBox(g, '#2f4a3a', '#20332a', '#d9a12c'); }
+  }
+}
+
+function propsRome(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — Travertine stone bollards. */
+  {
+    const cols = ['#d2c8b4', '#c2b7a2', '#d8cfbd'];
+    const spots = P.place('rome-1', { count: 12, halfW: 0.26, halfD: 0.26, offMin: 0.55, offMax: 0.88, minGap: 14, minWidth: 7, focus: { ...P.focus, r: 520 } });
+    spots.forEach((s, i) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const c = cols[i % cols.length];
+      roundBollard(g, g.matte, c, 0.19, 0.82, 8, tint(c, 0.92));
+    });
+  }
+  /* 2 — Cast-iron nasone drinking fountains with a water trickle. */
+  {
+    const spots = P.place('rome-2', { count: 5, halfW: 0.44, halfD: 0.44, offMin: 0.74, offMax: 0.98, minGap: 60, minWidth: 7.5, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      const iron = '#4a5054', ironDark = '#3a3f42';
+      g.metal.cyl(ironDark, 0, 0, 0.3, 0.26, 0, 0.08, 8);
+      g.metal.cyl(iron, 0, 0, 0.17, 0.155, 0.08, 0.82, 10, false);
+      g.metal.cyl(ironDark, 0, 0, 0.2, 0.2, 0.9, 0.06, 10);
+      g.metal.dome(iron, 0, 0, 0.19, 0.96, 0.14, 8, 2);
+      g.metal.box('#3f4549', 0, 0.67, 0.26, 0.06, 0.06, 0.28);
+      g.metal.box('#2f3437', 0, 0.64, 0.4, 0.055, 0.1, 0.05);
+      g.glow.vquad(C('#a8d8e8', 1.05), 0, 0.03, 0.41, 0.026, 0.62, 0, 1);
+    }
+  }
+  /* 3 — Roman café terraces with cream/gold parasols. */
+  {
+    const spots = P.place('rome-3', { count: 5, halfW: 1.68, halfD: 1.16, offMin: 1.52, offMax: 1.74, minGap: 40, minWidth: 9, maxCls: 4, focus: P.focus });
+    const parasols: string[][] = [['#efe6d2', '#c9a25a'], ['#c9a25a', '#efe6d2'], ['#8a3a2a', '#efe6d2']];
+    const chairs = ['#7a3b2e', '#33413a', '#2b3038'];
+    const tables = ['#e8e2d6', '#d9d2c4'];
+    spots.forEach((s, i) => cafeCluster(g, s, rnd, parasols[i % parasols.length], parasols[(i + 1) % parasols.length], tables[i % tables.length], [chairs[i % chairs.length], chairs[(i + 1) % chairs.length]], '#33373a'));
+  }
+  /* 4 — Green/brown edicola newsstand kiosks. */
+  {
+    const cell = hCell(A, 'rome', 'edi', 'EDICOLA', '#2f5a3a', '#f4efdf', 1.24 / 0.29, { accent: '#d9b04a' });
+    const spots = P.place('rome-4', { count: 3, halfW: 1.2, halfD: 0.72, offMin: 0.98, offMax: 1.14, minGap: 100, minWidth: 9, maxCls: 4, step: 7, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      buildNewsstand(g, cell, '#3d4a3c', '#7a2f25', '#5a4634', rnd);
+    }
+  }
+}
+
+function propsSingapore(g: Geo, world: CityWorld, P: PropCtx): void {
+  const A = g.atlas, rnd = P.rnd;
+  /* 1 — White-framed bus shelters. */
+  {
+    const cell = hCell(A, 'singapore', 'bus', 'BUS STOP', '#1b5fa8', '#ffffff', 0.58 / 0.34, { border: '#ffffff' });
+    const spots = P.place('singapore-1', { count: 4, halfW: 1.86, halfD: 0.74, offMin: 1.04, offMax: 1.22, minGap: 95, minWidth: 9, maxCls: 4, focus: P.focus });
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      buildBusShelter(g, cell, '#d8dde0', '#c3d0d6', '#9db6bf', '#1b5fa8', '#8d979c');
+    }
+  }
+  /* 2 — Lush tropical planters outside shophouses. */
+  {
+    const spots = P.place('singapore-2', { count: 10, halfW: 0.74, halfD: 0.42, offMin: 0.72, offMax: 0.94, minGap: 26, minWidth: 7, focus: P.focus });
+    const greens = ['#3f7d3a', '#4f9245', '#2f6b3f', '#5aa14e'];
+    for (const s of spots) {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      g.matte.box('#9a9a92', 0, 0, 0, 1.35, 0.55, 0.66);
+      g.matte.box('#a8a8a0', 0, 0.5, 0, 1.42, 0.07, 0.72);
+      g.matte.box('#3a3026', 0, 0.56, 0, 1.2, 0.03, 0.52);
+      g.matte.ball(greens[0], -0.38, 0.98, 0.02, 0.38, 0.44, 0.34, 6, 3);
+      g.matte.ball(greens[1], 0.08, 1.1, -0.02, 0.42, 0.5, 0.35, 6, 3);
+      g.matte.ball(greens[2], 0.46, 0.94, 0.03, 0.3, 0.38, 0.28, 6, 3);
+      // broad tropical leaves, kept within a ~0.75 m radius of the planter so they do not pierce facades
+      for (let k = 0; k < 5; k++) {
+        const bx = -0.38 + k * 0.19, a = (k - 2) * 0.3 + (rnd() - 0.5) * 0.12;
+        const dx = Math.sin(a), dz = Math.cos(a) * 0.42;
+        const w = 0.14, L = 0.62 + rnd() * 0.18;
+        const apex: V3 = [bx, 0.6, 0];
+        const l: V3 = [bx + dx * L * 0.55 - dz * w, 1.2 + rnd() * 0.08, dz * L * 0.55 + dx * w];
+        const r: V3 = [bx + dx * L * 0.55 + dz * w, 1.2 + rnd() * 0.08, dz * L * 0.55 - dx * w];
+        const tip: V3 = [bx + dx * L, 1.54 + rnd() * 0.14, dz * L];
+        const c = greens[1 + (k % 2)];
+        g.matte.tri(c, apex, r, l);
+        g.matte.tri(c, l, tip, r);
+      }
+    }
+  }
+  /* 3 — Litter bins with blue recycling band. */
+  {
+    const spots = P.place('singapore-3', { count: 8, halfW: 0.32, halfD: 0.3, offMin: 0.55, offMax: 0.88, minGap: 30, minWidth: 7, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trashBox(g, '#55605a', '#3a433f', '#2f6fb0'); }
+  }
+  /* 4 — Rainbow bollards. */
+  {
+    const cols = ['#d94f4f', '#e8a23a', '#e8d24a', '#4f9d5a', '#3f7fb5'];
+    const spots = P.place('singapore-4', { count: 10, halfW: 0.2, halfD: 0.2, offMin: 0.55, offMax: 0.86, minGap: 12, minWidth: 7, focus: { ...P.focus, r: 520 } });
+    spots.forEach((s, i) => {
+      g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+      roundBollard(g, g.metal, cols[i % cols.length], 0.13, 0.92, 6, tint(cols[i % cols.length], 0.86));
+    });
+  }
+}
+
+/** Neutral fallback set for live-fetched cities without a bespoke prop list. */
+function propsGeneric(g: Geo, world: CityWorld, P: PropCtx): void {
+  const rnd = P.rnd;
+  {
+    const spots = P.place('generic-1', { count: 8, halfW: 0.33, halfD: 0.33, offMin: 0.55, offMax: 0.9, minGap: 30, minWidth: 7, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trashBox(g, '#3f4a46', '#2b3431'); }
+  }
+  {
+    const spots = P.place('generic-2', { count: 8, halfW: 0.2, halfD: 0.2, offMin: 0.55, offMax: 0.86, minGap: 14, minWidth: 7, focus: { ...P.focus, r: 520 } });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); roundBollard(g, g.metal, '#5b6166', 0.13, 0.9, 6, '#474c50'); }
+  }
+  {
+    const spots = P.place('generic-3', { count: 5, halfW: 0.92, halfD: 0.34, offMin: 0.64, offMax: 0.88, minGap: 48, minWidth: 7, focus: P.focus });
+    for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); benchWood(g, '#8a6a48', '#33373a'); }
+  }
+}
+
+function buildCityProps(g: Geo, world: CityWorld, cityId: string, occ: Occupancy, rnd: () => number, counts: Record<string, number>, sites: PropCtx['sites']): void {
+  // world.spawnY is the world Z coordinate of the spawn point (CityWorld names its planar Y "Y").
+  const focus = { x: world.spawnX, z: world.spawnY, r: 800 };
+  const P: PropCtx = {
+    occ, rnd, focus, counts, sites,
+    place(label, o) {
+      const spots = placeSpots(world, occ, rnd, o);
+      counts[label] = spots.length;
+      sites[label] = spots.map((s) => ({ x: +s.x.toFixed(1), z: +s.z.toFixed(1), yaw: +s.yaw.toFixed(3), road: s.road.name || '(unnamed)' }));
+      return spots;
+    },
+  };
+  switch (cityId) {
+    case 'new-york': propsNewYork(g, world, P); break;
+    case 'paris': propsParis(g, world, P); break;
+    case 'london': propsLondon(g, world, P); break;
+    case 'tokyo': propsTokyo(g, world, P); break;
+    case 'sydney': propsSydney(g, world, P); break;
+    case 'rio': propsRio(g, world, P); break;
+    case 'reykjavik': propsReykjavik(g, world, P); break;
+    case 'cape-town': propsCapeTown(g, world, P); break;
+    case 'rome': propsRome(g, world, P); break;
+    case 'singapore': propsSingapore(g, world, P); break;
+    default: propsGeneric(g, world, P); break;
+  }
+}
+
+/* ================================================================ Finalize ================================================================ */
+
+function makeMesh(name: string, buf: FB, mat: THREE.Material, cast: boolean, receive: boolean): THREE.Mesh | null {
+  if (!buf.pos.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.nrm, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(buf.col, 3));
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = name;
+  mesh.castShadow = cast; mesh.receiveShadow = receive;
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
+
+function makeSignMesh(name: string, buf: SignBuf, mat: THREE.Material): THREE.Mesh | null {
+  if (!buf.pos.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.nrm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(buf.uv, 2));
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = name;
+  mesh.castShadow = false; mesh.receiveShadow = false;
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
+
+/** Dispose every geometry, material and atlas texture owned by a street-furniture group. */
+export function disposeStreetFurniture(group: THREE.Object3D): void {
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+  const texs = new Set<THREE.Texture>();
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) geos.add(mesh.geometry);
+    const m = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    const list = Array.isArray(m) ? m : m ? [m] : [];
+    for (const mat of list) {
+      mats.add(mat);
+      const mm = mat as THREE.MeshStandardMaterial;
+      if (mm.map) texs.add(mm.map);
+      if (mm.emissiveMap) texs.add(mm.emissiveMap);
+    }
+  });
+  for (const g of geos) g.dispose();
+  for (const m of mats) m.dispose();
+  for (const t of texs) t.dispose();
+}
+
+/**
+ * Build the merged street-furniture layer for a city (traffic signals, street-name blades and
+ * city-specific pavement props). Deterministic for a given city + seed; costs ~6 draw calls.
+ */
+export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts: StreetFurnitureOptions = {}): THREE.Group {
+  const cityId = world.raw.id || 'generic';
+  const shadows = opts.shadows !== false;
+  const seed = (opts.seed ?? hashStr(cityId || 'worlddrive')) >>> 0;
+  const rnd = makeRng(seed ^ 0x9e3779b9);
+  const maxPoles = Math.max(0, Math.min(340, Math.floor(opts.maxSignals ?? 260)));
+  // Signal pole tint: known city palette, else follow the city's lamp character (classic cast iron / modern grey / cobra).
+  const poleCol = POLE_COLORS[cityId] || (arch.lamp === 'classic' ? '#2c3330' : arch.lamp === 'modern' ? '#474d51' : POLE_COLORS.generic);
+
+  const atlas = new Atlas();
+  const occ = new Occupancy();
+  // Reserve existing street-tree trunks so pavement props and signal poles keep clear of them.
+  for (let i = 0; i + 1 < world.trees.length; i += 2) {
+    const tx = world.trees[i], tz = world.trees[i + 1];
+    if (Number.isFinite(tx) && Number.isFinite(tz) && tx * tx + tz * tz < (world.contentRadius - 8) ** 2) occ.add(tx, tz, 0.42);
+  }
+  /* 1 — signals & street blades (also reserves blade cells in the atlas first). */
+  let inters: PlannedInter[] = [];
+  if (opts.signals !== false && maxPoles >= 2) {
+    inters = planSignals(world, atlas, cityId, maxPoles, rnd, occ);
+  }
+
+  /* 2 — city-specific props: register their sign cells, then emit geometry. */
+  const g = new Geo(atlas);
+  g.world();
+  for (const it of inters) emitSignalIntersection(g, it, poleCol);
+  const propCounts: Record<string, number> = {};
+  const propSites: PropCtx['sites'] = {};
+  if (opts.props !== false) buildCityProps(g, world, cityId, occ, rnd, propCounts, propSites);
+
+  /* 3 — atlas texture + merged meshes. */
+  const tex = atlas.buildTexture();
+  const group = new THREE.Group();
+  group.name = 'street-furniture';
+
+  const metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.5, envMapIntensity: 0.85 });
+  const matteMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.87, metalness: 0.0, envMapIntensity: 0.4, side: THREE.DoubleSide });
+  const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: true });
+  const steamMat = new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true, transparent: true, opacity: 0.27, depthWrite: false, side: THREE.DoubleSide, fog: true });
+  const signMat = new THREE.MeshStandardMaterial({
+    map: tex, roughness: 0.58, metalness: 0.04, envMapIntensity: 0.45,
+    emissive: new THREE.Color(tex ? '#ffffff' : '#000000'), emissiveMap: tex, emissiveIntensity: 0.26,
+  });
+  const signLitMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.22, 1.22, 1.22), fog: true, toneMapped: false });
+
+  const meshes: (THREE.Mesh | null)[] = [
+    makeMesh('furniture-metal', g.metal, metalMat, shadows, true),
+    makeMesh('furniture-matte', g.matte, matteMat, shadows, true),
+    makeMesh('furniture-glow', g.glow, glowMat, false, false),
+    makeSignMesh('furniture-signs', g.signs, signMat),
+    makeSignMesh('furniture-signs-lit', g.signsLit, signLitMat),
+    makeMesh('furniture-steam', g.steam, steamMat, false, false),
+  ];
+  if (tex) tex.name = 'street-furniture-atlas';
+  // Dispose materials/textures that ended up unused (e.g. no atlas page or empty bucket).
+  const used = new Set<THREE.Material>();
+  for (const m of meshes) {
+    if (!m) continue;
+    m.updateMatrix();
+    m.matrixAutoUpdate = false;
+    if (m.name === 'furniture-steam') m.renderOrder = 1;
+    if (m.name === 'furniture-glow' || m.name === 'furniture-signs-lit') m.renderOrder = 0;
+    group.add(m);
+    used.add(m.material as THREE.Material);
+  }
+  for (const mat of [metalMat, matteMat, glowMat, steamMat, signMat, signLitMat]) {
+    if (!used.has(mat)) mat.dispose();
+  }
+  if (!used.has(signMat) && !used.has(signLitMat) && tex) tex.dispose();
+
+  group.userData.dispose = () => disposeStreetFurniture(group);
+  group.userData.stats = {
+    intersections: inters.length,
+    signals: inters.reduce((n, it) => n + it.poles.length, 0),
+    drawCalls: group.children.length,
+    triangles: g.tris,
+    atlasCells: atlas.count,
+    props: propCounts,
+    propSites,
+    signalSites: inters.map((it) => ({
+      x: Math.round(it.cand.x), z: Math.round(it.cand.z),
+      a: it.cand.nameA, b: it.cand.nameB, poles: it.poles.length,
+    })),
+  };
+  return group;
+}

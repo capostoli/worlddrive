@@ -78,13 +78,16 @@ const CITY_ARCH: Record<string, CityArchStyle> = {
   'new-york': baseStyle({
     id: 'new-york',
     walls: {
-      [FACADE_STYLES.STONE]: ['#b6aea3', '#afa69b', '#c2bab0', '#a39b91', '#bdb4a8'],
-      [FACADE_STYLES.BRICK]: ['#8b4a39', '#9a5843', '#7b3f33', '#a4644c', '#875245', '#6f3a31'],
-      [FACADE_STYLES.GLASS]: ['#526d84', '#44607a', '#658198', '#778b9b', '#3d566e', '#8a969f'],
-      [FACADE_STYLES.RIBBON]: ['#8f9294', '#a4a5a2', '#7d8286', '#b4b2ac'],
-      [FACADE_STYLES.STUCCO]: ['#c9c0b0', '#b8ad9d', '#d3cabd'],
-      [FACADE_STYLES.TILE]: ['#9fa2a5', '#b5b2aa', '#888e94'],
-      [FACADE_STYLES.DARK_BRICK]: ['#69443c', '#5e3c37', '#775046'],
+      // Limestone / granite / cast-stone tones — more midtown masonry than brick.
+      [FACADE_STYLES.STONE]: ['#bab3a8', '#b1a99e', '#c6beb3', '#a59d93', '#beb6ab', '#cbc4b9'],
+      // Brownstone & red brick: slightly desaturated and darker so they stop glowing orange in full sun.
+      [FACADE_STYLES.BRICK]: ['#82483b', '#905446', '#733d34', '#98604f', '#7d4d43', '#683b34'],
+      [FACADE_STYLES.GLASS]: ['#4f6a83', '#415d78', '#637f97', '#768b9c', '#3b556e', '#8895a0'],
+      // Concrete-and-glass office slabs (ribbon windows) in cool greys.
+      [FACADE_STYLES.RIBBON]: ['#868b8f', '#9a9c9b', '#747a80', '#adaca7', '#6b7278'],
+      [FACADE_STYLES.STUCCO]: ['#c5bcad', '#b4a999', '#cfc6b8'],
+      [FACADE_STYLES.TILE]: ['#9a9da1', '#aeaca5', '#858b91', '#c0bdb5'],
+      [FACADE_STYLES.DARK_BRICK]: ['#5f423b', '#553833', '#6b493f'],
       [FACADE_STYLES.CORRUGATED]: ['#b7b9b8'],
     },
     roofs: {
@@ -94,13 +97,14 @@ const CITY_ARCH: Record<string, CityArchStyle> = {
       metal: ['#9d9e9a', '#7b8288'],
       slate: ['#444a54'],
     },
-    lowMix: { 1: 42, 0: 25, 7: 17, 4: 8, 3: 8 },
-    tallMix: { 2: 42, 3: 24, 5: 18, 1: 9, 0: 7 },
+    // Brick & brownstone still lead, but stone, ribbon-window offices and some glass break up the orange wash.
+    lowMix: { 1: 26, 0: 30, 3: 16, 7: 11, 4: 9, 2: 5, 5: 3 },
+    tallMix: { 2: 44, 3: 25, 5: 17, 0: 8, 1: 6 },
     waterTowers: 0.6,
     tileRoof: 0,
     slateRoof: 0,
     balconies: false,
-    shopSigns: ['#b3261f', '#1d3f6e', '#d59a1c', '#243d32', '#7b2c5e', '#e3d8c2'],
+    shopSigns: ['#a8322b', '#22446e', '#c6922b', '#2c473c', '#763f5b', '#d8cebb'],
     lamp: 'cobra',
     trees: 'broadleaf',
     skylineBias: 1.35,

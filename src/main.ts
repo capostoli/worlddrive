@@ -16,6 +16,7 @@ import { createWorldMap, type WorldMapController } from './ui/worldMap';
 import { icon, weatherIcon as wxIcon } from './ui/icons';
 import type { CityMeta, HudState, RawCityData, SaveData, WeatherNow } from './types';
 import { clamp, clockInZone, escapeHtml, formatDistance, formatTime } from './utils';
+import { LANDMARKS } from './game/landmarks/registry';
 
 /* ---------------------------------- DOM ---------------------------------- */
 const $id = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -339,6 +340,7 @@ function renderCityCard(animate = false) {
       <ol class="cc-stops">
         ${stops.map((l, i) => `<li><span>${i + 1}</span><b>${escapeHtml(l.name)}</b></li>`).join('')}
       </ol>
+      <div class="cc-meta" style="margin-top:8px">5 hand-modelled landmarks in this city · 2 bonus icons to spot en route</div>
     </div>
     <div class="cc-action">
       <div class="cc-sky">
@@ -1034,6 +1036,32 @@ if (new URLSearchParams(window.location.search).has('debug')) {
     startCity,
     goHome,
     setSky(mode: SkyMode) { skyMode = mode; updateSkyUI(); },
+    /** Photo-mode camera for automated landmark audit screenshots. */
+    setFreeCamera(pos: [number, number, number], target: [number, number, number], fov = 55, hideHud = true) {
+      if (!game) return false;
+      game.paused = true;
+      (game as unknown as { renderer: { setDebugCamera: (p: [number, number, number], t: [number, number, number], f: number, h: boolean) => void } }).renderer.setDebugCamera(pos, target, fov, hideHud);
+      if (hideHud) { const hud = document.getElementById('hud'); if (hud) hud.style.display = 'none'; }
+      return true;
+    },
+    clearFreeCamera() {
+      if (!game) return;
+      (game as unknown as { renderer: { clearDebugCamera: () => void } }).renderer.clearDebugCamera();
+      game.paused = false;
+      const hud = document.getElementById('hud'); if (hud) hud.style.display = '';
+    },
+    frameStats() {
+      if (!game) return null;
+      return (game as unknown as { renderer: { getFrameStats: () => unknown } }).renderer.getFrameStats();
+    },
+    /** Resolved curated landmarks (id, name, local x/y, yaw) for the current city. */
+    landmarks() {
+      if (!game) return [];
+      const city = (game as unknown as { renderer: { city: { resolvedLandmarks: { def: { id: string; name: string; kind: string }; x: number; y: number; yaw: number }[] } } }).renderer.city;
+      return city.resolvedLandmarks.map((r) => ({ id: r.def.id, name: r.def.name, kind: r.def.kind, x: r.x, y: r.y, yaw: r.yaw }));
+    },
+    /** All landmarks defined for every city (for QA/audit tooling). */
+    landmarkRegistry: LANDMARKS.map((l) => ({ id: l.id, city: l.city, name: l.name, kind: l.kind })),
     setWeather(condition: WeatherNow['condition']) {
       if (!currentWeather || !game) return;
       const labels: Record<WeatherNow['condition'], string> = {

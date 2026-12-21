@@ -52,10 +52,11 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   if (hit) return hit;
 
   const base: ThemeCfg = {
-    zenith: col('#245fa6'), mid: col('#5d9bcf'), horizon: col('#b8d2e7'), cloudColor: col('#ffffff'), cloud: 0.31,
-    sunDir: new THREE.Vector3(0.46, 0.6, 0.36).normalize(), sunColor: col('#fff1db'), sunIntensity: 3.15,
-    hemiSky: col('#a6c9f0'), hemiGround: col('#8c8070'), hemiIntensity: 0.86, exposure: 1.0,
-    fogColor: col('#c4d7e5'), fogDensity: 0.00112, bloom: 0.15, bloomThreshold: 1.06, bloomRadius: 0.3, moon: 0,
+    // Clear day: deeper blue sky, much thinner haze (was 0.00112 and milky from elevated views), crisper sun/shade contrast.
+    zenith: col('#1e59a3'), mid: col('#5494cd'), horizon: col('#bed5ea'), cloudColor: col('#ffffff'), cloud: 0.3,
+    sunDir: new THREE.Vector3(0.46, 0.6, 0.36).normalize(), sunColor: col('#fff0d8'), sunIntensity: 3.4,
+    hemiSky: col('#a3c8f2'), hemiGround: col('#8a7e6e'), hemiIntensity: 0.82, exposure: 1.02,
+    fogColor: col('#c9d9e6'), fogDensity: 0.00072, bloom: 0.15, bloomThreshold: 1.06, bloomRadius: 0.3, moon: 0,
     lampsOn: false, envGround: col('#7b7062'), headlights: false,
   };
   const nightBase: ThemeCfg = {
@@ -70,10 +71,10 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   if (day) {
     switch (cond) {
       case 'partly':
-        set({ cloud: 0.54, zenith: col('#2c69ad'), mid: col('#6aa2cf'), horizon: col('#c6d6e2'), cloudColor: col('#f7f8f8'), sunIntensity: 2.6, hemiIntensity: 0.92, fogColor: col('#cad8e2'), fogDensity: 0.00145, bloom: 0.14 });
+        set({ cloud: 0.54, zenith: col('#2663ad'), mid: col('#639dcf'), horizon: col('#bfd4e5'), cloudColor: col('#f7f9fa'), sunIntensity: 2.75, hemiIntensity: 0.9, fogColor: col('#c6d8e4'), fogDensity: 0.00095, bloom: 0.14 });
         break;
       case 'overcast':
-        set({ zenith: col('#5f778c'), mid: col('#8a9eae'), horizon: col('#c2ced7'), cloudColor: col('#d4dce2'), cloud: 0.92, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunColor: col('#eef1f4'), sunIntensity: 0.9, hemiSky: col('#c8d6e1'), hemiGround: col('#878f97'), hemiIntensity: 1.02, exposure: 0.98, fogColor: col('#b9c6cf'), fogDensity: 0.0021, bloom: 0.13, lampsOn: true, headlights: true, envGround: col('#68727c') });
+        set({ zenith: col('#5f778c'), mid: col('#8a9eae'), horizon: col('#c2ced7'), cloudColor: col('#d4dce2'), cloud: 0.92, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunColor: col('#eef1f4'), sunIntensity: 0.96, hemiSky: col('#c8d6e1'), hemiGround: col('#878f97'), hemiIntensity: 1.02, exposure: 0.98, fogColor: col('#bccad3'), fogDensity: 0.00195, bloom: 0.13, lampsOn: true, headlights: true, envGround: col('#68727c') });
         break;
       case 'fog':
         set({ zenith: col('#8598a5'), mid: col('#a8b7c1'), horizon: col('#d0d8dc'), cloudColor: col('#d5dcdf'), cloud: 0.85, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunIntensity: 0.55, hemiSky: col('#d1dade'), hemiGround: col('#929a9f'), hemiIntensity: 0.96, exposure: 0.95, fogColor: col('#c2cdd3'), fogDensity: 0.0105, bloom: 0.12, lampsOn: true, headlights: true, envGround: col('#737c83') });
@@ -618,6 +619,7 @@ export class Renderer {
   private lastPtrX = 0;
   private lastPtrY = 0;
   private orbitHold = 10;
+  private debugCam: { pos: THREE.Vector3; target: THREE.Vector3; fov: number } | null = null;
 
   private confetti: ConfettiBit[] = [];
   private lightning = 0;
@@ -657,6 +659,7 @@ export class Renderer {
       throw new Error('WorldDrive’s 3D view needs WebGL 2. Enable hardware acceleration or try a current browser, then start the engine again.');
     }
     this.renderer = gl;
+    gl.info.autoReset = false;
     gl.outputColorSpace = THREE.SRGBColorSpace;
     gl.toneMapping = THREE.ACESFilmicToneMapping;
     gl.toneMappingExposure = 1.0;
@@ -993,6 +996,36 @@ export class Renderer {
     return { groups, headMat };
   }
 
+  /* ================================================================ Debug / photo-mode camera ================================================================ */
+
+  /** Diagnostics helper (only wired up under ?debug=1): pin the camera to an arbitrary pose for QA screenshots. */
+  setDebugCamera(pos: [number, number, number], target: [number, number, number], fov = 55, hideHud = true): void {
+    this.debugCam = { pos: new THREE.Vector3(...pos), target: new THREE.Vector3(...target), fov };
+    if (hideHud) {
+      const fx = document.getElementById('fx-canvas'); if (fx) fx.style.display = 'none';
+    }
+    if (this.playerCar?.root) this.playerCar.root.visible = false;
+    if (this.routeGroup) this.routeGroup.visible = false;
+    if (this.beacon) this.beacon.visible = false;
+  }
+
+  clearDebugCamera(): void {
+    this.debugCam = null;
+    if (this.playerCar?.root) this.playerCar.root.visible = true;
+    if (this.routeGroup) this.routeGroup.visible = true;
+    if (this.beacon) this.beacon.visible = true;
+    const fx = document.getElementById('fx-canvas'); if (fx) fx.style.display = '';
+  }
+
+  /** Current frame statistics (after post-processing passes) for performance diagnostics. */
+  getFrameStats(): { calls: number; triangles: number; geometries: number; textures: number; programs: number } {
+    const info = this.renderer.info;
+    return {
+      calls: info.render.calls, triangles: info.render.triangles,
+      geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs?.length ?? 0,
+    };
+  }
+
   /* ================================================================ Resize / quality ================================================================ */
 
   private checkResize(): void {
@@ -1248,6 +1281,14 @@ export class Renderer {
     const game = this.game;
     const car = game.car;
     const mode = game.cameraMode;
+    if (this.debugCam) {
+      this.camera.position.copy(this.debugCam.pos);
+      this.camera.lookAt(this.debugCam.target);
+      this.camera.fov = this.debugCam.fov;
+      this.camera.updateProjectionMatrix();
+      this.sky.position.copy(this.camera.position);
+      return;
+    }
     if (mode !== this.lastMode) {
       this.lastMode = mode;
       this.orbitTargetYaw = 0; this.orbitTargetPitch = 0;
@@ -1480,7 +1521,7 @@ export class Renderer {
         this.scene.add(this.routeGroup);
       }
     }
-    const visible = Boolean(route && this.routeGroup && !game.finishing && game.legPause <= 0);
+    const visible = !this.debugCam && Boolean(route && this.routeGroup && !game.finishing && game.legPause <= 0);
     if (this.routeGroup) this.routeGroup.visible = visible;
     if (this.routeTex && visible) {
       this.routeTex.offset.x = -((this.time * 0.85) % 1);
@@ -1490,7 +1531,7 @@ export class Renderer {
   private updateBeacon(dt: number): void {
     const game = this.game;
     const target = game.currentTarget();
-    const visible = Boolean(target && !game.finishing && game.legPause <= 0);
+    const visible = !this.debugCam && Boolean(target && !game.finishing && game.legPause <= 0);
     this.beacon.visible = visible;
     if (!target || !visible) return;
     this.beacon.position.set(target.roadX, 0, target.roadY);
@@ -1665,6 +1706,8 @@ export class Renderer {
 
   render(dt: number): void {
     const game = this.game;
+    // Count every pass (shadow, beauty, GTAO, bloom, grade, output) in the diagnostic frame stats.
+    this.renderer.info.reset();
     const adt = game.paused ? 0 : Math.min(dt, 0.05);
     this.time += adt;
     this.checkResize();
@@ -1806,7 +1849,10 @@ export class Renderer {
     }
 
     // Landmark pins.
-    if (game.splashT <= 0) this.drawPins(ctx, night);
+    if (game.splashT <= 0) {
+      this.drawPins(ctx, night);
+      this.drawBonusPins(ctx, night);
+    }
 
     // Floating style popups.
     for (const p of game.popups) {
@@ -1990,6 +2036,69 @@ export class Renderer {
     }
   }
 
+  /** Subtle discovery pins for the two bonus hand-modelled landmarks in each city (not postcard stops). */
+  private drawBonusPins(ctx: CanvasRenderingContext2D, night: boolean): void {
+    const game = this.game;
+    const car = game.car;
+    const w = this.vw, h = this.vh;
+    const ink = night ? '#fff4e2' : '#14251f';
+    const pillBg = night ? 'rgba(13,28,44,0.88)' : 'rgba(255,249,238,0.92)';
+    const accent = night ? '#ff8a63' : '#d94a25';
+    const extras = this.city.resolvedLandmarks.filter((r) => !r.def.snapshotId);
+    for (const ex of extras) {
+      const dist = Math.hypot(ex.x - car.x, ex.y - car.y);
+      if (dist > 310) continue;
+      const tall = /tower|clocktower|monument|observation-wheel|bridge/.test(ex.def.kind);
+      const pinH = tall ? 44 : 15;
+      const pos = this.projectPoint(ex.x, pinH, ex.y);
+      if (pos.behind || pos.x < -40 || pos.x > w + 40 || pos.y < -30 || pos.y > h + 20) continue;
+      const alpha = smoothstep(310, 235, dist) * smoothstep(0, 46, pos.y + 24);
+      if (alpha <= 0.015) continue;
+      const r = 9;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = night ? 'rgba(210,224,244,0.5)' : 'rgba(20,37,31,0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(pos.x, pos.y + r - 1); ctx.lineTo(pos.x, pos.y + r + 15); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.beginPath(); ctx.arc(pos.x, pos.y + r + 16, 2.2, 0, TAU); ctx.fill();
+      ctx.fillStyle = pillBg;
+      ctx.strokeStyle = night ? 'rgba(210,224,244,0.35)' : 'rgba(20,37,31,0.22)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(pos.x, pos.y, r, 0, TAU); ctx.fill(); ctx.stroke();
+      // diamond icon
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y - 4.4); ctx.lineTo(pos.x + 4.2, pos.y); ctx.lineTo(pos.x, pos.y + 4.4); ctx.lineTo(pos.x - 4.2, pos.y);
+      ctx.closePath(); ctx.fill();
+      const label = ex.def.name;
+      ctx.font = `600 11px ${UI_FONT}`;
+      const tw = ctx.measureText(label).width;
+      const padX = 8, pillW = tw + padX * 2 + 10, pillH = 22;
+      let px = pos.x + r + 8;
+      if (px + pillW > w - 10) px = pos.x - r - 8 - pillW;
+      const py = pos.y - pillH / 2;
+      ctx.fillStyle = pillBg;
+      ctx.strokeStyle = night ? 'rgba(210,224,244,0.28)' : 'rgba(20,37,31,0.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(px, py, pillW, pillH, pillH / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + pillH / 2 - 3.2); ctx.lineTo(px + 13.2, py + pillH / 2); ctx.lineTo(px + 10, py + pillH / 2 + 3.2); ctx.lineTo(px + 6.8, py + pillH / 2);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + padX + 7, py + pillH / 2 + 0.5);
+      if (dist < 190) {
+        ctx.font = `700 8px ${LABEL_FONT}`;
+        ctx.fillStyle = accent;
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText('BONUS LANDMARK', px + 3, py - 4);
+      }
+      ctx.restore();
+    }
+  }
+
   private drawOffscreenTarget(ctx: CanvasRenderingContext2D, target: { name: string; roadX: number; roadY: number }, night: boolean, coral: string): void {
     const game = this.game;
     const w = this.vw, h = this.vh;
@@ -2108,6 +2217,16 @@ export class Renderer {
       ctx.fillStyle = isTarget ? (night ? '#ff6845' : '#f2552c') : (night ? '#f2ecdf' : '#1b2a24');
       ctx.beginPath(); ctx.arc(lm.roadX, lm.roadY, isTarget ? 8 : 5.5, 0, TAU); ctx.fill();
     }
+    // Bonus hand-modelled landmarks: small hollow diamonds so they read as discovery points, not stops.
+    for (const ex of this.city.resolvedLandmarks) {
+      if (ex.def.snapshotId) continue;
+      if (Math.abs(ex.x - car.x) > range + 40 || Math.abs(ex.y - car.y) > range + 40) continue;
+      ctx.strokeStyle = night ? 'rgba(255,190,140,0.9)' : '#b64321';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(ex.x, ex.y - 9); ctx.lineTo(ex.x + 9, ex.y); ctx.lineTo(ex.x, ex.y + 9); ctx.lineTo(ex.x - 9, ex.y);
+      ctx.closePath(); ctx.stroke();
+    }
     ctx.restore();
 
     // car arrow
@@ -2145,8 +2264,13 @@ export class Renderer {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
       const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
-      else if (mat) mat.dispose();
+      const disposeOne = (x: THREE.Material) => {
+        const owned = x.userData?.ownTextures as THREE.Texture[] | undefined;
+        if (owned) for (const t of owned) t.dispose();
+        x.dispose();
+      };
+      if (Array.isArray(mat)) mat.forEach(disposeOne);
+      else if (mat) disposeOne(mat);
     });
     this.city.dispose();
     this.routeTex?.dispose();

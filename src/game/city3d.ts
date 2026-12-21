@@ -9,6 +9,9 @@ import {
 } from './cityStyle';
 import { PedestrianSystem } from './streetLife';
 import { difference } from 'polygon-clipping';
+import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
+import type { LandmarkBatch } from './landmarks/kit';
+import { buildStreetFurniture, disposeStreetFurniture } from './streetFurniture';
 
 export interface CityLook {
   day: boolean;
@@ -623,6 +626,10 @@ uniform float uNight;
 uniform float uSnow;
 uniform float uWinGlow;
 uniform float uBump;
+uniform vec3 uShopA;
+uniform vec3 uShopB;
+uniform vec3 uShopC;
+uniform vec3 uShopD;
 
 float wdHash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -685,26 +692,26 @@ if (wdWall > 0.5) {
     float cu = wdU / 0.92 + mod(row, 2.0) * 0.5;
     vec2 cw = vec2(fwidth(cu), fwidth(wdV / courseH));
     float dFade = 1.0 - smoothstep(0.28, 0.82, max(cw.x, cw.y));
-    float hLine = smoothstep(0.455, 0.495, abs(fract(wdV / courseH) - 0.5));
-    float vLine = smoothstep(0.475, 0.497, abs(fract(cu) - 0.5));
-    wdJoint = max(hLine, vLine * 0.65) * dFade;
+    float hLine = smoothstep(0.462, 0.496, abs(fract(wdV / courseH) - 0.5));
+    float vLine = smoothstep(0.48, 0.497, abs(fract(cu) - 0.5));
+    wdJoint = max(hLine, vLine * 0.6) * dFade;
     float blockTone = wdHash21(vec2(floor(cu), row) + wdSeed * 3.0);
-    wallCol *= (0.9 + blockTone * 0.15) * (0.93 + grain * 0.14);
-    wallCol = mix(wallCol, wallCol * vec3(0.7, 0.67, 0.62), wdJoint * 0.55);
+    wallCol *= (0.93 + blockTone * 0.1) * (0.95 + grain * 0.1);
+    wallCol = mix(wallCol, wallCol * vec3(0.78, 0.75, 0.7), wdJoint * 0.36);
   } else if (wdStyle < 1.5 || wdStyle > 6.5) { // BRICK / DARK BRICK
     float bh = 0.078, bl = 0.235;
     float row = floor(wdV / bh);
     float bu = wdU / bl + mod(row, 2.0) * 0.5;
     vec2 bf = vec2(fract(bu), fract(wdV / bh));
     vec2 bw = vec2(fwidth(bu), fwidth(wdV / bh));
-    float dFade = 1.0 - smoothstep(0.34, 0.85, max(bw.x, bw.y));
-    float face = smoothstep(0.035, 0.11, min(bf.x, 1.0 - bf.x)) * smoothstep(0.07, 0.2, min(bf.y, 1.0 - bf.y));
-    face = mix(0.78, face, dFade);
+    float dFade = 1.0 - smoothstep(0.16, 0.52, max(bw.x, bw.y));
+    float face = smoothstep(0.03, 0.085, min(bf.x, 1.0 - bf.x)) * smoothstep(0.06, 0.16, min(bf.y, 1.0 - bf.y));
+    face = mix(0.86, face, dFade);
     float bvar = wdHash21(vec2(floor(bu), row) + wdSeed * 5.0);
-    vec3 brick = wdBase * (0.82 + bvar * 0.34) * (0.9 + grain * 0.18);
-    vec3 mortar = mix(wdBase * 0.55, vec3(0.62, 0.6, 0.56), 0.55) * (0.86 + grain * 0.2);
+    vec3 brick = wdBase * (0.88 + bvar * 0.2) * (0.94 + grain * 0.11);
+    vec3 mortar = mix(wdBase * 0.74, vec3(0.6, 0.58, 0.54), 0.32) * (0.92 + grain * 0.1);
     wallCol = mix(mortar, brick, face);
-    wdJoint = (1.0 - face) * 0.7 * dFade;
+    wdJoint = (1.0 - face) * 0.5 * dFade;
   } else if (wdStyle < 2.5) { // GLASS curtain wall
     wallCol = wdBase * 0.9;
   } else if (wdStyle < 3.5) { // RIBBON concrete office
@@ -792,7 +799,9 @@ if (wdWall > 0.5) {
   // Anti-aliased window and surround masks in cell space.
   vec2 fwC = vec2(fwidth(fx), fwidth(fy)) * 0.72 + 0.0006;
   float aaX = fwC.x, aaY = fwC.y;
-  float detailFade = 1.0 - smoothstep(0.3, 0.72, max(fwC.x, fwC.y));
+  // Collapse high-frequency facade detail into an averaged window pattern once a bay shrinks toward a few pixels —
+  // this is what keeps distant towers clean instead of turning into shimmering moiré.
+  float detailFade = 1.0 - smoothstep(0.055, 0.17, max(fwC.x * 1.05, fwC.y * 1.45));
   float winMask = wdRect(fx, xmin, xmax, aaX) * wdRect(fy, ymin, ymax, aaY);
   float outerMask = wdRect(fx, xmin - frameW, xmax + frameW, aaX) * wdRect(fy, ymin - frameW, ymax + frameW, aaY);
   float frameBand = clamp(outerMask - winMask, 0.0, 1.0);
@@ -806,7 +815,11 @@ if (wdWall > 0.5) {
   float paneMask = mullU * mullV;
   float frameMask = clamp(frameBand + winMask * (1.0 - paneMask), 0.0, 1.0) * detailFade;
   float glassMask = winMask * paneMask;
-  glassMask = mix(glassMask, (xmax - xmin - 2.0 * frameW) * (ymax - ymin - 2.0 * frameW) * 0.86, 1.0 - detailFade);
+  // Distance LOD: instead of collapsing windows into a flat wall, blend to a simply-antialiased window rectangle.
+  // That keeps a soft, regular window grid on towers tens of metres away with zero shimmer or checkerboarding.
+  float loWin = wdRect(fx, xmin + frameW * 1.4, xmax - frameW * 1.4, aaX * 1.9 + 0.003)
+              * wdRect(fy, ymin + frameW * 1.4, ymax - frameW * 1.4, aaY * 1.9 + 0.003);
+  glassMask = mix(loWin, glassMask, detailFade);
 
   // Sills / lintels (not on curtain walls or ribbon offices).
   float sillMask = 0.0;
@@ -838,14 +851,15 @@ if (wdWall > 0.5) {
   float hv = wdHash21(vec2(cellX + wdSeed * 31.0, cellY + wdSeed * 17.3 + rs * 7.0));
   float hv2 = wdHash21(vec2(cellX * 1.7 + wdSeed * 11.0, cellY * 1.3 + wdSeed * 5.0 + 4.0));
   vec3 glassCol = mix(vec3(0.11, 0.145, 0.19), wdBase * 1.12, wdStyle > 1.5 && wdStyle < 2.5 ? 0.82 : 0.18);
-  glassCol *= 0.82 + hv2 * 0.34;
+  // Fade per-pane tint jitter out as a bay shrinks below a few pixels, otherwise far towers shimmer like mosaic.
+  glassCol *= mix(0.98, 0.82 + hv2 * 0.34, detailFade);
   float glassRough = 0.075;
   float glassMetal = 0.74;
 
   if (wdStyle > 1.5 && wdStyle < 2.5) {
     // Individual curtain-wall panels vary in tint and mirror the sky.
-    glassCol = mix(glassCol, vec3(0.42, 0.56, 0.7) * (0.5 + wdBase.g * 1.8), 0.36 + hv2 * 0.2);
-    glassCol *= 0.8 + hv * 0.42;
+    glassCol = mix(glassCol, vec3(0.42, 0.56, 0.7) * (0.5 + wdBase.g * 1.8), mix(0.46, 0.36 + hv2 * 0.2, detailFade));
+    glassCol *= mix(1.0, 0.8 + hv * 0.42, detailFade);
     glassRough = 0.055;
     glassMetal = 0.88;
   } else if (wdStyle > 2.5 && wdStyle < 3.5) {
@@ -859,15 +873,15 @@ if (wdWall > 0.5) {
   if (isShop > 0.5) glassCol *= mix(0.58, 1.1, smoothstep(0.0, 0.9, fy));
   if (isShop > 0.5 && wdShopStyle < 0.5) {
     // Faint window displays: a lit plinth band and brighter back-wall glow behind the glass.
-    float disp = smoothstep(0.06, 0.14, fy) * (1.0 - smoothstep(0.26, 0.4, fy)) * smoothstep(0.2, 0.85, hv2);
+    float disp = smoothstep(0.06, 0.14, fy) * (1.0 - smoothstep(0.26, 0.4, fy)) * smoothstep(0.2, 0.85, hv2) * detailFade;
     glassCol = mix(glassCol, vec3(0.6, 0.43, 0.26) * (0.55 + hv2 * 0.65), disp * 0.42);
-    glassCol += vec3(0.06, 0.05, 0.038) * smoothstep(0.5, 0.7, fy) * (0.4 + hv2);
+    glassCol += vec3(0.06, 0.05, 0.038) * smoothstep(0.5, 0.7, fy) * (0.4 + hv2) * detailFade;
   }
 
   // Interior blinds / curtains (daytime) — a roller shade covering the top part of some windows.
   float blindAmt = 0.0;
   if (isShop < 0.5 && !(wdStyle > 1.5 && wdStyle < 2.5)) {
-    float blindRand = step(0.52, hv2);
+    float blindRand = step(0.52, hv2) * detailFade;
     float cover = 0.34 + step(0.6, hv) * 0.24;
     blindAmt = smoothstep(1.0 - cover - 0.025, 1.0 - cover + 0.025, fy) * blindRand;
     glassCol = mix(glassCol, vec3(0.42, 0.4, 0.36) * (0.72 + hv * 0.4), blindAmt * 0.8);
@@ -881,16 +895,19 @@ if (wdWall > 0.5) {
   float awnMask = 0.0;
   float shopShut = 0.0;
   if (isShop > 0.5 && wdShopStyle < 0.5) {
-    // One in seven shop bays has its roller security grille pulled down.
-    shopShut = step(0.86, wdHash21(vec2(cellX * 1.9 + wdSeed * 13.0, 4.1)));
+    // One in ten shop bays has its roller security grille pulled down.
+    shopShut = step(0.9, wdHash21(vec2(cellX * 1.9 + wdSeed * 13.0, 4.1)));
   }
+  float shopAwn = 0.0;
   if (isShop > 0.5) {
-    vec3 signA = vec3(0.55, 0.16, 0.12), signB = vec3(0.12, 0.3, 0.32), signC = vec3(0.7, 0.55, 0.2), signD = vec3(0.16, 0.25, 0.4);
     float hs = hv;
-    shopSignCol = hs < 0.25 ? signA : hs < 0.5 ? signB : hs < 0.75 ? signC : signD;
+    shopSignCol = hs < 0.25 ? uShopA : hs < 0.5 ? uShopB : hs < 0.75 ? uShopC : uShopD;
     if (wdShopStyle < 0.5) {
-      signMask = wdRect(fx, 0.045, 0.955, aaX) * wdRect(fy, 0.755, 0.905, aaY) * detailFade;
-      awnMask = wdRect(fx, 0.01, 0.99, aaX) * wdRect(fy, 0.72, 0.775, aaY) * detailFade;
+      signMask = wdRect(fx, 0.04, 0.96, aaX) * wdRect(fy, 0.78, 0.9, aaY) * detailFade;
+      // Only some frontages carry a fabric awning — a whole street of striped awnings read as a carnival.
+      shopAwn = step(0.56, wdHash21(vec2(cellX * 3.1 + wdSeed * 7.0, 8.3)));
+      float awnDepth = 0.038 + shopAwn * 0.018;
+      awnMask = wdRect(fx, 0.015, 0.985, aaX) * wdRect(fy, 0.732 - awnDepth, 0.732, aaY) * detailFade * shopAwn;
       // shop door: one darker bay segment
       float doorM = wdRect(fx, 0.035, 0.13, aaX) * wdRect(fy, 0.04, 0.74, aaY);
       glassCol = mix(glassCol, vec3(0.06, 0.075, 0.085) * (0.7 + hv2 * 0.5), doorM * 0.84);
@@ -916,16 +933,21 @@ if (wdWall > 0.5) {
 
   // Ground-floor signage & awnings.
   if (isShop > 0.5 && wdShopStyle < 0.5) {
-    // Signboard with abstract raised lettering blocks.
-    vec3 signCol = shopSignCol * (0.78 + grain * 0.2);
-    float letters = step(0.44, wdHash21(vec2(floor(fx * 23.0), floor(fy * 34.0) + cellX)) ) * wdRect(fy, 0.815, 0.86, aaY) * wdRect(fx, 0.09, 0.91, aaX);
-    signCol = mix(signCol, vec3(0.92, 0.89, 0.82), letters * 0.85 * detailFade);
+    // Signboard: a muted fascia with a single line of chunky, word-like lettering blocks (no glitter noise).
+    vec3 signCol = shopSignCol * (0.84 + grain * 0.14);
+    float wordX = (fx - 0.1) / 0.8;
+    float letterCell = floor(wordX * 8.0);
+    float letterRand = wdHash21(vec2(letterCell + cellX * 13.0, wdSeed * 31.0 + cellX * 3.0));
+    float letterOn = step(0.24, letterRand) * step(letterCell, 7.0);
+    float letterBox = wdRect(fract(wordX * 8.0), 0.2, 0.8, aaX * 8.0) * wdRect(fy, 0.822, 0.862, aaY);
+    float letters = letterOn * letterBox * detailFade;
+    signCol = mix(signCol, vec3(0.9, 0.87, 0.8), letters * 0.78);
     colMix = mix(colMix, signCol, signMask);
-    // Striped fabric awning.
-    float stripe = smoothstep(0.46, 0.54, fract(fx * 13.0));
-    vec3 awnCol = mix(shopSignCol * 0.95, vec3(0.93, 0.9, 0.84), stripe * 0.75);
-    awnCol *= 0.78 + smoothstep(0.72, 0.775, fy) * 0.22 * -0.35;
-    colMix = mix(colMix, awnCol, awnMask * 0.94);
+    // Striped fabric awning, slightly darker at the hanging valance.
+    float stripe = smoothstep(0.46, 0.54, fract(fx * 9.0));
+    vec3 awnCol = mix(shopSignCol * 0.86 + vec3(0.02), vec3(0.86, 0.82, 0.74), stripe * 0.58);
+    awnCol *= 0.84 + smoothstep(0.732 - 0.056, 0.732, fy) * 0.18;
+    colMix = mix(colMix, awnCol, awnMask * 0.92);
   }
 
   // Balconies (wrought iron): full-width at classic French floors, smaller rails elsewhere.
@@ -1150,9 +1172,19 @@ export class CityScene {
     uNight: { value: 0 },
     uSnow: { value: 0 },
     uWinGlow: { value: 1 },
-    uBump: { value: 1.35 },
+    uBump: { value: 1.15 },
+    uShopA: { value: new THREE.Color('#8f2f25') },
+    uShopB: { value: new THREE.Color('#1f4e4b') },
+    uShopC: { value: new THREE.Color('#b37b26') },
+    uShopD: { value: new THREE.Color('#2e3f5c') },
   };
   private readonly skylineUniforms = { uNight: { value: 0 }, uWinGlow: { value: 1 } };
+
+  /** Hand-modelled landmark layer (see src/game/landmarks). */
+  landmarkBatch: LandmarkBatch | null = null;
+  resolvedLandmarks: ResolvedLandmark[] = [];
+  streetFurniture: THREE.Group | null = null;
+  private landmarkZones: { x: number; y: number; rx: number; ry: number; onlyLandmark: boolean }[] = [];
 
   private lookKey = '';
   private currentColors: LookColors | null = null;
@@ -1165,6 +1197,33 @@ export class CityScene {
     this.seed = citySeed(world.raw.id);
     this.playRadius = world.playRadius;
     this.group.name = 'city';
+    {
+      const signs = this.arch.shopSigns;
+      const keys = ['uShopA', 'uShopB', 'uShopC', 'uShopD'] as const;
+      keys.forEach((k, i) => this.buildingUniforms[k].value.set(signs[i % Math.max(1, signs.length)] || '#5b5b5b'));
+    }
+    // Resolve curated landmark anchors first so conflicting generic footprints can be skipped in buildBuildings().
+    this.resolvedLandmarks = resolveCityLandmarks(world);
+    // When the landmark already owns a named OSM footprint (k=1) at its anchor, restrict the clear zone to landmark-tagged
+    // footprints so we replace the landmark without carving out its innocent neighbours. A couple of large stations need
+    // the full ellipse cleared because annexes belonging to them are untagged in OSM.
+    const FULL_CLEAR = new Set(['tokyo-station', 'kabukiza', 'bo-kaap', 'london-eye']);
+    for (const r of this.resolvedLandmarks) {
+      const c = r.def.clear;
+      let rx = 0, ry = 0;
+      if (typeof c === 'number' && c > 0) { rx = c; ry = c; }
+      else if (Array.isArray(c) && c[0] > 0 && c[1] > 0) { rx = c[0]; ry = c[1]; }
+      if (rx <= 0) continue;
+      let hasLandmarkFootprint = false;
+      if (!FULL_CLEAR.has(r.def.id)) {
+        for (const b of world.buildings) {
+          if (!b.landmark) continue;
+          const ex = (b.cx - r.x) / rx, ey = (b.cy - r.y) / ry;
+          if (ex * ex + ey * ey <= 1 || pointInPoly(r.x, r.y, b.pts)) { hasLandmarkFootprint = true; break; }
+        }
+      }
+      this.landmarkZones.push({ x: r.x, y: r.y, rx, ry, onlyLandmark: hasLandmarkFootprint });
+    }
 
     const P = this.pbr;
 
@@ -1500,7 +1559,8 @@ export class CityScene {
         } else if (h1) { nx = a1x; nz = a1z; } else if (h2) { nx = a2x; nz = a2z; }
         lx[i] = nx * sc; lz[i] = nz * sc;
       }
-      const yTop = 0.16, yCurb = roadY(r.cls) - 0.005;
+      // A microscopic per-road height stagger prevents coplanar z-fighting where corner pavements from two streets overlap.
+      const yTop = 0.16 + (r.idx % 89) * 0.00032, yCurb = roadY(r.cls) - 0.005;
       const pushTopPoly = (ring: CRing) => {
         if (ring.length < 3) return;
         const contour: THREE.Vector2[] = [];
@@ -1836,12 +1896,28 @@ export class CityScene {
     /* ------------------------------ Buildings ------------------------------ */
     this.buildBuildings();
 
+    /* ------------------------------ Hand-modelled landmarks ------------------------------ */
+    {
+      const built = buildCityLandmarks(world);
+      if (built) {
+        this.landmarkBatch = built.batch;
+        built.batch.build(this.group, { shadows: true });
+      }
+    }
+
     /* ------------------------------ Street trees ------------------------------ */
     this.treeIsPalm = this.arch.trees === 'palm';
     this.buildTrees();
 
     /* ------------------------------ Street lamps ------------------------------ */
     this.buildLamps();
+
+    /* ------------------------------ Traffic signals, street blades & city props ------------------------------ */
+    {
+      const furniture = buildStreetFurniture(world, this.arch, { shadows: true });
+      this.streetFurniture = furniture;
+      this.group.add(furniture);
+    }
 
     /* ------------------------------ Sidewalk pedestrians ------------------------------ */
     this.pedestrians = new PedestrianSystem(world, 96);
@@ -1870,6 +1946,16 @@ export class CityScene {
       if (n < 3) continue;
       const signed = polyAreaSigned(b.pts);
       if (Math.abs(signed) < 4) continue;
+      // A bespoke landmark replaces the generic extrusion occupying its site.
+      let hideForLandmark = false;
+      for (const z of this.landmarkZones) {
+        if (z.onlyLandmark && !b.landmark) continue;
+        const ex = (b.cx - z.x) / z.rx, ey = (b.cy - z.y) / z.ry;
+        // Centroid-in-ellipse catches the landmark footprint; the point-in-polygon fallback catches huge, mis-mapped
+        // landmark relations (e.g. NYC's 494 x 732 m "Grand Central Terminal" polygon whose centroid lies far away).
+        if (ex * ex + ey * ey <= 1 || (z.onlyLandmark && pointInPoly(z.x, z.y, b.pts))) { hideForLandmark = true; break; }
+      }
+      if (hideForLandmark) continue;
       const isAccent = b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14);
       const [cx, cz] = centroidOf(corners);
       const bw = b.maxX - b.minX, bd = b.maxY - b.minY;
@@ -2223,7 +2309,7 @@ if (uTreeSnow > 0.001) {
     const lampPts: { x: number; y: number; angle: number }[] = [];
     for (const r of world.roads) {
       if (r.cls <= 1 || r.length < 16) continue;
-      const spacing = r.cls <= 4 ? 29 : r.cls <= 5 ? 27 : 33;
+      const spacing = r.cls <= 4 ? 35 : r.cls <= 5 ? 33 : 41;
       let acc = spacing * 0.42;
       let side = 1;
       for (let i = 0; i + 3 < r.pts.length; i += 2) {
@@ -2252,7 +2338,7 @@ if (uTreeSnow > 0.001) {
         acc -= segLen;
       }
     }
-    const cap = 3400;
+    const cap = 2600;
     let chosen = lampPts;
     if (lampPts.length > cap) {
       const step = lampPts.length / cap;
@@ -2266,27 +2352,28 @@ if (uTreeSnow > 0.001) {
     let armLen = 2.0;
     let poleH = 8.2;
     // (armLen is published after the style branches below.)
+    // Low-poly poles: 6-sided shafts (open-ended where the end is hidden) cut lamp geometry roughly in half
+    // while keeping the street silhouette identical at driving distance.
     if (style === 'classic') {
       armLen = 0.95; poleH = 5.9;
-      const base1 = new THREE.CylinderGeometry(0.24, 0.32, 0.45, 10).translate(0, 0.225, 0);
-      const base2 = new THREE.CylinderGeometry(0.16, 0.24, 0.7, 10).translate(0, 0.8, 0);
-      const pole = new THREE.CylinderGeometry(0.06, 0.105, 4.6, 10).translate(0, 3.4, 0);
-      const collar = new THREE.CylinderGeometry(0.13, 0.1, 0.16, 10).translate(0, 5.72, 0);
+      const base1 = new THREE.CylinderGeometry(0.24, 0.32, 0.45, 6).translate(0, 0.225, 0);
+      const base2 = new THREE.CylinderGeometry(0.16, 0.24, 0.7, 6, 1, true).translate(0, 0.8, 0);
+      const pole = new THREE.CylinderGeometry(0.06, 0.105, 4.6, 6, 1, true).translate(0, 3.4, 0);
       const arm = new THREE.BoxGeometry(0.065, 0.065, 0.95).translate(0, 5.82, 0.42);
-      const curl = new THREE.TorusGeometry(0.22, 0.035, 6, 10, Math.PI * 1.2).rotateY(Math.PI / 2).translate(0, 5.72, 0.22);
-      const cap = new THREE.ConeGeometry(0.24, 0.22, 8).translate(0, 5.68, 0.86);
-      poleParts.push(base1, base2, pole, collar, arm, curl, cap);
+      const bracket = new THREE.BoxGeometry(0.07, 0.28, 0.07).translate(0, 5.5, 0.06);
+      const cap = new THREE.ConeGeometry(0.24, 0.22, 6).translate(0, 5.68, 0.86);
+      poleParts.push(base1, base2, pole, arm, bracket, cap);
     } else if (style === 'modern') {
       armLen = 1.55; poleH = 6.9;
-      const base = new THREE.CylinderGeometry(0.14, 0.2, 0.5, 10).translate(0, 0.25, 0);
-      const pole = new THREE.CylinderGeometry(0.065, 0.11, poleH - 0.3, 10).translate(0, (poleH - 0.3) / 2 + 0.25, 0);
+      const base = new THREE.CylinderGeometry(0.14, 0.2, 0.5, 6).translate(0, 0.25, 0);
+      const pole = new THREE.CylinderGeometry(0.065, 0.11, poleH - 0.3, 6, 1, true).translate(0, (poleH - 0.3) / 2 + 0.25, 0);
       const arm = new THREE.BoxGeometry(0.075, 0.075, armLen).rotateX(-0.12).translate(0, poleH + 0.03, armLen * 0.48);
       const head = new THREE.BoxGeometry(0.26, 0.075, 0.72).translate(0, poleH + 0.12, armLen);
       poleParts.push(base, pole, arm, head);
     } else { // cobra
       armLen = 2.1; poleH = 8.3;
-      const base = new THREE.CylinderGeometry(0.16, 0.22, 0.55, 10).translate(0, 0.275, 0);
-      const pole = new THREE.CylinderGeometry(0.075, 0.125, poleH - 0.3, 10).translate(0, (poleH - 0.3) / 2 + 0.25, 0);
+      const base = new THREE.CylinderGeometry(0.16, 0.22, 0.55, 6).translate(0, 0.275, 0);
+      const pole = new THREE.CylinderGeometry(0.075, 0.125, poleH - 0.3, 6, 1, true).translate(0, (poleH - 0.3) / 2 + 0.25, 0);
       const arm = new THREE.BoxGeometry(0.075, 0.075, armLen).rotateX(-0.1).translate(0, poleH + 0.06, armLen * 0.48);
       // slight upward elbow
       const elbow = new THREE.BoxGeometry(0.075, 0.075, 0.6).rotateX(0.5).translate(0, poleH - 0.13, 0.26);
@@ -2588,6 +2675,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
   }
 
   dispose(): void {
+    if (this.streetFurniture) { disposeStreetFurniture(this.streetFurniture); this.streetFurniture = null; }
     const geos = new Set<THREE.BufferGeometry>();
     const mats = new Set<THREE.Material>();
     this.group.traverse((obj) => {
@@ -2657,7 +2745,9 @@ function makeWorldRingGeometry(inner: number, outer: number, y: number, segments
 function makeLeafCrownGeo(variant: number, citySeedVal: number): THREE.BufferGeometry {
   const pos: number[] = [], norm: number[] = [], uv: number[] = [], idx: number[] = [];
   const center = new THREE.Vector3(0, 5.0, 0);
-  const cards = 104;
+  // 46 generously sized cards give the same full crown volume as the old 104-card version for under half the triangles
+  // (and under half the alpha-tested overdraw + shadow-pass geometry across thousands of trees).
+  const cards = 46;
   const s0 = citySeedVal * 13 + variant * 97 + 11;
   let vi = 0;
   for (let c = 0; c < cards; c++) {
@@ -2673,7 +2763,7 @@ function makeLeafCrownGeo(variant: number, citySeedVal: number): THREE.BufferGeo
     // Random card axes, biased tangentially so cards fan around the crown.
     const a1 = rand(s0 + c * 11.3 + 2.1) * Math.PI * 2;
     const tilt = (rand(s0 + c * 13.9 + 4.2) - 0.5) * 2.3;
-    const size = 0.62 + rand(s0 + c * 17.1 + 6.3) * 0.52;
+    const size = 0.82 + rand(s0 + c * 17.1 + 6.3) * 0.66;
     const ux = Math.cos(a1) * Math.cos(tilt), uy = Math.sin(tilt) * 0.85, uz = Math.sin(a1) * Math.cos(tilt);
     // second axis roughly perpendicular
     const vx0 = -Math.sin(a1), vy0 = 0.25 + rand(s0 + c * 19.3) * 0.5, vz0 = Math.cos(a1);
