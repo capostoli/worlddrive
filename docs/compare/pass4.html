@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WorldDrive · Fourth realism pass</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:3vh 4vw;max-width:1250px;background:#121a1d;color:#fbf4e6;font:16px/1.5 system-ui,sans-serif}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:16px}h1{font-size:clamp(19px,3vw,28px);letter-spacing:-.04em;margin:0}
+b{color:#ff916a}small,footer{color:#b6c6c6}
+select,button{background:#223135;color:inherit;font:inherit;border:1px solid #486065;border-radius:8px;padding:9px}
+select{flex:1;min-width:0}button{cursor:pointer;padding-inline:16px}button:hover{background:#365259}
+figure{margin:18px 0 10px;position:relative;overflow:hidden;border-radius:10px;background:#253236;--split:50%}
+img{width:100%;display:block}#old{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+figure::after{content:"";position:absolute;left:var(--split);inset-block:0;border-left:2px solid white;pointer-events:none}
+span{position:absolute;top:12px;padding:4px 10px;border-radius:5px;background:#101919dd;font-weight:600;font-size:13px}
+#before{left:12px}#after{right:12px}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}
+figure:focus-within{outline:2px solid #ff916a}a{color:#ffae8c}footer{font-size:14px}
+@media(max-width:550px){nav{gap:5px}button{padding-inline:9px}select{font-size:14px}}
+</style>
+<header><h1>WorldDrive <b> / </b> Street review</h1><small>REALISM PASS 04</small></header>
+<nav aria-label="Views">
+<button id="prev" aria-label="Previous view">←</button>
+<select id="view" aria-label="Choose comparison">
+<optgroup label="DRIVING AND DETAIL">
+<option value="paris.jpg">Paris · Crossings and window displays</option>
+<option value="new-york.jpg">New York · Route and tyre shadows</option>
+<option value="crossing.jpg">New York · Pedestrian test</option>
+<option value="new-york0.jpg">New York · Newsstand</option>
+<option value="sydney0.jpg">Sydney · Bus shelter</option>
+<option value="atlas.png">New York · Shop lettering</option>
+<option value="rio2.jpg">Rio · Parasols and chairs</option>
+<option value="rio3.jpg">Rio · Breaking waves</option>
+<option value="sydney1.jpg">Sydney · Harbour</option>
+</optgroup>
+<optgroup label="NEW YORK">
+<option value="new-york__times-square.jpg">Times Square</option>
+<option value="new-york__grand-central.jpg">Grand Central Terminal</option>
+<option value="new-york__empire-state.jpg">Empire State Building</option>
+<option value="new-york__chrysler-building.jpg">Chrysler Building</option>
+<option value="new-york__nypl.jpg">New York Public Library</option>
+</optgroup>
+<optgroup label="PARIS">
+<option value="paris__notre-dame.jpg">Notre-Dame Cathedral</option>
+<option value="paris__louvre.jpg">The Louvre</option>
+<option value="paris__orsay.jpg">Musée d'Orsay</option>
+<option value="paris__orsay--extra.jpg">Musée d'Orsay (supplementary)</option>
+<option value="paris__sainte-chapelle.jpg">Sainte-Chapelle</option>
+<option value="paris__centre-pompidou.jpg">Centre Pompidou</option>
+</optgroup>
+<optgroup label="LONDON">
+<option value="london__big-ben.jpg">Big Ben</option>
+<option value="london__london-eye.jpg">London Eye</option>
+<option value="london__buckingham.jpg">Buckingham Palace</option>
+<option value="london__westminster-abbey.jpg">Westminster Abbey</option>
+<option value="london__trafalgar-square.jpg">Trafalgar Square</option>
+</optgroup>
+<optgroup label="TOKYO">
+<option value="tokyo__tokyo-station.jpg">Tokyo Station</option>
+<option value="tokyo__ichigokan.jpg">Mitsubishi Ichigokan Museum</option>
+<option value="tokyo__kabukiza.jpg">Kabukiza Theatre</option>
+<option value="tokyo__imperial-palace.jpg">Imperial Palace Nijubashi Bridge</option>
+<option value="tokyo__ginza-wako.jpg">Ginza Wako</option>
+<option value="tokyo__ginza-wako--extra.jpg">Ginza Wako (supplementary)</option>
+</optgroup>
+<optgroup label="SYDNEY">
+<option value="sydney__opera-house.jpg">Sydney Opera House</option>
+<option value="sydney__harbour-bridge.jpg">Sydney Harbour Bridge</option>
+<option value="sydney__sydney-tower.jpg">Sydney Tower Eye</option>
+<option value="sydney__qvb.jpg">Queen Victoria Building</option>
+<option value="sydney__st-marys-cathedral.jpg">St Mary's Cathedral</option>
+</optgroup>
+<optgroup label="RIO">
+<option value="rio__copacabana-palace.jpg">Copacabana Palace</option>
+<option value="rio__forte-copacabana.jpg">Forte de Copacabana</option>
+<option value="rio__arpoador.jpg">Arpoador</option>
+<option value="rio__copacabana-beach.jpg">Copacabana Beach Promenade</option>
+<option value="rio__ipanema-beach.jpg">Ipanema Beach</option>
+</optgroup>
+<optgroup label="REYKJAVIK">
+<option value="reykjavik__harpa.jpg">Harpa Concert Hall</option>
+<option value="reykjavik__sun-voyager.jpg">Sun Voyager</option>
+<option value="reykjavik__hallgrimskirkja.jpg">Hallgrímskirkja</option>
+<option value="reykjavik__tjornin.jpg">Tjörnin &amp; City Hall</option>
+<option value="reykjavik__althing.jpg">Alþingi</option>
+</optgroup>
+<optgroup label="CAPE TOWN">
+<option value="cape-town__bo-kaap.jpg">Bo-Kaap</option>
+<option value="cape-town__castle-good-hope.jpg">Castle of Good Hope</option>
+<option value="cape-town__companys-garden.jpg">Company's Garden</option>
+<option value="cape-town__cape-town-city-hall.jpg">Cape Town City Hall</option>
+<option value="cape-town__st-georges-cathedral.jpg">St George's Cathedral</option>
+</optgroup>
+<optgroup label="ROME">
+<option value="rome__colosseum.jpg">Colosseum</option>
+<option value="rome__pantheon.jpg">Pantheon</option>
+<option value="rome__trevi.jpg">Trevi Fountain</option>
+<option value="rome__trevi--extra.jpg">Trevi Fountain (supplementary)</option>
+<option value="rome__roman-forum.jpg">Roman Forum</option>
+<option value="rome__vittoriano.jpg">Vittoriano</option>
+</optgroup>
+<optgroup label="SINGAPORE">
+<option value="singapore__chinatown.jpg">Chinatown</option>
+<option value="singapore__merlion.jpg">Merlion Park</option>
+<option value="singapore__gardens-bay.jpg">Gardens by the Bay</option>
+<option value="singapore__marina-bay-sands.jpg">Marina Bay Sands</option>
+<option value="singapore__singapore-flyer.jpg">Singapore Flyer</option>
+</optgroup>
+</select>
+<button id="next" aria-label="Next view">→</button>
+</nav>
+<figure>
+<img id="current" alt="Fourth pass">
+<img id="old" alt="Previous pass">
+<span id="before">Before</span><span id="after">After</span>
+<input aria-label="Before image width" type="range" min="0" max="100" value="50">
+</figure>
+<footer><a id="left">Open before</a> <output></output> <a id="right">Open after</a></footer>
+<p><small>Drag across the image or focus it and use the arrow keys. Cameras match across each pair. Traffic, pedestrians, animated waves and the HUD can vary.</small></p>
+<script>
+const byId = id => document.getElementById(id);
+const view = byId('view'), slider = document.querySelector('input');
+function refresh() {
+  const file = view.value, detail = !file.includes('__');
+  byId('old').src = byId('left').href = (detail ? 'details4/before-' : 'game2/') + file;
+  byId('current').src = byId('right').href = (detail ? 'details4/after-' : 'game4/') + file;
+  document.querySelector('output').textContent = (view.selectedIndex + 1) + ' / ' + view.length;
+}
+for (const [id,step] of [['prev',-1],['next',1]]) byId(id).onclick = () => {
+  view.selectedIndex = (view.selectedIndex + step + view.length) % view.length;
+  refresh();
+};
+view.onchange = refresh;
+slider.oninput = () => slider.parentElement.style.setProperty('--split', slider.value + '%');
+refresh();
+</script>
+</html>
