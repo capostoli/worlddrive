@@ -22,6 +22,7 @@ import { resolveCityLandmarks } from './landmarks/index';
 
 /** Uniforms shared by every material this module creates (so one Waterfront can drive them all). */
 const SHARED = {
+  uWaterNoise: { value: null as THREE.Texture | null },
   uShoreMap: { value: null as THREE.Texture | null },
   uShoreSpan: { value: 2400 },
   uWaterTime: { value: 0 },
@@ -41,6 +42,38 @@ const TAU = Math.PI * 2;
 function makeRng(seed: number): () => number {
   let s = seed >>> 0;
   return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+/** Periodic turbulence for breaking up the regularly spaced wave-normal harmonics.
+ * Two independent channels give a continuous vector field for distorting ripple UVs. */
+function waterNoise(): THREE.DataTexture {
+  const size = 128, rnd = makeRng(601);
+  const data = new Uint8Array(size * size * 2);
+  const grid = Float32Array.from({ length: size * size * 2 }, rnd);
+  for (let channel = 0; channel < 2; channel++) {
+    const sample = (x: number, y: number, period: number) =>
+      grid[((y % period) * size + x % period) * 2 + channel];
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        let value = 0, weight = 0.4;
+        for (let scale = 16; scale >= 1; scale /= 2) {
+          const period = size / scale, i = Math.floor(x / scale), j = Math.floor(y / scale);
+          const fx = x / scale - i, fy = y / scale - j;
+          const a = sample(i, j, period) * (1 - fx) + sample(i + 1, j, period) * fx;
+          const b = sample(i, j + 1, period) * (1 - fx) + sample(i + 1, j + 1, period) * fx;
+          value += (a * (1 - fy) + b * fy) * weight;
+          weight *= 0.65;
+        }
+        data[(y * size + x) * 2 + channel] = Math.round(value * 252);
+      }
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -201,6 +234,7 @@ export function createWaterMaterial(opts: WaterMaterialOptions): THREE.MeshPhysi
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uShoreMap = SHARED.uShoreMap;
+    shader.uniforms.uWaterNoise = SHARED.uWaterNoise;
     shader.uniforms.uShoreSpan = SHARED.uShoreSpan;
     shader.uniforms.uWaterTime = SHARED.uWaterTime;
     shader.uniforms.uShoreAmt = shoreAmt;
@@ -215,6 +249,7 @@ vWaterKind = aKind;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D uShoreMap;
+uniform sampler2D uWaterNoise;
 uniform float uShoreSpan;
 uniform float uWaterTime;
 uniform float uShoreAmt;
@@ -225,8 +260,10 @@ float wShoreD = 64.0;
 {
   vec2 wShoreUv = vWaterWorld.xz / ( 2.0 * uShoreSpan ) + 0.5;
   float wRaw = texture2D( uShoreMap, wShoreUv ).r;
-  wShoreD = ( wRaw - 0.25 ) * 64.0;
-  if ( wShoreD < 0.0 ) wShoreD = 64.0;
+  // The distance field measures cell centres. The actual bank is half a texel closer.
+  float wCell = 2.0 * uShoreSpan / float( textureSize( uShoreMap, 0 ).x );
+  wShoreD = max( 0.0, ( wRaw - 0.25 ) * 64.0 - 0.5 * wCell );
+  if ( wRaw < 0.24 ) wShoreD = 64.0;
 }
 float wKind = mix( 1.0, 0.55, clamp( vWaterKind, 0.0, 1.0 ) );
 // Shallows near a bank read paler and greener; open water keeps the look colour.
@@ -236,10 +273,14 @@ diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.17, 1.22, 1.14 ), wShallow );
 float wDrift = sin( vWaterWorld.x * 0.0131 + vWaterWorld.z * 0.0217 ) * sin( vWaterWorld.z * 0.0173 - vWaterWorld.x * 0.0119 );
 diffuseColor.rgb *= 1.0 + wDrift * 0.07;
 float wFoam = 0.0;
+vec2 wEddy = texture2D( uWaterNoise, vWaterWorld.xz * 0.058 + vec2( 0.019, -0.015 ) * uWaterTime ).rg - 0.5;
 if ( uShoreAmt > 0.0 ) {
   float wLap = 0.5 + 0.5 * sin( uWaterTime * 1.05 + vWaterWorld.x * 0.33 + vWaterWorld.z * 0.27 );
-  float wBand = 1.0 - smoothstep( 0.1, 0.45 + 0.75 * wLap, wShoreD );
-  wFoam = wBand * 0.5 * wKind * uShoreAmt;
+  // Patchy wavelets dissipate against the bank, leaving a dark contact strip.
+  float wFringe = wEddy.r + 0.5;
+  float wBand = 1.0 - smoothstep( 0.1, 0.3 + 0.95 * wLap, wShoreD );
+  wFoam = wBand * smoothstep( 0.49, 0.64, wFringe ) * 0.32 * wKind * uShoreAmt;
+  diffuseColor.rgb *= 1.0 - 0.45 * ( 1.0 - smoothstep( 0.0, 3.5, wShoreD ) ) * uShoreAmt;
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.82, 0.88, 0.9 ), wFoam );
 }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -247,15 +288,19 @@ roughnessFactor = mix( roughnessFactor, 0.62, wFoam );`)
       .replace('#include <normal_fragment_maps>', `#ifdef USE_NORMALMAP_TANGENTSPACE
   // Two crossing ripple layers: the first keeps the scrolling uv the city already animates, the second is
   // the same map rotated and scaled so the crests travel in a different direction.
-  vec3 wN1 = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+  vec3 wN1 = texture2D( normalMap, vNormalMapUv + 0.046 * wEddy ).xyz * 2.0 - 1.0;
   vec2 wUv2 = vec2( vNormalMapUv.y, - vNormalMapUv.x ) * 1.71 + vec2( 0.37, 0.11 );
-  vec3 wN2 = texture2D( normalMap, wUv2 ).xyz * 2.0 - 1.0;
-  vec3 mapN = normalize( vec3( wN1.xy + wN2.xy * 0.85, wN1.z + wN2.z * 0.85 ) );
-  mapN.xy *= normalScale;
+  vec3 wN2 = texture2D( normalMap, wUv2 - 0.06 * wEddy.yx ).xyz * 2.0 - 1.0;
+  vec2 wSmall = texture2D( normalMap, vWaterWorld.xz * 0.26 + vec2( -0.057, 0.024 ) * uWaterTime ).xy * 2.0 - 1.0;
+  vec2 wSlope = wN1.xy + vec2( -wN2.y, wN2.x ) * 0.74 + wSmall * 0.32;
+  vec3 mapN = vec3( wSlope * normalScale * mix( 0.57, 0.92, wKind ), 1.0 );
   normal = normalize( tbn * mapN );
+#endif`)
+      .replace('#include <clearcoat_normal_fragment_begin>', `#ifdef USE_CLEARCOAT
+  vec3 clearcoatNormal = normal;
 #endif`);
   };
-  mat.customProgramCacheKey = () => 'worlddrive-water-v1';
+  mat.customProgramCacheKey = () => 'worlddrive-water-v2';
   // Fall back to a wall clock when nothing drives the shared time uniform (module used stand-alone).
   mat.onBeforeRender = () => { if (!waterTimeDriven) SHARED.uWaterTime.value = performance.now() * 0.001; };
   return mat;
@@ -440,10 +485,21 @@ function findCoast(world: CityWorld): Coast | null {
 const SEA_Y = 0.05;
 /** Radial offsets from the shoreline: the swash band first, then the open sea out past the far plane. */
 const BAND_T = [1, 0.5, 0.2];
-const SEA_ROWS = [0, 2, 5, 10, 18, 30, 50, 80, 130, 220, 380, 700, 1300, 2400, 4200];
+const SEA_ROWS = [80, 130, 220, 380, 700, 1300, 2400, 4200];
 const WET_BAND = 13;
 
-function oceanMaterial(normalMap: THREE.Texture): THREE.MeshPhysicalMaterial {
+// Shared between stages so the breaking foam travels with the displaced crests.
+// The positive-only lift keeps the troughs above the city's ground plane.
+const swell = `
+vec2 surfWave( vec2 shore, float t ) {
+  float phase = shore.x * 0.35 + t * 1.47 + sin( shore.y * 0.049 + t * 0.32 )
+    + 0.56 * sin( shore.y * 0.097 - t * 0.18 );
+  float height = smoothstep( 0.0, 9.0, shore.x ) * ( 1.0 - smoothstep( 34.0, 68.0, shore.x ) )
+    * ( 0.62 + 0.19 * sin( shore.y * 0.073 - t * 0.5 ) );
+  return vec2( phase, height );
+}`;
+
+function oceanMaterial(normalMap: THREE.Texture, coast: Coast): THREE.MeshPhysicalMaterial {
   const mat = new THREE.MeshPhysicalMaterial({
     color: '#ffffff', roughness: 0.07, metalness: 0,
     clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.55,
@@ -452,6 +508,8 @@ function oceanMaterial(normalMap: THREE.Texture): THREE.MeshPhysicalMaterial {
   });
   const uniforms = {
     uOceanNormal: { value: normalMap },
+    uWaterNoise: SHARED.uWaterNoise,
+    uOceanOrigin: { value: new THREE.Vector2(coast.cx, coast.cz) },
     uDeep: { value: new THREE.Color('#1c5a76') },
     uShallow: { value: new THREE.Color('#3fa6a2') },
     uFoam: { value: new THREE.Color('#f2f6f5') },
@@ -464,14 +522,23 @@ function oceanMaterial(normalMap: THREE.Texture): THREE.MeshPhysicalMaterial {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec3 aShore;
+uniform float uWaterTime;
+${swell}
 varying vec3 vShore;
 varying vec3 vOceanWorld;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vec2 wave = surfWave( aShore.xy, uWaterTime );
+float lift = 0.5 + 0.5 * sin( wave.x );
+transformed.y += wave.y * lift * lift;`)
       .replace('#include <project_vertex>', `#include <project_vertex>
 vShore = aShore;
 vOceanWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D uOceanNormal;
+uniform sampler2D uWaterNoise;
+uniform vec2 uOceanOrigin;
+${swell}
 uniform float uWaterTime;
 uniform vec3 uDeep;
 uniform vec3 uShallow;
@@ -486,49 +553,56 @@ float oBand = vShore.z;        // width of the wet-sand band behind the line
 float oT = uWaterTime;
 // Swash: the waterline runs up the sand and retreats again, with a slow along-shore wobble.
 float oSw = sin( oT * 0.8 + oAlong * 0.031 + sin( oAlong * 0.0113 ) * 1.7 );
-float oRun = 2.1 + 1.7 * oSw;
+vec2 oEddy = texture2D( uWaterNoise, vOceanWorld.xz / 17.0 + vec2( 0.018, 0.025 ) * oT ).rg - 0.5;
+vec2 oUv = vOceanWorld.xz / 27.0 + oEddy * 0.059;
+vec2 oN1 = texture2D( uOceanNormal, oUv + vec2( oT * 0.021, oT * 0.013 ) ).xy * 2.0 - 1.0;
+vec2 oN2 = texture2D( uOceanNormal, oUv.yx * 1.63 + vec2( - oT * 0.017, oT * 0.026 ) ).yx * 2.0 - 1.0;
+vec2 oFine = texture2D( uOceanNormal, oUv * 5.8 + oN1 * 0.09 + vec2( 0.0, oT * 0.044 ) ).xy * 2.0 - 1.0;
+float oSpray = oEddy.x * 2.0 + oEddy.y + oFine.x * 0.32;
+float oRun = min( oBand, 2.35 + 1.65 * oSw + 0.41 * sin( oAlong * 0.54 + oT ) + oSpray * 0.48 );
 float oCover = smoothstep( - oRun - 0.35, - oRun + 0.35, oSd );
 float oEdge = smoothstep( - oRun - 0.8, - oRun + 0.25, oSd ) * ( 1.0 - smoothstep( - oRun + 0.25, - oRun + 2.4, oSd ) );
 // Breakers: crests travelling shoreward, steepening and breaking into foam close to the beach.
-float oPh = oSd * 0.4 + oT * 1.7 + sin( oAlong * 0.019 + oT * 0.21 ) * 0.9;
-float oCrest = pow( max( 0.0, sin( oPh ) ), 5.0 );
+vec2 oWave = surfWave( vShore.xy, oT );
+float oCrest = smoothstep( 0.35, 0.98, sin( oWave.x + 0.24 ) + oSpray * 0.65 );
 float oBreak = (1.0 - smoothstep( 7.0, 62.0, oSd )) * smoothstep( 1.2, 5.0, oSd );
-float oBreakers = oCrest * oBreak;
-float oShoreFoam = (1.0 - smoothstep( 0.0, 5.0, oSd )) * ( 0.55 + 0.45 * sin( oAlong * 0.83 + oT * 1.25 ) );
-float oFoam = clamp( oBreakers * 0.85 + oShoreFoam * 0.85 + oEdge, 0.0, 1.0 ) * oCover;
+float oBreakers = oCrest * oBreak * ( 0.6 + 0.4 * sin( oAlong * 0.16 - oT * 0.5 ) );
+float oWash = 1.0 - smoothstep( 0.0, 9.0 + oSw * 2.0, oSd );
+float oFroth = smoothstep( -0.23, 0.32, oSpray );
+float oFoam = clamp( oBreakers + oWash * ( oFroth * 0.82 + 0.12 ) + oEdge * 0.67, 0.0, 1.0 ) * oCover;
 float oDepth = smoothstep( 0.0, 75.0, oSd );
 vec3 oWater = mix( uShallow, uDeep, oDepth );
 // Wind streaks / swell shading so the open sea is not one flat tone.
 float oStreak = sin( oAlong * 0.011 + oT * 0.13 ) * sin( oSd * 0.02 - oT * 0.09 );
-oWater *= 1.0 + oStreak * 0.1;
+oWater *= 0.81 + oStreak * 0.12 + 0.22 * sin( oWave.x ) * oBreak;
 float oWet = smoothstep(-max(oBand, 0.01), -oBand * 0.5, oSd) * step(0.5, oBand);
 diffuseColor.rgb = mix( mix( uWetSand, oWater, oCover ), uFoam, oFoam );
 diffuseColor.a = mix( oWet * 0.92, 1.0, oCover );`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix( mix( 0.34, roughnessFactor, oCover ), 0.72, oFoam );`)
       .replace('#include <normal_fragment_maps>', `{
-  vec2 oUv = vOceanWorld.xz / 27.0;
-  vec3 oN1 = texture2D( uOceanNormal, oUv + vec2( oT * 0.021, oT * 0.013 ) ).xyz * 2.0 - 1.0;
-  vec3 oN2 = texture2D( uOceanNormal, oUv.yx * 1.63 + vec2( - oT * 0.017, oT * 0.026 ) ).xyz * 2.0 - 1.0;
-  vec3 oN3 = texture2D( uOceanNormal, oUv * 0.27 + vec2( oT * 0.005, - oT * 0.007 ) ).xyz * 2.0 - 1.0;
-  vec2 oPert = ( oN1.xy + oN2.xy * 0.8 ) * 0.5 + oN3.xy * 0.85;
-  // Crest tilt: the swell front leans toward the beach.
-  oPert.y += cos( oPh ) * 0.35 * oBreak;
-  oPert *= 1.0 - oFoam * 0.75;
+  vec2 oPert = ( oN1 + oN2 * 0.8 + oFine * 0.42 ) * 0.46;
+  vec2 oRadial = normalize( vOceanWorld.xz - uOceanOrigin );
+  oPert -= oRadial * ( 0.5 + 0.5 * sin( oWave.x ) ) * 0.35 * cos( oWave.x ) * oWave.y;
+  oPert *= ( 1.0 - oFoam * 0.75 ) * oCover;
   normal = normalize( ( viewMatrix * vec4( normalize( vec3( oPert.x, 1.0, oPert.y ) ), 0.0 ) ).xyz );
-}`);
+}`)
+      .replace('#include <clearcoat_normal_fragment_begin>', `#ifdef USE_CLEARCOAT
+  vec3 clearcoatNormal = normal;
+#endif`);
   };
-  mat.customProgramCacheKey = () => 'worlddrive-ocean-v1';
+  mat.customProgramCacheKey = () => 'worlddrive-ocean-v2';
   mat.onBeforeRender = () => { if (!waterTimeDriven) SHARED.uWaterTime.value = performance.now() * 0.001; };
   return mat;
 }
 
 /** Build the polar ocean grid: the shoreline is the inner edge, so no masking texture is needed. */
-function buildOceanGeometry(coast: Coast, meshStep: number): THREE.BufferGeometry {
+function buildOceanGeometry(coast: Coast, meshStep: number, waveStep: number): THREE.BufferGeometry {
   const { a0, da, n, shore, beach, cx: ox, cz: oz } = coast;
   const cols = Math.max(8, Math.ceil((n * da) / meshStep));
   const cda = (n * da) / cols;
-  const rows = BAND_T.length + SEA_ROWS.length;
+  const distances = Array.from({ length: Math.ceil(68 / waveStep) + 1 }, (_, i) => i * waveStep).concat(SEA_ROWS);
+  const rows = BAND_T.length + distances.length;
   const pos = new Float32Array((cols + 1) * rows * 3);
   const nor = new Float32Array((cols + 1) * rows * 3);
   const attr = new Float32Array((cols + 1) * rows * 3);
@@ -552,7 +626,7 @@ function buildOceanGeometry(coast: Coast, meshStep: number): THREE.BufferGeometr
       const o = (c * rows + r) * 3;
       let rad: number, sd: number;
       if (r < BAND_T.length) { sd = -band * BAND_T[r]; rad = sr + sd; }
-      else { sd = SEA_ROWS[r - BAND_T.length]; rad = sr + sd; }
+      else { sd = distances[r - BAND_T.length]; rad = sr + sd; }
       // The surface lifts a little with distance so it never z-fights the boundary river or the outer land.
       const y = SEA_Y + Math.min(0.5, Math.max(0, sd) * 0.006);
       pos[o] = ox + cx * rad; pos[o + 1] = y; pos[o + 2] = oz + sy * rad;
@@ -656,52 +730,108 @@ function propsGeometry(p: PropBuilder): THREE.BufferGeometry {
 
 function umbrellaGeometry(): THREE.BufferGeometry {
   const p = newProps();
-  addCone(p, 0, 1.72, 0, 1.15, 0.36, 8, [1, 1, 1], 1);
+  // Separate gores preserve the alternating solid fabric and canvas panels.
+  for (let i = 0; i < 10; i++) {
+    const first = p.tint.length;
+    for (const [radius, y, shade] of [[0, 2.16, 1], [0.76, 1.99, 0.94], [1.15, 1.77, 0.81], [1.15, 1.65, 0.66]]) {
+      for (const j of [i, i + 1]) {
+        const angle = j * TAU / 10, x = Math.cos(angle), z = Math.sin(angle);
+        p.pos.push(radius * x, y, radius * z);
+        p.nor.push(radius * x * 0.62, y < 1.7 ? 0 : 0.87, radius * z * 0.62);
+        p.col.push(shade, shade, shade * 0.96);
+        p.tint.push(i % 2);
+        p.limb.push(0, 0);
+      }
+    }
+    p.idx.push(first, first + 3, first + 2);
+    for (const a of [first + 2, first + 4]) p.idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+  }
+  // A shaded underside for eye-level views.
+  const k = p.tint.length;
+  for (let i = 0; i < 10; i++) {
+    const angle = i * TAU / 10;
+    p.pos.push(1.15 * Math.cos(angle), 1.77, 1.15 * Math.sin(angle));
+    p.nor.push(0, -1, 0); p.col.push(0.48, 0.46, 0.42); p.tint.push(0.6); p.limb.push(0, 0);
+    if (i >= 2) p.idx.push(k, k + i - 1, k + i);
+  }
   addBox(p, 0, 0.9, 0, 0.05, 1.8, 0.05, [0.72, 0.7, 0.66], 0);
   return propsGeometry(p);
 }
 
-function loungerGeometry(): THREE.BufferGeometry {
+function loungerGeometry(): PropBuilder {
   const p = newProps();
-  addBox(p, 0, 0.2, 0.1, 0.62, 0.1, 1.55, [1, 1, 1], 1);
-  addBox(p, 0, 0.42, -0.72, 0.62, 0.1, 0.6, [1, 1, 1], 1);
-  addBox(p, 0, 0.09, 0, 0.5, 0.14, 1.3, [0.5, 0.45, 0.38], 0);
-  return propsGeometry(p);
+  addBox(p, 0, 0, -0.35, 0.62, 0.08, 0.7, [1, 1, 1], 1);
+  for (const data of [p.pos, p.nor]) {
+    for (let i = 0; i < data.length; i += 3) {
+      const y = data[i + 1], z = data[i + 2];
+      data[i + 1] = 0.8 * y - 0.6 * z + (data === p.pos ? 0.25 : 0);
+      data[i + 2] = 0.6 * y + 0.8 * z - (data === p.pos ? 0.4 : 0);
+    }
+  }
+  addBox(p, 0, 0.25, 0.23, 0.62, 0.08, 1.26, [1, 1, 1], 1);
+  for (const z of [-0.33, 0.65]) addBox(p, 0, 0.11, z, 0.59, 0.22, 0.06, [0.57, 0.51, 0.39]);
+  return p;
 }
 
 function personGeometry(): THREE.BufferGeometry {
   const p = newProps();
-  const skin: [number, number, number] = [0.82, 0.63, 0.5];
-  const shorts: [number, number, number] = [0.9, 0.9, 0.9];
-  addBox(p, 0, 1.57, 0, 0.2, 0.24, 0.22, skin, 0);
-  addBox(p, 0, 1.14, 0, 0.38, 0.56, 0.2, [1, 1, 1], 1);
-  addBox(p, -0.11, 0.42, 0, 0.14, 0.84, 0.15, shorts, 0.7, 1, 0.84);
-  addBox(p, 0.11, 0.42, 0, 0.14, 0.84, 0.15, shorts, 0.7, -1, 0.84);
-  addBox(p, -0.25, 1.13, 0, 0.09, 0.52, 0.1, skin, 0.85, -1, 1.38);
-  addBox(p, 0.25, 1.13, 0, 0.09, 0.52, 0.1, skin, 0.85, 1, 1.38);
+  type RGB = [number, number, number];
+  const skin: RGB = [0.75, 0.43, 0.26], hair: RGB = [0.08, 0.044, 0.03];
+  // Tapered rings share the beach crowd's single instanced geometry.
+  const body = (x: number, rings: [number, number, number][], color: RGB, tint: number, limb = 0, pivot = 0) => {
+    const sides = limb ? 5 : 7;
+    for (let j = 0; j < rings.length; j++) {
+      const [y, rx, rz] = rings[j], first = p.tint.length;
+      for (let k = 0; k < sides; k++) {
+        const a = k * TAU / sides, nx = Math.cos(a), nz = Math.sin(a);
+        p.pos.push(x + nx * rx, y, nz * rz);
+        p.nor.push(nx, j === rings.length - 1 ? 0.78 : j ? 0 : -0.36, nz);
+        p.col.push(...color); p.tint.push(tint); p.limb.push(limb, pivot);
+        if (j) {
+          const i = first + k, next = first + (k + 1) % sides;
+          p.idx.push(i - sides, i, next - sides, next - sides, i, next);
+        }
+      }
+    }
+  };
+  body(0, [[1.36, .06, .07], [1.47, .075, .09], [1.56, .107, .114], [1.62, .098, .109]], skin, 0);
+  body(0, [[1.58, .111, .117], [1.65, .1, .11], [1.7, 0, 0]], hair, 0);
+  body(0, [[.84, .167, .109], [1.05, .15, .1], [1.33, .21, .12], [1.42, .048, .054]], [1, 1, 1], 1);
+  for (const side of [-1, 1]) {
+    body(.085 * side, [[.03, .037, .046], [.29, .066, .071], [.65, .077, .085]], skin, 0, side, .84);
+    body(.085 * side, [[.57, .083, .093], [.88, .094, .113]], [.07, .095, .16], .14, side, .84);
+    body(.211 * side, [[.74, .035, .049], [1.26, .058, .061], [1.37, .036, .045]], skin, 0, -side, 1.32);
+    addBox(p, .085 * side, .048, .047, .088, .076, .18, skin, 0, side, .84);
+  }
   return propsGeometry(p);
 }
 
-function kioskGeometry(): THREE.BufferGeometry {
+function kioskGeometry(): PropBuilder {
   const p = newProps();
   addBox(p, 0, 1.2, 0, 2.4, 2.4, 2.2, [0.93, 0.9, 0.84], 0);
   addBox(p, 0, 2.5, 0, 3.1, 0.16, 2.9, [0.32, 0.52, 0.66], 0);
   addBox(p, 0, 1.25, 1.12, 1.5, 1.0, 0.06, [0.16, 0.2, 0.24], 0);
+  addBox(p, 0, 0.93, 1.24, 1.87, 0.09, 0.38, [0.47, 0.26, 0.13]);
+  addBox(p, 0, 1.93, 1.42, 2.3, 0.15, 0.8, [1, 1, 1], 1);
+  for (let i = -4; i <= 4; i++) {
+    addBox(p, i * 0.25, 1.93, 1.42, 0.12, 0.16, 0.81, [0.92, 0.88, 0.81]);
+  }
   addCone(p, 2.6, 1.9, 0.6, 1.5, 0.4, 8, [1, 1, 1], 1);
   addBox(p, 2.6, 0.95, 0.6, 0.06, 1.9, 0.06, [0.7, 0.68, 0.64], 0);
   addBox(p, 2.6, 0.7, 0.6, 0.8, 0.06, 0.8, [0.75, 0.72, 0.66], 0);
-  return propsGeometry(p);
+  return p;
 }
 
 /** Beach volleyball / football pitch: net, posts, ball. */
-function netGeometry(): THREE.BufferGeometry {
+function netGeometry(): PropBuilder {
   const p = newProps();
   addBox(p, -4.3, 1.25, 0, 0.1, 2.5, 0.1, [0.4, 0.42, 0.44], 0);
   addBox(p, 4.3, 1.25, 0, 0.1, 2.5, 0.1, [0.4, 0.42, 0.44], 0);
   addBox(p, 0, 2.4, 0, 8.6, 0.06, 0.05, [0.96, 0.95, 0.92], 0);
-  addBox(p, 0, 1.85, 0, 8.4, 0.95, 0.02, [0.82, 0.84, 0.86], 0);
+  for (let j = 0; j < 6; j++) addBox(p, 0, 1.44 + j * 0.16, 0, 8.5, 0.013, 0.013, [0.22, 0.24, 0.26]);
+  for (let j = -20; j <= 20; j++) addBox(p, j * 0.21, 1.91, 0, 0.013, 0.94, 0.013, [0.22, 0.24, 0.26]);
   addBox(p, 0, 0.09, 2.2, 0.24, 0.24, 0.24, [0.98, 0.82, 0.22], 0);
-  return propsGeometry(p);
+  return p;
 }
 
 /** Shared prop material: per-vertex colour, optional per-instance tint, optional limb swing. */
@@ -721,15 +851,17 @@ vColor.rgb *= color;
 #ifdef USE_INSTANCING_COLOR
 vColor.rgb *= mix( vec3( 1.0 ), instanceColor.rgb, aTint );
 #endif
-${animated ? 'vColor.rgb *= aInst.w;' : ''}`)
+${animated ? 'vColor.rgb *= mix( aInst.w, 1.0, aTint );' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 ${animated ? `if ( aLimb.x != 0.0 ) {
-  float ang = aLimb.x * ( sin( uWaterTime * 5.6 + aInst.x ) * 0.5 * aInst.y + aInst.z * 1.42 );
+  float ang = aLimb.x * sin( uWaterTime * 5.6 + aInst.x ) * 0.42 * aInst.y;
+  // Both legs extend forward when seated. Arms rest toward the lap.
+  ang -= aInst.z * ( aLimb.y < 1.0 ? 1.52 : 0.59 );
   float c = cos( ang ), s = sin( ang );
   vec2 q = transformed.yz - vec2( aLimb.y, 0.0 );
   transformed.yz = vec2( q.x * c - q.y * s, q.x * s + q.y * c ) + vec2( aLimb.y, 0.0 );
 }
-transformed.y -= aInst.z * 0.6;` : ''}`);
+transformed.y -= aInst.z * 0.72;` : ''}`);
   };
   mat.customProgramCacheKey = () => (animated ? 'worlddrive-beach-person-v1' : 'worlddrive-beach-prop-v1');
   return mat;
@@ -798,6 +930,9 @@ export class Waterfront {
 
     // 1. Shoreline distance field for the ordinary water (rivers, lakes, harbours, boundary ring).
     const field = bakeShoreField(world, size);
+    const noise = waterNoise();
+    this.disposables.push(noise);
+    SHARED.uWaterNoise.value = noise;
     this.disposables.push(field.tex);
     SHARED.uShoreMap.value = field.tex;
     SHARED.uShoreSpan.value = field.span;
@@ -819,8 +954,9 @@ export class Waterfront {
   }
 
   private buildOcean(coast: Coast, detail: 'high' | 'medium' | 'low'): void {
-    const geo = buildOceanGeometry(coast, detail === 'low' ? 0.0075 : 0.0052);
-    const mat = oceanMaterial(getProcTextures().waterNormal);
+    const geo = buildOceanGeometry(coast, detail === 'low' ? 0.0075 : 0.0052,
+      detail === 'high' ? 2 : detail === 'medium' ? 3 : 4);
+    const mat = oceanMaterial(getProcTextures().waterNormal, coast);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'ocean';
     mesh.receiveShadow = true;
@@ -997,23 +1133,7 @@ export class Waterfront {
         }
         for (let k = 0; k < src.idx.length; k++) p.idx.push(base + src.idx[k]);
       };
-      const lg = newProps();
-      addBox(lg, 0, 0.2, 0.1, 0.62, 0.1, 1.55, [1, 1, 1], 1);
-      addBox(lg, 0, 0.42, -0.72, 0.62, 0.1, 0.6, [1, 1, 1], 1);
-      addBox(lg, 0, 0.09, 0, 0.5, 0.14, 1.3, [0.5, 0.45, 0.38], 0);
-      const kg = newProps();
-      addBox(kg, 0, 1.2, 0, 2.4, 2.4, 2.2, [0.93, 0.9, 0.84], 0);
-      addBox(kg, 0, 2.5, 0, 3.1, 0.16, 2.9, [0.32, 0.52, 0.66], 0);
-      addBox(kg, 0, 1.25, 1.12, 1.5, 1.0, 0.06, [0.16, 0.2, 0.24], 0);
-      addCone(kg, 2.6, 1.9, 0.6, 1.5, 0.4, 8, [1, 1, 1], 1);
-      addBox(kg, 2.6, 0.95, 0.6, 0.06, 1.9, 0.06, [0.7, 0.68, 0.64], 0);
-      addBox(kg, 2.6, 0.7, 0.6, 0.8, 0.06, 0.8, [0.75, 0.72, 0.66], 0);
-      const ng = newProps();
-      addBox(ng, -4.3, 1.25, 0, 0.1, 2.5, 0.1, [0.4, 0.42, 0.44], 0);
-      addBox(ng, 4.3, 1.25, 0, 0.1, 2.5, 0.1, [0.4, 0.42, 0.44], 0);
-      addBox(ng, 0, 2.4, 0, 8.6, 0.06, 0.05, [0.96, 0.95, 0.92], 0);
-      addBox(ng, 0, 1.85, 0, 8.4, 0.95, 0.02, [0.82, 0.84, 0.86], 0);
-      addBox(ng, 0, 0.09, 2.2, 0.24, 0.24, 0.24, [0.98, 0.82, 0.22], 0);
+      const lg = loungerGeometry(), kg = kioskGeometry(), ng = netGeometry();
       for (const l of loungers) push(lg, l.x, l.z, l.rot, col.set(UMBRELLA_COLORS[l.col]));
       for (const k of kiosks) push(kg, k.x, k.z, k.rot, col.set(UMBRELLA_COLORS[k.col]));
       for (const nn of nets) push(ng, nn.x, nn.z, nn.rot, null);
@@ -1111,7 +1231,11 @@ export class Waterfront {
       if (w.th < lo) { w.th = lo; w.dir = 1; }
       else if (w.th > hi) { w.th = hi; w.dir = -1; }
       const rr = shoreAt(w.th) - w.depth;
-      this.tmpE.set(0, Math.atan2(Math.cos(w.th), Math.sin(w.th)) + (w.dir > 0 ? Math.PI : 0), 0);
+      // Face the tangent of the sampled beach, including the radial change around headlands.
+      const th2 = Math.min(hi, Math.max(lo, w.th + w.dir * da));
+      const rr2 = shoreAt(th2) - w.depth;
+      this.tmpE.set(0, Math.atan2(Math.cos(th2) * rr2 - Math.cos(w.th) * rr,
+        Math.sin(th2) * rr2 - Math.sin(w.th) * rr), 0);
       this.tmpQ.setFromEuler(this.tmpE);
       this.tmpP.set(coast.cx + Math.cos(w.th) * rr, 0.02, coast.cz + Math.sin(w.th) * rr);
       this.tmpS.set(w.scale, w.scale, w.scale);
@@ -1142,6 +1266,7 @@ export class Waterfront {
     this.walkerMesh = null;
     this.group.clear();
     if (SHARED.uShoreMap.value) SHARED.uShoreMap.value = null;
+    SHARED.uWaterNoise.value = null;
     waterTimeDriven = false;
   }
 }
