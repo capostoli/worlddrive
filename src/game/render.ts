@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { MotionBlurPass, LensFlarePass } from './lensFx';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -559,10 +560,24 @@ void main() {
   gl_FragColor = vec4(vec3(sum / wsum), 1.0);
 }`;
 
+// Store material response in the opaque HDR buffer's unused alpha. Values below
+// .5 identify the player for camera blur. Preserve any existing facade/road hooks.
+function tagSurface(mat: THREE.Material, response: string, hero = false): void {
+  const hook = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.customProgramCacheKey = () => key + response + hero;
+  mat.onBeforeCompile = (shader, renderer) => {
+    hook.call(mat, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+      `#include <opaque_fragment>\ngl_FragColor.a = ${hero ? '0.4' : '1.0'} - (${response});`);
+  };
+}
+
 const ATMOSPHERE_FRAG = /* glsl */`
 uniform sampler2D tDiffuse;
 uniform sampler2D tDepth;
 uniform sampler2D tShafts;
+uniform mat4 uProj;
+uniform bool uSSR;
 uniform sampler2D tAo;
 uniform float uAoStrength;
 uniform mat4 uProjInv;
@@ -573,6 +588,29 @@ uniform vec3 uSunScatter;
 uniform float uFogDensity;
 uniform vec3 uShaftColor;
 varying vec2 vUv;
+// Short view-space rays. Misses leave the existing environment lighting intact.
+vec3 reflectedScene(vec3 p, vec3 n, vec3 base, float weight) {
+  vec3 dir = reflect(normalize(p), n);
+  float prev = 0.;
+  for (int i = 1; i <= 12; ++i) {
+    float t = .16 * float(i*i);
+    vec3 q = p + n * .055 + dir*t;
+    if (q.z > -.3) break;
+    vec4 clip = uProj * vec4(q, 1.);
+    vec2 uv = clip.xy / clip.w * .5 + .5;
+    vec2 edge = min(uv, 1.-uv);
+    if (min(edge.x, edge.y) < .001) break;
+    float d = texture2D(tDepth,uv).r;
+    float sceneZ = uProj[3][2] / (2.*d - 1. + uProj[2][2]);
+    float gap = -q.z - sceneZ;
+    if (gap > 0. && prev <= 0. && gap < .28 + .28*float(i)) {
+      float fade = smoothstep(.0,.09,min(edge.x,edge.y)) * (1.-smoothstep(13.,24.,t));
+      return mix(base,min(texture2D(tDiffuse,uv).rgb,vec3(6.)),weight*fade);
+    }
+    prev = gap;
+  }
+  return base;
+}
 void main() {
   vec4 src = texture2D(tDiffuse, vUv);
   vec3 col = src.rgb;
@@ -583,6 +621,11 @@ void main() {
     vec4 clip = vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     vec4 vp = uProjInv * clip;
     vp /= vp.w;
+    vec3 normal = normalize(cross(dFdx(vp.xyz), dFdy(vp.xyz)));
+    float response = (src.a < .5 ? .4 : 1.) - src.a;
+    if (uSSR && response > .015 && -vp.z < 75.) {
+      col = reflectedScene(vp.xyz, normal, col, response * (1.-smoothstep(45.,75.,-vp.z)));
+    }
     vec3 ray = (uViewInv * vec4(vp.xyz, 1.0)).xyz - uCamPos;
     float dist = length(ray);
     vec3 rd = ray / max(dist, 1e-4);
@@ -654,6 +697,7 @@ class AtmospherePass extends Pass {
     this.uniforms = {
       tDiffuse: { value: null }, tDepth: { value: null }, tShafts: { value: this.blurRT.texture },
       tAo: { value: this.aoBlurRT.texture }, uAoStrength: { value: 0 },
+      uProj: { value: camera.projectionMatrix }, uSSR: { value: false },
       uProjInv: { value: new THREE.Matrix4() }, uViewInv: { value: new THREE.Matrix4() },
       uCamPos: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunScatter: { value: new THREE.Color(0, 0, 0) }, uFogDensity: { value: 0.001 },
@@ -897,6 +941,8 @@ export class Renderer {
   private readonly skyMat: THREE.ShaderMaterial;
   private readonly envSkyMat: THREE.ShaderMaterial;
   private atmoPass: AtmospherePass | null = null;
+  private motionBlur: MotionBlurPass | null = null;
+  private lensFlare: LensFlarePass | null = null;
   private readonly hemi: THREE.HemisphereLight;
   private readonly sun: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
@@ -1251,6 +1297,32 @@ export class Renderer {
         const atmo = new AtmospherePass(this.camera);
         if (params.get('ao') === '0') atmo.aoEnabled = false;
         composer.addPass(atmo);
+        if (this.quality === 'high') {
+          atmo.uniforms.uSSR.value = params.get('ssr') !== '0';
+          tagSurface(this.city.roadMat, '0.28 * (1.0 - smoothstep(.4,.72,roughness))');
+          this.city.group.traverse(o => {
+            if (!(o instanceof THREE.Mesh)) return;
+            if (o.name === 'buildings' || o.name === 'landmarks-facade') tagSurface(o.material, '.23 * (1. - smoothstep(.08,.32,roughnessFactor))');
+            if (o.name === 'landmarks-glass') tagSurface(o.material, '.28');
+          });
+          const tagged = new Set<THREE.Material>();
+          const tag = (m: THREE.Material, hero: boolean) => {
+            if (tagged.has(m) || m.transparent) return;
+            tagged.add(m);
+            tagSurface(m, m instanceof THREE.MeshPhysicalMaterial ? 'mix(.33,.16,smoothstep(.08,.3,roughness))' : '0.', hero);
+          };
+          this.playerCar.root.traverse(o => {
+            if (o instanceof THREE.Mesh) tag(o.material, true);
+          });
+          for (const g of this.trafficGroups) {
+            tag(g.body.material as THREE.Material, false);
+            tag(g.glass.material as THREE.Material, false);
+          }
+          this.motionBlur = new MotionBlurPass(this.camera);
+          composer.addPass(this.motionBlur);
+        }
+        this.lensFlare = new LensFlarePass(this.camera);
+        composer.addPass(this.lensFlare);
         this.atmoPass = atmo;
       }
       this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.55, 0.8);
@@ -1433,6 +1505,8 @@ export class Renderer {
     if (this.fixedQuality) return;
     if (this.quality === 'high') {
       this.quality = 'medium';
+      if (this.motionBlur) this.motionBlur.enabled = false;
+      if (this.atmoPass) this.atmoPass.uniforms.uSSR.value = false;
       this.dprCap = 1.25;
       this.renderer.shadowMap.enabled = true;
       this.perfWarmup = 0; this.perfAccum = 0; this.perfFrames = 0;
@@ -2118,6 +2192,10 @@ export class Renderer {
     // Keep the sun shadow frustum centred on the hero car.
     const car = game.car;
     const sunDir = this.currentTheme?.sunDir || _v4.set(0.4, 0.7, 0.3);
+    if (this.lensFlare) {
+      const lit = this.currentTheme && this.currentTheme.sunIntensity > 0.05 ? 1 : 0;
+      this.lensFlare.setSun(sunDir, this.sun.color, lit * (this.isStorm ? 0.25 : 1) * Math.min(1, Math.max(0, sunDir.y) * 3));
+    }
     this.sun.position.set(car.x + sunDir.x * 130, Math.max(40, sunDir.y * 150), car.y + sunDir.z * 130);
     this.sun.target.position.set(car.x, 0, car.y);
     this.sun.target.updateMatrixWorld();
@@ -2651,6 +2729,7 @@ export class Renderer {
     this.trailGlowTex.dispose();
     this.trailBlobTex.dispose();
     this.envTarget.rt?.dispose();
+    for (const pass of this.composer?.passes ?? []) pass.dispose();
     this.composer?.dispose?.();
     // Do not force-lose the context: the same canvas is reused when the player starts another city.
     this.renderer.dispose();

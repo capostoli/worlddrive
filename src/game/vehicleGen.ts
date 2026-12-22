@@ -24,6 +24,7 @@ const WHITE: RGB = [1, 1, 1];
 export const C = {
   white: [1, 1, 1] as RGB,
   chrome: [0.86, 0.88, 0.9] as RGB,
+  chromeDark: [0.5, 0.52, 0.55] as RGB,
   gloss: [0.022, 0.024, 0.027] as RGB,
   satin: [0.05, 0.053, 0.058] as RGB,
   plastic: [0.045, 0.047, 0.05] as RGB,
@@ -31,6 +32,8 @@ export const C = {
   under: [0.02, 0.02, 0.022] as RGB,
   amber: [1.0, 0.42, 0.03] as RGB,
   red: [0.75, 0.03, 0.03] as RGB,
+  /** Tinted tail-lamp lens: a deep red that still mirrors the sky. */
+  lensRed: [0.2, 0.01, 0.012] as RGB,
   clear: [0.92, 0.94, 0.96] as RGB,
   alloy: [0.74, 0.76, 0.79] as RGB,
   alloyDark: [0.2, 0.21, 0.23] as RGB,
@@ -1246,6 +1249,177 @@ export class CarBuilder {
 }
 
 /* ---------------------------------------------------------------------- *
+ *  Lamp clusters                                                         *
+ *  A lamp is described by its lower and upper edge in wall coordinates   *
+ *  (s, y). Internals are placed in lamp coordinates: t runs 0..1 along    *
+ *  the lamp, v runs 0..1 from the lower to the upper edge, so one layout  *
+ *  fits every body style.                                                 *
+ * ---------------------------------------------------------------------- */
+
+interface LampShape {
+  lo: P2[]; hi: P2[];
+  /** Mean length of the two edges / mean height of the lamp. */
+  len: number; hgt: number;
+  at(t: number, v: number): P2;
+}
+
+function lampShape(lower: readonly P2[], upper: readonly P2[]): LampShape {
+  const dense = (keys: readonly P2[]): { pts: P2[]; len: number } => {
+    const d = smoothOpen(keys, 5);
+    const acc: number[] = [0];
+    for (let i = 1; i < d.length; i++) acc.push(acc[i - 1] + Math.hypot(d[i][0] - d[i - 1][0], d[i][1] - d[i - 1][1]));
+    const len = acc[acc.length - 1], n = 64, pts: P2[] = [];
+    let k = 0;
+    for (let i = 0; i <= n; i++) {
+      const s = (len * i) / n;
+      while (k < d.length - 2 && acc[k + 1] < s) k++;
+      const f = clamp((s - acc[k]) / Math.max(1e-9, acc[k + 1] - acc[k]), 0, 1);
+      pts.push([lerp(d[k][0], d[k + 1][0], f), lerp(d[k][1], d[k + 1][1], f)]);
+    }
+    return { pts, len };
+  };
+  const L = dense(lower), U = dense(upper), n = L.pts.length;
+  let h = 0;
+  for (let i = 0; i < n; i++) h += Math.hypot(U.pts[i][0] - L.pts[i][0], U.pts[i][1] - L.pts[i][1]);
+  return {
+    lo: L.pts, hi: U.pts, len: (L.len + U.len) * 0.5, hgt: h / n,
+    at(t, v) {
+      const f = clamp(t, 0, 1) * (n - 1), i = Math.min(n - 2, Math.floor(f)), u = f - i;
+      const a = L.pts[i], b = L.pts[i + 1], c = U.pts[i], d = U.pts[i + 1];
+      return [lerp(lerp(a[0], b[0], u), lerp(c[0], d[0], u), v), lerp(lerp(a[1], b[1], u), lerp(c[1], d[1], u), v)];
+    },
+  };
+}
+
+interface LampPatchOpts {
+  to: Bucket;
+  col?: RGB;
+  /** Height above the body surface (plus a bulge across the patch). */
+  off?: number; bulge?: number;
+  /** Offset as a function of the position inside the patch (overrides off / bulge). */
+  prof?: (t: number, v: number) => number;
+  step?: number;
+  /** Force the number of rows across the patch. */
+  rows?: number;
+  mirror?: boolean;
+}
+
+/** Structured patch of a lamp (t0..t1 along, v0..v1 across) that hugs the body with short chords. */
+function lampPatch(b: CarBuilder, L: LampShape, t0: number, t1: number, v0: number, v1: number, o: LampPatchOpts): void {
+  const step = o.step ?? 0.03;
+  const nt = Math.max(2, Math.ceil(((t1 - t0) * L.len) / step) + 1);
+  const nv = o.rows ?? Math.max(2, Math.ceil(((v1 - v0) * L.hgt) / step) + 1);
+  const pos = new Float32Array(nt * nv * 3);
+  const P = new Float64Array(6);
+  let ox = 0, oy = 0, oz = 0;
+  for (let i = 0; i < nt; i++) {
+    const t = lerp(t0, t1, i / (nt - 1));
+    for (let j = 0; j < nv; j++) {
+      const v = lerp(v0, v1, j / (nv - 1));
+      const q = L.at(t, v), w = (v - v0) / (v1 - v0);
+      const off = o.prof ? o.prof((t - t0) / (t1 - t0), w) : (o.off ?? 0.003) + (o.bulge ?? 0) * (1 - (2 * w - 1) * (2 * w - 1));
+      b.wallOff(q[0], q[1], off, P);
+      pos.set([P[0], P[1], P[2]], (i * nv + j) * 3);
+      ox += P[3]; oy += P[4]; oz += P[5];
+    }
+  }
+  const out: [number, number, number] = [ox, oy, oz];
+  const g = b.g[o.to], col = o.col || C.white;
+  g.grid(g, nt, nv, pos, { out, col });
+  if (o.mirror) {
+    for (let k = 2; k < pos.length; k += 3) pos[k] = -pos[k];
+    g.grid(g, nt, nv, pos, { out: [out[0], out[1], -out[2]], col });
+  }
+}
+
+/** Patch made of horizontal rows: each row runs from s0 to s1 at height y (openings with a shaped side). */
+function wallRows(b: CarBuilder, rows: readonly (readonly [number, number, number])[], nu: number, o: { to: Bucket; col?: RGB; off?: number; mirror?: boolean }): void {
+  const nv = rows.length, pos = new Float32Array(nu * nv * 3), P = new Float64Array(6);
+  let ox = 0, oy = 0, oz = 0;
+  for (let i = 0; i < nu; i++) {
+    const u = i / (nu - 1);
+    for (let j = 0; j < nv; j++) {
+      const [y, s0, s1] = rows[j];
+      b.wallOff(lerp(s0, s1, u), y, o.off ?? 0.002, P);
+      pos.set([P[0], P[1], P[2]], (i * nv + j) * 3);
+      ox += P[3]; oy += P[4]; oz += P[5];
+    }
+  }
+  const out: [number, number, number] = [ox, oy, oz];
+  const g = b.g[o.to], col = o.col || C.white;
+  g.grid(g, nu, nv, pos, { out, col });
+  if (o.mirror) {
+    for (let k = 2; k < pos.length; k += 3) pos[k] = -pos[k];
+    g.grid(g, nu, nv, pos, { out: [out[0], out[1], -out[2]], col });
+  }
+}
+
+/** Rows for wallRows: an opening between the centre line and a side outline, with rows at every corner height. */
+function openingRows(y0: number, y1: number, corners: readonly number[], halfW: (y: number) => number, fz: (z: number) => number, S: number): [number, number, number][] {
+  return fillSorted([y0, ...corners, y1], 0.03).map((y): [number, number, number] => [y, S, fz(halfW(y))]);
+}
+
+/** Round element (lens, badge) lying on the wall. */
+function wallDisc(b: CarBuilder, s: number, y: number, r: number, o: { to: Bucket; col?: RGB; off?: number; bulge?: number; seg?: number; rings?: number; mirror?: boolean }): void {
+  const n = o.seg ?? 8, pts: P2[] = [];
+  for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; pts.push([s + Math.cos(a) * r, y + Math.sin(a) * r]); }
+  b.decal(pts, { to: o.to, col: o.col, off: o.off ?? 0.006, bulge: o.bulge ?? 0, rings: o.rings ?? 1, mirror: o.mirror });
+}
+
+/** Faceted reflector cell: four flat facets dished towards the middle of the cell. */
+function lampCell(b: CarBuilder, L: LampShape, t0: number, t1: number, v0: number, v1: number, o: { to: Bucket; col: RGB; lo?: number; hi?: number; mirror?: boolean }): void {
+  const tm = (t0 + t1) * 0.5, vm = (v0 + v1) * 0.5, lo = o.lo ?? 0.0045, hi = o.hi ?? 0.0095;
+  for (const [ta, tb, tc] of [[t0, tm, 1], [tm, t1, 0]] as const) {
+    for (const [va, vb, vc] of [[v0, vm, 1], [vm, v1, 0]] as const) {
+      // the corner nearest the cell centre sits lowest
+      lampPatch(b, L, ta, tb, va, vb, { to: o.to, col: o.col, rows: 2, step: 1e9, mirror: o.mirror, prof: (t, v) => (t === tc && v === vc ? lo : hi) });
+    }
+  }
+}
+
+/** Tilted blade (grille / intake slat): its upper edge stands prouder than the lower one, so it catches the sky. */
+function wallBlade(b: CarBuilder, path: readonly P2[], w: number, offTop: number, offBot: number, o: { to: Bucket; col: RGB; step?: number; mirror?: boolean }): void {
+  const step = o.step ?? 0.03;
+  const pts: P2[] = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], c = path[i], n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / step));
+    for (let k = 1; k <= n; k++) pts.push([lerp(a[0], c[0], k / n), lerp(a[1], c[1], k / n)]);
+  }
+  const n = pts.length, pos = new Float32Array(n * 2 * 3), P = new Float64Array(6);
+  let ox = 0, oy = 0, oz = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(n - 1, i + 1)];
+    const dx = c[0] - a[0], dy = c[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    const px = (-dy / l) * w * 0.5, py = (dx / l) * w * 0.5;
+    // (s - p) is the lower edge when py > 0, i.e. when the path runs towards increasing s
+    const up = py > 0;
+    b.wallOff(pts[i][0] - px, pts[i][1] - py, up ? offBot : offTop, P); pos.set([P[0], P[1], P[2]], i * 6);
+    b.wallOff(pts[i][0] + px, pts[i][1] + py, up ? offTop : offBot, P); pos.set([P[0], P[1], P[2]], i * 6 + 3);
+    ox += P[3]; oy += P[4]; oz += P[5];
+  }
+  const out: [number, number, number] = [ox, oy, oz];
+  const g = b.g[o.to];
+  g.grid(g, n, 2, pos, { out, col: o.col });
+  if (o.mirror) {
+    for (let k = 2; k < pos.length; k += 3) pos[k] = -pos[k];
+    g.grid(g, n, 2, pos, { out: [out[0], out[1], -out[2]], col: o.col });
+  }
+}
+
+/** Projector module: chrome bezel, reflector dish and a lens dome, built in the wall frame at (s, y). */
+function lampModule(b: CarBuilder, s: number, y: number, r: number, o: { rim?: number; depth?: number; seg?: number; dish?: RGB; lens?: Bucket; mirror?: boolean } = {}): void {
+  const fr = b.wallFrame(s, y, 0), m2 = new THREE.Matrix4().multiplyMatrices(MIRROR_Z, fr);
+  const seg = o.seg ?? 16, rim = o.rim ?? 0.012, depth = o.depth ?? 0.008, rl = r * 0.58, zf = rim - depth;
+  const T = b.g.trim, H = b.g[o.lens || 'head'];
+  const lseg = Math.max(8, seg - 4);
+  for (const m of o.mirror ? [fr, m2] : [fr]) {
+    T.lathe([[rim - 0.004, r + 0.003], [rim, r], [rim, r * 0.86]], seg, m, C.chrome);
+    T.lathe([[rim, r * 0.86], [zf, rl]], seg, m, o.dish || C.chromeDark);
+    H.lathe([[zf, rl], [zf + depth * 0.8, rl * 0.7], [zf + depth * 1.15, 0.0004]], lseg, m, C.white);
+  }
+}
+
+/* ---------------------------------------------------------------------- *
  *  Wheels (axle along Z, outer face +Z, centred on the origin)           *
  * ---------------------------------------------------------------------- */
 
@@ -1436,7 +1610,7 @@ function dressHero(b: CarBuilder): void {
   shut([[rz(0.66), 1.0], [rz(0.66), 0.565]]);
   {
     const path: P2[] = [];
-    for (let k = 0; k <= 12; k++) { const a = (k / 12) * Math.PI * 2; path.push([sx(-1.84 + Math.cos(a) * 0.075), 0.8 + Math.sin(a) * 0.075]); }
+    for (let k = 0; k <= 20; k++) { const a = (k / 20) * Math.PI * 2; path.push([sx(-1.84 + Math.cos(a) * 0.075), 0.8 + Math.sin(a) * 0.075]); }
     b.ribbon(path, 0.006, { to: 'trim', col: C.gloss, off: 0.0016 });
   }
   // bonnet: sides + leading edge + cowl strip
@@ -1458,57 +1632,79 @@ function dressHero(b: CarBuilder): void {
   }
 
   /* --- front fascia --- */
-  b.decal([[S, 0.552], [fz(0.33), 0.552], [fz(0.37), 0.6], [fz(0.37), 0.69], [fz(0.33), 0.722], [S, 0.722]], { to: 'trim', col: C.gloss, off: 0.002, bulge: 0.002, rings: 6, mirror: true });
-  for (const y of [0.585, 0.637, 0.689]) {
-    b.ribbon([[fz(0.35), y], [S, y]], 0.014, { to: 'trim', col: C.chrome, off: 0.009, mirror: true });
-  }
-  b.ribbon([[fz(0.345), 0.558], [fz(0.375), 0.6], [fz(0.375), 0.69], [fz(0.345), 0.718]], 0.012, { to: 'trim', col: C.chrome, off: 0.009, mirror: true });
-  // badge
+  // grille: gloss-black opening, chrome frame, four tilted blades over a mesh of thin uprights, badge
   {
-    const p = b.wallPt(S, 0.637, 0.012);
-    T.cyl(0.042, 0.042, 0.01, 20, M(p[0], p[1], 0, 0, 0, Math.PI / 2), C.chrome);
-    T.cyl(0.03, 0.03, 0.012, 20, M(p[0] + 0.001, p[1], 0, 0, 0, Math.PI / 2), C.gloss);
+    const outline: P2[] = [[S, 0.552], [fz(0.33), 0.552], [fz(0.37), 0.6], [fz(0.37), 0.69], [fz(0.33), 0.722], [S, 0.722]];
+    const halfW = (y: number): number => (y < 0.6 ? lerp(0.33, 0.37, (y - 0.552) / 0.048) : y > 0.69 ? lerp(0.37, 0.33, (y - 0.69) / 0.032) : 0.37);
+    wallRows(b, openingRows(0.552, 0.722, [0.6, 0.69], halfW, fz, S), 14, { to: 'trim', col: C.gloss, off: 0.002, mirror: true });
+    for (let z = 0.055; z < 0.34; z += 0.055) b.ribbon([[fz(z), 0.56], [fz(z), 0.714]], 0.006, { to: 'trim', col: C.satin, off: 0.0055, mirror: true });
+    for (const y of [0.58, 0.619, 0.658, 0.697]) wallBlade(b, [[fz(halfW(y) - 0.014), y], [S, y]], 0.017, 0.011, 0.004, { to: 'trim', col: C.satin, mirror: true });
+    b.ribbon(outline, 0.012, { to: 'trim', col: C.chrome, off: 0.01, mirror: true });
+    // badge: a black boss with a chamfered chrome ring and a chrome diamond (all of it faces straight out,
+    // so the headlight spot that sits inside the nose cannot pick it out at night)
+    {
+      const fr = b.wallFrame(S, 0.637, 0);
+      T.lathe([[0.002, 0.047], [0.013, 0.047]], 18, fr, C.gloss);
+      T.lathe([[0.013, 0.047], [0.017, 0.042], [0.017, 0.034]], 18, fr, C.chrome);
+      T.lathe([[0.0145, 0.034], [0.0145, 0.0004]], 18, fr, C.gloss);
+      T.lathe([[0.0165, 0.017], [0.0165, 0.0004]], 4, fr, C.chrome);
+    }
   }
-  // lower intake
-  b.decal([[S, 0.295], [fz(0.5), 0.295], [fz(0.57), 0.35], [fz(0.53), 0.432], [S, 0.432]], { to: 'dark', col: C.gloss, off: 0.002, bulge: 0.002, rings: 6, mirror: true });
-  for (const y of [0.34, 0.39]) b.ribbon([[fz(0.5), y], [S, y]], 0.012, { to: 'trim', col: C.satin, off: 0.009, mirror: true });
+  // lower intake: black opening with a satin frame and three tilted blades
+  {
+    const outline: P2[] = [[S, 0.295], [fz(0.5), 0.295], [fz(0.57), 0.35], [fz(0.53), 0.432], [S, 0.432]];
+    const halfW = (y: number): number => (y < 0.35 ? lerp(0.5, 0.57, (y - 0.295) / 0.055) : lerp(0.57, 0.53, (y - 0.35) / 0.082));
+    wallRows(b, openingRows(0.295, 0.432, [0.35], halfW, fz, S), 20, { to: 'dark', col: C.well, off: 0.002, mirror: true });
+    for (let z = 0.1; z < 0.5; z += 0.1) b.ribbon([[fz(z), 0.3], [fz(z), 0.427]], 0.006, { to: 'trim', col: C.satin, off: 0.0055, mirror: true });
+    for (const y of [0.325, 0.364, 0.403]) wallBlade(b, [[fz(halfW(y) - 0.014), y], [S, y]], 0.016, 0.011, 0.004, { to: 'trim', col: C.satin, mirror: true });
+    b.ribbon(outline, 0.012, { to: 'trim', col: C.satin, off: 0.009, mirror: true });
+  }
   // side air curtains + fog lamps
-  b.decal([[fz(0.63), 0.31], [fz(0.79), 0.325], [fz(0.8), 0.45], [fz(0.66), 0.46]], { to: 'dark', col: C.gloss, off: 0.002, bulge: 0.002, rings: 5, mirror: true, smooth: 3 });
-  {
-    const p = b.wallPt(fz(0.715), 0.4, 0.004);
-    const fr = b.wallFrame(fz(0.715), 0.4, 0.006);
-    b.g.head.sphere(0.03, 12, 8, fr, C.white, true);
-    T.torus(0.034, 0.006, 6, 16, fr, C.chrome, true);
-    void p;
-  }
+  b.decal([[fz(0.63), 0.31], [fz(0.79), 0.325], [fz(0.8), 0.45], [fz(0.66), 0.46]], { to: 'dark', col: C.gloss, off: 0.002, bulge: 0.002, rings: 4, mirror: true, smooth: 3 });
+  lampModule(b, fz(0.715), 0.4, 0.03, { mirror: true, seg: 16 });
   // splitter lip
   b.ribbon([[fz(0.86), 0.262], [fz(0.5), 0.255], [S, 0.252]], 0.03, { to: 'dark', col: C.plastic, off: 0.004, mirror: true, smooth: 3 });
 
   /* --- headlights --- */
-  const hl: P2[] = [
-    [fz(0.4), 0.598], [fz(0.56), 0.59], [sx(1.99), 0.612], [sx(1.8), 0.662], [sx(1.735), 0.705],
-    [sx(1.8), 0.737], [sx(1.99), 0.73], [fz(0.56), 0.714], [fz(0.4), 0.702],
-  ];
-  b.decal(hl, { to: 'trim', col: C.gloss, off: 0.002, bulge: 0.002, rings: 6, smooth: 3, mirror: true });
-  b.ribbon([[fz(0.415), 0.693], [fz(0.56), 0.703], [sx(1.99), 0.719], [sx(1.79), 0.724]], 0.015, { to: 'head', off: 0.011, mirror: true, smooth: 3 });
-  b.ribbon([[fz(0.415), 0.607], [fz(0.56), 0.6], [sx(1.97), 0.62]], 0.011, { to: 'lens', col: C.amber, off: 0.011, mirror: true, smooth: 3 });
-  for (const [s, y, r] of [[sx(1.955), 0.662, 0.036], [sx(2.02), 0.655, 0.026]] as const) {
-    const fr = b.wallFrame(s, y, 0.004);
-    b.g.head.sphere(r, 14, 10, fr, C.white, true);
-    T.torus(r + 0.006, 0.006, 6, 18, fr, C.chrome, true);
+  // Black housing under a clear lens; behind it two projector modules, a row of reflector cells and the
+  // indicator, with the daytime-running strip along the top edge.
+  {
+    const hl = lampShape(
+      [[fz(0.405), 0.613], [fz(0.432), 0.5985], [fz(0.56), 0.59], [sx(1.99), 0.612], [sx(1.8), 0.662], [sx(1.735), 0.705]],
+      [[fz(0.405), 0.691], [fz(0.432), 0.7045], [fz(0.56), 0.714], [sx(1.99), 0.73], [sx(1.8), 0.737], [sx(1.735), 0.705]],
+    );
+    const lens = (t: number, v: number): number => 0.0035 + 0.0125 * Math.min(1 - (2 * v - 1) ** 4, 1 - (2 * t - 1) ** 10);
+    const step = 0.022;
+    lampPatch(b, hl, 0, 1, 0, 1, { to: 'trim', col: C.gloss, off: 0.002, bulge: 0.001, step, mirror: true });
+    lampPatch(b, hl, 0, 1, 0, 1, { to: 'glass', prof: lens, step, mirror: true });
+    lampPatch(b, hl, 0.03, 0.85, 0.8, 0.955, {
+      to: 'head', rows: 3, step, mirror: true,
+      prof: (t, v) => lens(lerp(0.03, 0.85, t), lerp(0.8, 0.955, v)) + 0.0015,
+    });
+    for (const [t, r, seg] of [[0.17, 0.031, 20], [0.335, 0.025, 16]] as const) {
+      const q = hl.at(t, 0.46);
+      lampModule(b, q[0], q[1], r, { mirror: true, seg });
+    }
+    for (let k = 0; k < 4; k++) lampCell(b, hl, 0.455 + k * 0.1, 0.535 + k * 0.1, 0.4, 0.74, { to: 'trim', col: C.chromeDark, mirror: true });
+    lampPatch(b, hl, 0.44, 0.9, 0.12, 0.27, { to: 'lens', col: C.amber, off: 0.0055, step: 0.03, mirror: true });
   }
 
   /* --- tail lights --- */
-  const tl: P2[] = [
-    [rz(0.36), 0.853], [rz(0.62), 0.843], [sx(-1.93), 0.863], [sx(-1.77), 0.905],
-    [sx(-1.745), 0.955], [sx(-1.93), 0.977], [rz(0.62), 0.987], [rz(0.36), 0.977],
-  ];
-  b.decal(tl, { to: 'trim', col: C.gloss, off: 0.002, bulge: 0.002, rings: 6, mirror: true });
-  b.ribbon([[rz(0.385), 0.955], [rz(0.62), 0.963], [sx(-1.93), 0.957], [sx(-1.79), 0.942]], 0.03, { to: 'tail', off: 0.011, mirror: true, smooth: 3 });
-  b.ribbon([[rz(0.385), 0.882], [rz(0.62), 0.874], [sx(-1.93), 0.888], [sx(-1.79), 0.905]], 0.02, { to: 'tail', off: 0.011, mirror: true, smooth: 3 });
-  b.ribbon([[sx(-1.8), 0.9], [sx(-1.785), 0.945]], 0.032, { to: 'tail', off: 0.011, mirror: true });
-  b.ribbon([[rz(0.4), 0.918], [rz(0.61), 0.918]], 0.02, { to: 'lens', col: C.amber, off: 0.011, mirror: true });
-  b.ribbon([[rz(0.4), 0.864], [rz(0.58), 0.858]], 0.012, { to: 'lens', col: C.clear, off: 0.011, mirror: true });
+  // Black bezel around a tinted red lens, with two red light guides, the indicator and the reversing lamp.
+  {
+    const tl = lampShape(
+      [[rz(0.36), 0.864], [rz(0.385), 0.851], [rz(0.62), 0.843], [sx(-1.93), 0.863], [sx(-1.77), 0.905], [sx(-1.745), 0.955]],
+      [[rz(0.36), 0.966], [rz(0.385), 0.979], [rz(0.62), 0.987], [sx(-1.93), 0.977], [sx(-1.745), 0.955]],
+    );
+    const step = 0.022;
+    lampPatch(b, tl, 0, 1, 0, 1, { to: 'trim', col: C.gloss, off: 0.002, bulge: 0.001, step, mirror: true });
+    lampPatch(b, tl, 0.025, 0.97, 0.07, 0.93, { to: 'trim', col: C.lensRed, off: 0.0035, bulge: 0.002, step, mirror: true });
+    lampPatch(b, tl, 0.045, 0.93, 0.66, 0.88, { to: 'tail', off: 0.008, bulge: 0.002, step, mirror: true });
+    lampPatch(b, tl, 0.045, 0.76, 0.12, 0.32, { to: 'tail', off: 0.008, bulge: 0.002, step, mirror: true });
+    lampPatch(b, tl, 0.06, 0.34, 0.42, 0.56, { to: 'lens', col: C.amber, off: 0.007, step: 0.03, mirror: true });
+    lampPatch(b, tl, 0.39, 0.64, 0.43, 0.55, { to: 'lens', col: C.clear, off: 0.007, step: 0.03, mirror: true });
+    for (let k = 0; k < 3; k++) lampCell(b, tl, 0.69 + k * 0.075, 0.745 + k * 0.075, 0.34, 0.64, { to: 'lens', col: C.red, lo: 0.0045, hi: 0.0085, mirror: true });
+  }
   b.ribbon([[rz(0.34), 0.94], [0, 0.94]], 0.016, { to: 'trim', col: C.chrome, off: 0.005, mirror: true });
   // reflectors + rear diffuser + exhausts
   b.ribbon([[rz(0.5), 0.45], [rz(0.72), 0.45]], 0.022, { to: 'lens', col: C.red, off: 0.004, mirror: true });
@@ -1517,9 +1713,11 @@ function dressHero(b: CarBuilder): void {
     T.cyl(0.04, 0.04, 0.13, 14, M(-2.1, 0.385, z, 0, 0, Math.PI / 2), C.chrome, true);
     D.cyl(0.031, 0.031, 0.134, 12, M(-2.102, 0.385, z, 0, 0, Math.PI / 2), C.well, true);
   }
-  // side markers
-  b.ribbon([[sx(1.58), 0.725], [sx(1.66), 0.728]], 0.03, { to: 'lens', col: C.amber, off: 0.003, mirror: true });
-  b.ribbon([[sx(-1.62), 0.79], [sx(-1.7), 0.79]], 0.03, { to: 'lens', col: C.red, off: 0.003, mirror: true });
+  // side markers: a dark base with the lens set into it
+  for (const [x, y, col] of [[1.62, 0.726, C.amber], [-1.66, 0.79, C.red]] as const) {
+    b.decal([[sx(x - 0.052), y - 0.02], [sx(x + 0.052), y - 0.02], [sx(x + 0.052), y + 0.02], [sx(x - 0.052), y + 0.02]], { to: 'trim', col: C.gloss, off: 0.002, rings: 1, mirror: true });
+    b.decal([[sx(x - 0.042), y - 0.012], [sx(x + 0.042), y - 0.012], [sx(x + 0.042), y + 0.012], [sx(x - 0.042), y + 0.012]], { to: 'lens', col, off: 0.0045, bulge: 0.002, rings: 1, mirror: true });
+  }
 
   /* --- mirrors, handles --- */
   {
@@ -1560,8 +1758,18 @@ function dressHero(b: CarBuilder): void {
       const xw = 0.775, yw = b.ghTopY(xw, (z0 + z1) * 0.5);
       T.box(0.02, 0.016, z1 - z0, M(xw, yw + 0.014, (z0 + z1) * 0.5, 0, 0, 0.55), C.gloss);
     }
-    // rear wiper
-    T.box(0.016, 0.014, 0.34, M(-2.12, b.ghTopY(-2.12, 0.05) + 0.012, 0.06, 0, 0, -0.85), C.gloss);
+    // rear wiper: a blade lying across the tailgate glass at a constant height, on a pivot at the glass base
+    {
+      const y0 = b.ghTopY(-2.12, 0.05);
+      const path: P2[] = [];
+      for (let z = -0.12; z <= 0.3001; z += 0.06) {
+        let lo = -2.24, hi = -1.98;
+        for (let k = 0; k < 20; k++) { const mid = (lo + hi) * 0.5; if (b.ghTopY(mid, z) > y0) hi = mid; else lo = mid; }
+        path.push([(lo + hi) * 0.5, z]);
+      }
+      b.ghRibbon(path, 0.018, { to: 'trim', col: C.gloss, off: 0.006 });
+      T.box(0.03, 0.02, 0.03, M(-2.2, b.ghTopY(-2.2, 0) + 0.008, 0), C.gloss);
+    }
   }
 
   /* --- interior --- */
@@ -1601,13 +1809,6 @@ interface CarDress {
   bonnet?: boolean;
 }
 
-function shrink(pts: readonly P2[], k: number): P2[] {
-  let cx = 0, cy = 0;
-  for (const p of pts) { cx += p[0]; cy += p[1]; }
-  cx /= pts.length; cy /= pts.length;
-  return pts.map(([s, y]) => [cx + (s - cx) * k, cy + (y - cy) * k]);
-}
-
 function dressCar(b: CarBuilder, d: CarDress): void {
   const o = b.out, S = o.S, xe = o.xFlankEnd, xr = o.xFlankStart;
   const sx = (x: number): number => o.sAtX(x);
@@ -1617,27 +1818,42 @@ function dressCar(b: CarBuilder, d: CarDress): void {
   const e = new Float64Array(2);
   const shut = (path: P2[], w = 0.009): void => b.ribbon(path, w, { to: 'trim', col: C.gloss, off: 0.002, mirror: true });
 
-  // lamps
+  // lamps: glossy housing, daytime-running strip and projector lenses in front, two red light guides behind
+  const step = 0.025;
   const [h0, h1] = d.headY;
-  const hl: P2[] = [[fz(d.headZ), h0 + 0.012], [fz(d.headZ + 0.16), h0], [sx(xe), h0 + 0.012], [sx(d.headX), h0 + 0.05],
-    [sx(d.headX), h1 - 0.045], [sx(xe), h1 - 0.008], [fz(d.headZ + 0.16), h1], [fz(d.headZ), h1 - 0.012]];
-  b.decal(hl, { to: 'trim', col: C.gloss, off: 0.003, bulge: 0.003, rings: 3, smooth: 2, mirror: true });
-  b.decal(shrink(hl, 0.72), { to: 'head', off: 0.006, rings: 3, smooth: 2, mirror: true });
+  const head = lampShape(
+    [[fz(d.headZ), h0 + 0.012], [fz(d.headZ + 0.16), h0], [sx(xe), h0 + 0.012], [sx(d.headX), h0 + 0.05]],
+    [[fz(d.headZ), h1 - 0.012], [fz(d.headZ + 0.16), h1], [sx(xe), h1 - 0.008], [sx(d.headX), h1 - 0.045]],
+  );
+  lampPatch(b, head, 0, 1, 0, 1, { to: 'glass', off: 0.003, bulge: 0.002, step, mirror: true });
+  lampPatch(b, head, 0.05, 0.86, 0.74, 0.94, { to: 'head', off: 0.008, step, mirror: true });
+  for (const [t, k] of [[0.26, 1], [0.45, 0.85], [0.62, 0.7]] as const) {
+    const q = head.at(t, 0.4);
+    wallDisc(b, q[0], q[1], (h1 - h0) * 0.2 * k, { to: 'head', off: 0.009, bulge: 0.002, seg: 10, rings: 2, mirror: true });
+  }
   const [t0, t1] = d.tailY;
-  const tl: P2[] = [[rz(d.tailZ), t0 + 0.012], [rz(d.tailZ + 0.2), t0], [sx(xr), t0 + 0.012], [sx(d.tailX), t0 + 0.045],
-    [sx(d.tailX), t1 - 0.045], [sx(xr), t1 - 0.008], [rz(d.tailZ + 0.2), t1], [rz(d.tailZ), t1 - 0.012]];
-  b.decal(tl, { to: 'trim', col: C.gloss, off: 0.003, bulge: 0.003, rings: 3, smooth: 2, mirror: true });
-  b.decal(shrink(tl, 0.74), { to: 'tail', off: 0.006, rings: 3, smooth: 2, mirror: true });
+  const tail = lampShape(
+    [[rz(d.tailZ), t0 + 0.012], [rz(d.tailZ + 0.2), t0], [sx(xr), t0 + 0.012], [sx(d.tailX), t0 + 0.045]],
+    [[rz(d.tailZ), t1 - 0.012], [rz(d.tailZ + 0.2), t1], [sx(xr), t1 - 0.008], [sx(d.tailX), t1 - 0.045]],
+  );
+  lampPatch(b, tail, 0, 1, 0, 1, { to: 'glass', off: 0.003, bulge: 0.002, step, mirror: true });
+  lampPatch(b, tail, 0.05, 0.93, 0.6, 0.9, { to: 'tail', off: 0.008, step, mirror: true });
+  lampPatch(b, tail, 0.05, 0.8, 0.1, 0.36, { to: 'tail', off: 0.008, step, mirror: true });
 
-  // grille, lower intake, plates
+  // grille (glossy panel, raised slats over thin uprights, frame, badge), lower intake, plates
   const [gz, g0, g1] = d.grille;
   if (gz > 0) {
-    b.decal([[S, g0], [fz(gz), g0], [fz(gz + 0.03), (g0 + g1) * 0.5], [fz(gz), g1], [S, g1]], { to: 'dark', col: C.gloss, off: 0.003, bulge: 0.003, rings: 3, mirror: true });
+    const outline: P2[] = [[S, g0], [fz(gz), g0], [fz(gz + 0.03), (g0 + g1) * 0.5], [fz(gz), g1], [S, g1]];
+    b.decal(outline, { to: 'glass', off: 0.003, rings: 2, mirror: true });
     const n = g1 - g0 > 0.16 ? 3 : 2;
+    for (let z = gz * 0.28; z < gz - 0.03; z += gz * 0.28) b.ribbon([[fz(z), g0 + 0.006], [fz(z), g1 - 0.006]], 0.006, { to: 'dark', off: 0.0055, mirror: true });
     for (let k = 0; k < n; k++) {
       const y = g0 + ((k + 0.5) / n) * (g1 - g0);
-      b.ribbon([[fz(gz - 0.01), y], [S, y]], 0.016, { to: 'trim', col: C.chrome, off: 0.007, mirror: true });
+      b.ribbon([[fz(gz - 0.012), y], [S, y]], 0.016, { to: 'dark', off: 0.007, mirror: true });
     }
+    b.ribbon(outline, 0.012, { to: 'trim', off: 0.009, mirror: true });
+    const p = b.wallPt(S, (g0 + g1) * 0.5, 0.012);
+    b.g.rim.cyl(0.036, 0.036, 0.008, 10, M(p[0], p[1], 0, 0, 0, Math.PI / 2), C.alloy);
   }
   const [iz, i0, i1] = d.intake;
   b.decal([[S, i0], [fz(iz), i0], [fz(iz + 0.05), (i0 + i1) * 0.5], [fz(iz), i1], [S, i1]], { to: 'dark', col: C.gloss, off: 0.003, bulge: 0.003, rings: 3, mirror: true });
@@ -1946,7 +2162,7 @@ const BUS: CarSpec = {
     return a;
   })(),
   faceAnchorsF: [0.8, 0.98], faceAnchorsR: [0.6, 0.95, 0.98],
-  wallZone: (side, x, z, _y, t) => {
+  wallZone: (side, _s, x, z, _y, t) => {
     if (t < 0.075) return 'dark';
     const band = t > 0.275 && t < 0.7;
     const bar = t > 0.455 && t < 0.485;
@@ -1976,11 +2192,24 @@ function dressBus(b: CarBuilder): void {
   const fz = (z: number): number => o.sAtZ(z, true);
   const T = b.g.trim, D = b.g.dark;
   // front lamps, grille, plate, wipers
-  b.decal([[fz(0.7), 0.58], [fz(1.0), 0.58], [fz(1.06), 0.66], [fz(0.98), 0.75], [fz(0.72), 0.75]], { to: 'trim', col: C.gloss, off: 0.003, rings: 3, mirror: true, smooth: 2 });
-  b.decal([[fz(0.74), 0.6], [fz(0.96), 0.6], [fz(1.0), 0.66], [fz(0.94), 0.73], [fz(0.76), 0.73]], { to: 'head', off: 0.006, rings: 3, mirror: true, smooth: 2 });
-  b.decal([[fz(1.0), 0.6], [fz(1.08), 0.62], [fz(1.07), 0.73], [fz(1.0), 0.73]], { to: 'lens', col: C.amber, off: 0.006, rings: 2, mirror: true });
-  b.decal([[S, 0.57], [fz(0.5), 0.57], [fz(0.56), 0.66], [fz(0.5), 0.79], [S, 0.79]], { to: 'dark', col: C.gloss, off: 0.003, rings: 3, mirror: true });
-  for (const y of [0.63, 0.72]) b.ribbon([[fz(0.48), y], [S, y]], 0.016, { to: 'trim', col: C.satin, off: 0.007, mirror: true });
+  const head = lampShape(
+    [[fz(0.7), 0.58], [fz(1.0), 0.58], [fz(1.06), 0.66]],
+    [[fz(0.72), 0.75], [fz(0.98), 0.75], [fz(1.06), 0.66]],
+  );
+  lampPatch(b, head, 0, 1, 0, 1, { to: 'glass', off: 0.003, bulge: 0.002, step: 0.06, mirror: true });
+  lampPatch(b, head, 0.06, 0.82, 0.72, 0.93, { to: 'head', off: 0.008, step: 0.06, mirror: true });
+  for (const t of [0.3, 0.56]) {
+    const q = head.at(t, 0.38);
+    wallDisc(b, q[0], q[1], 0.036, { to: 'head', off: 0.009, mirror: true });
+  }
+  {
+    const outline: P2[] = [[S, 0.57], [fz(0.5), 0.57], [fz(0.56), 0.66], [fz(0.5), 0.79], [S, 0.79]];
+    b.decal(outline, { to: 'glass', off: 0.003, rings: 2, mirror: true });
+    for (const y of [0.63, 0.72]) b.ribbon([[fz(0.48), y], [S, y]], 0.016, { to: 'dark', off: 0.007, mirror: true });
+    b.ribbon(outline, 0.012, { to: 'trim', off: 0.009, mirror: true });
+    const p = b.wallPt(S, 0.675, 0.012);
+    b.g.rim.cyl(0.04, 0.04, 0.008, 10, M(p[0], p[1], 0, 0, 0, Math.PI / 2), C.alloy);
+  }
   const pf = b.wallPt(S, 0.49, 0.01), pr = b.wallPt(0, 0.62, 0.01);
   D.box(0.02, 0.13, 0.5, M(pf[0], pf[1], 0), C.satin);
   D.box(0.02, 0.13, 0.5, M(pr[0], pr[1], 0), C.satin);
