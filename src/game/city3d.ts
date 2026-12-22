@@ -8,11 +8,13 @@ import {
   FACADE_STYLES, dominantRoadHeading, getCityArch, pickFacadeStyle, styleWallPalette, type CityArchStyle,
 } from './cityStyle';
 import { PedestrianSystem } from './streetLife';
+import { createWaterMaterial, Waterfront } from './waterfront';
 import { difference } from 'polygon-clipping';
 import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
 import type { LandmarkBatch } from './landmarks/kit';
 import { buildStreetFurniture, disposeStreetFurniture, type SignalController } from './streetFurniture';
 import { makeShopSignAtlas, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS } from './shopSigns';
+import { FACADE_VERT_PARS, FACADE_VERT_MAIN, FACADE_FRAG_PARS, FACADE_FRAG_COLOR, FACADE_FRAG_NORMAL, LAMP_FRAG_PARS, lampLightChunk, hookFacadeShader } from './facadeShader';
 
 export interface CityLook {
   day: boolean;
@@ -745,662 +747,6 @@ function addDrum(w: BGeo, cx: number, cz: number, radius: number, y0: number, y1
   }
 }
 
-/* ================================================================ Facade shader ================================================================ */
-
-const FACADE_VERT_PARS = /* glsl */`
-attribute vec4 aFacade;
-attribute vec4 aBldg;
-attribute vec2 aTangent;
-attribute vec2 aAux;
-varying vec4 vFacade;
-varying vec4 vBldg;
-varying vec3 vWPos;
-varying vec3 vTanV;
-varying vec2 vAux;
-`;
-
-const FACADE_VERT_MAIN = /* glsl */`
-vFacade = aFacade;
-vBldg = aBldg;
-vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-vTanV = normalize(normalMatrix * vec3(aTangent.x, 0.001, aTangent.y));
-vAux = aAux;
-`;
-
-const FACADE_FRAG_PARS = /* glsl */`
-varying vec4 vFacade;
-varying vec4 vBldg;
-varying vec3 vWPos;
-varying vec3 vTanV;
-varying vec2 vAux;
-uniform float uNight;
-uniform float uSnow;
-uniform float uWinGlow;
-uniform float uBump;
-uniform vec3 uShopA;
-uniform vec3 uShopB;
-uniform vec3 uShopC;
-uniform vec3 uShopD;
-uniform sampler2D uShopAtlas;
-uniform vec2 uShopGrid;
-uniform vec3 uCanyon;
-uniform float uCanyonAmt;
-// Set per fragment: how strongly glass should reflect the street canyon instead of the open sky.
-float wdCanyonMix = 0.0;
-
-float wdHash21(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float wdHash11(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
-float wdNoise2(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(wdHash21(i), wdHash21(i + vec2(1.0, 0.0)), f.x), mix(wdHash21(i + vec2(0.0, 1.0)), wdHash21(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float wdFbm2(vec2 p) {
-  float v = 0.0; float a = 0.5;
-  for (int i = 0; i < 4; i++) { v += a * wdNoise2(p); p = p * 2.03 + vec2(7.1, 3.7); a *= 0.5; }
-  return v;
-}
-float wdRect(float x, float lo, float hi, float aa) {
-  return smoothstep(lo - aa, lo + aa, x) * (1.0 - smoothstep(hi - aa, hi + aa, x));
-}
-
-/**
- * Interior mapping: trace the view ray through a virtual room behind the glass.
- * p      entry point on the glass plane, metres inside the room cell
- * slope  lateral metres travelled per metre of depth
- * size   room width / height in metres, depth  room depth in metres
- * rid    per-room random, shop / office  1.0 for retail units / open-plan offices
- * Returns the lit albedo of the surface that was hit; lamp = brightness of light fittings on it (0..1).
- */
-vec3 wdRoom(vec2 p, vec2 slope, vec2 size, float depth, float rid, float shop, float office, out float lamp) {
-  vec2 s = slope + vec2(slope.x >= 0.0 ? 1e-4 : -1e-4, slope.y >= 0.0 ? 1e-4 : -1e-4);
-  vec2 t = mix(-p, size - p, step(0.0, s)) / s;
-  float tz = min(min(t.x, t.y), depth);
-  vec2 hp = p + slope * tz;
-  float back = step(depth - 1e-3, tz);
-  float xw = step(t.x, t.y) * (1.0 - back);
-  float yw = (1.0 - back) * (1.0 - xw);
-  float floorHit = yw * step(slope.y, 0.0);
-  float ceilHit = yw - floorHit;
-
-  vec3 paint = mix(vec3(0.80, 0.76, 0.69), vec3(0.70, 0.73, 0.76), fract(rid * 7.13));
-  vec3 alb = paint;
-  lamp = 0.0;
-  if (back > 0.5) {
-    if (shop > 0.5) {
-      // Shelving: rows of product blocks above a dark kick plate.
-      float ry = hp.y / 0.46;
-      float row = floor(ry);
-      float sx = hp.x / 0.5 + row * 0.37;
-      vec3 goods = 0.5 + 0.5 * cos(6.2831 * (wdHash21(vec2(floor(sx), row) + rid * 91.0) + vec3(0.0, 0.33, 0.67)));
-      float shelfGap = smoothstep(0.05, 0.12, fract(ry)) * (1.0 - smoothstep(0.86, 0.95, fract(ry)));
-      float itemGap = smoothstep(0.04, 0.1, fract(sx));
-      alb = mix(vec3(0.16, 0.15, 0.14), mix(vec3(0.86, 0.84, 0.8), goods, 0.72) * (0.55 + 0.45 * itemGap), shelfGap);
-      alb = mix(alb, vec3(0.2, 0.19, 0.18), 1.0 - smoothstep(0.0, 0.35, hp.y));
-    } else if (office > 0.5) {
-      // Open-plan office: far partition wall with a door and a run of cabinets.
-      float door = step(abs(hp.x - size.x * (0.25 + 0.5 * fract(rid * 5.3))), 0.45) * step(hp.y, 2.05);
-      alb = mix(paint * 0.9, vec3(0.34, 0.27, 0.2), door);
-      alb = mix(alb, vec3(0.5, 0.52, 0.54), step(hp.y, 0.75) * (1.0 - door) * step(0.5, fract(hp.x / 0.9)));
-    } else {
-      // Residential: painted wall with a doorway, a picture and a low sideboard.
-      float door = step(abs(hp.x - size.x * (0.2 + 0.6 * fract(rid * 3.7))), 0.42) * step(hp.y, 2.0);
-      float frame = step(abs(hp.x - size.x * 0.62), 0.36) * step(abs(hp.y - 1.55), 0.26);
-      alb = mix(paint, vec3(0.3, 0.24, 0.18), door);
-      alb = mix(alb, mix(vec3(0.2, 0.25, 0.3), vec3(0.55, 0.4, 0.25), fract(rid * 17.0)), frame);
-      alb = mix(alb, vec3(0.36, 0.26, 0.18), step(hp.y, 0.8) * step(abs(hp.x - size.x * 0.8), 0.7) * (1.0 - door));
-    }
-  } else if (xw > 0.5) {
-    alb = paint * 0.86;
-    if (shop < 0.5 && office < 0.5) {
-      // A wardrobe or shelf unit against one side wall.
-      float side = slope.x > 0.0 ? 1.0 : 0.0;
-      alb = mix(alb, vec3(0.33, 0.25, 0.18), step(0.55, fract(rid * 9.1 + side * 0.5)) * step(tz, depth * 0.55) * step(hp.y, 1.9));
-    }
-  } else if (floorHit > 0.5) {
-    vec3 wood = mix(vec3(0.42, 0.3, 0.2), vec3(0.52, 0.39, 0.26), fract(rid * 23.0));
-    float board = smoothstep(0.02, 0.07, fract(hp.x / 0.14 + floor(tz / 1.2) * 0.37));
-    vec3 carpet = mix(vec3(0.34, 0.33, 0.32), vec3(0.28, 0.31, 0.36), fract(rid * 31.0));
-    vec3 tile = mix(vec3(0.72, 0.7, 0.66), vec3(0.6, 0.59, 0.57), step(0.5, fract(rid * 41.0)));
-    float grout = smoothstep(0.0, 0.04, min(min(fract(hp.x / 0.6), 1.0 - fract(hp.x / 0.6)), min(fract(tz / 0.6), 1.0 - fract(tz / 0.6))));
-    alb = mix(wood * (0.8 + 0.2 * board), carpet, office);
-    if (shop > 0.5) alb = tile * (0.82 + 0.18 * grout);
-  } else if (ceilHit > 0.5) {
-    alb = office > 0.5 ? vec3(0.62, 0.62, 0.6) : vec3(0.8, 0.79, 0.76);
-    if (office > 0.5) {
-      vec2 lf = abs(fract(vec2(hp.x / 1.8, tz / 2.4)) - 0.5);
-      lamp = step(lf.x, 0.17) * step(lf.y, 0.3);
-    } else if (shop > 0.5) {
-      lamp = smoothstep(0.13, 0.08, length(fract(vec2(hp.x / 1.3, tz / 1.6)) - 0.5));
-    } else {
-      lamp = smoothstep(0.2, 0.14, length(fract(vec2(hp.x / 2.2, tz / 2.2) + rid) - 0.5));
-    }
-  }
-  // Daylight falls off with depth from the window.
-  float fall = mix(1.0, 0.42, clamp(tz / depth, 0.0, 1.0));
-  lamp *= fall;
-  return alb * fall;
-}
-`;
-
-const FACADE_FRAG_COLOR = /* glsl */`
-#include <color_fragment>
-float wdWall = step(0.0, vFacade.x);
-float wdMetal = 0.0;
-float wdRough = 0.88;
-float wdRelief = 0.0;
-float wdGlass = 0.0;
-vec3 wdEmis = vec3(0.0);
-float wdBaseGrime = 0.0;
-float wdSeed = floor(vFacade.z * 16.0 + 0.5) / 16.0;
-vec3 wdRevealN = vec3(0.0);
-float wdRevealMix = 0.0;
-wdCanyonMix = 0.0;
-
-if (wdWall > 0.5) {
-  float wdU = vFacade.x;
-  float wdV = vFacade.y;
-  float wdStyle = floor(vFacade.w + 0.5);
-  float gH = max(2.4, vBldg.x);
-  float fH = max(2.2, vBldg.y);
-  float bayW = max(1.15, vBldg.z);
-  vec3 wdBase = diffuseColor.rgb;
-
-  float rs = wdHash11(wdSeed * 1.37 + 3.91);
-  float grain = wdFbm2(vec2(wdU * 1.45, wdV * 1.45) + wdSeed * 2.3);
-  float streak = wdFbm2(vec2(wdU * 0.55 + wdSeed * 4.0, wdV * 0.085));
-  float blotch = wdFbm2(vec2(wdU * 0.16 + wdSeed, wdV * 0.22));
-  float edgeW = max(fwidth(wdU), fwidth(wdV));
-
-  // ----------------------------- Wall material -----------------------------
-  vec3 wallCol = wdBase;
-  float wdJoint = 0.0;
-  vec3 wdFrameCol = vec3(0.86, 0.84, 0.78);
-  vec3 wdSillCol = wdBase * 1.08;
-  float wdShopStyle = (wdStyle > 1.5 && wdStyle < 2.5) ? 1.0 : 0.0; // curtain-wall lobby
-
-  if (wdStyle < 0.5) { // STONE — ashlar limestone
-    float courseH = 0.46;
-    float row = floor(wdV / courseH);
-    float cu = wdU / 0.92 + mod(row, 2.0) * 0.5;
-    vec2 cw = vec2(fwidth(cu), fwidth(wdV / courseH));
-    float dFade = 1.0 - smoothstep(0.28, 0.82, max(cw.x, cw.y));
-    float hLine = smoothstep(0.462, 0.496, abs(fract(wdV / courseH) - 0.5));
-    float vLine = smoothstep(0.48, 0.497, abs(fract(cu) - 0.5));
-    wdJoint = max(hLine, vLine * 0.6) * dFade;
-    float blockTone = wdHash21(vec2(floor(cu), row) + wdSeed * 3.0);
-    wallCol *= (0.93 + blockTone * 0.1) * (0.95 + grain * 0.1);
-    wallCol = mix(wallCol, wallCol * vec3(0.78, 0.75, 0.7), wdJoint * 0.36);
-  } else if (wdStyle < 1.5 || wdStyle > 6.5) { // BRICK / DARK BRICK
-    float bh = 0.078, bl = 0.235;
-    float row = floor(wdV / bh);
-    float bu = wdU / bl + mod(row, 2.0) * 0.5;
-    vec2 bf = vec2(fract(bu), fract(wdV / bh));
-    vec2 bw = vec2(fwidth(bu), fwidth(wdV / bh));
-    float dFade = 1.0 - smoothstep(0.16, 0.52, max(bw.x, bw.y));
-    float face = smoothstep(0.02, 0.06, min(bf.x, 1.0 - bf.x)) * smoothstep(0.05, 0.11, min(bf.y, 1.0 - bf.y));
-    face = mix(0.86, face, dFade);
-    float bvar = wdHash21(vec2(floor(bu), row) + wdSeed * 5.0);
-    vec3 brick = wdBase * (0.88 + bvar * 0.2) * (0.94 + grain * 0.11);
-    vec3 mortar = mix(wdBase * 0.66, vec3(0.5, 0.48, 0.45), 0.24) * (0.92 + grain * 0.1);
-    wallCol = mix(mortar, brick, face);
-    wdJoint = (1.0 - face) * 0.5 * dFade;
-  } else if (wdStyle < 2.5) { // GLASS curtain wall
-    wallCol = wdBase * 0.9;
-  } else if (wdStyle < 3.5) { // RIBBON concrete office
-    wallCol *= (0.88 + grain * 0.18) * (0.9 + blotch * 0.18);
-    wdJoint = smoothstep(0.465, 0.497, abs(fract(wdV / 1.28) - 0.5)) * 0.26 * (1.0 - smoothstep(0.02, 0.1, edgeW));
-  } else if (wdStyle < 4.5) { // STUCCO
-    wallCol *= (0.88 + grain * 0.2);
-    wallCol = mix(wallCol, wallCol * vec3(0.84, 0.81, 0.77), smoothstep(0.52, 0.78, blotch) * 0.3);
-    wdFrameCol = vec3(0.9, 0.88, 0.82);
-  } else if (wdStyle < 5.5) { // TILE / PANEL modern
-    vec2 tc = vec2(wdU / 1.3, wdV / 0.86);
-    vec2 tf = fract(tc); vec2 tw = fwidth(tc);
-    float dFade = 1.0 - smoothstep(0.25, 0.8, max(tw.x, tw.y));
-    float seam = (1.0 - smoothstep(0.012, 0.04, min(tf.x, 1.0 - tf.x))) + (1.0 - smoothstep(0.012, 0.04, min(tf.y, 1.0 - tf.y)));
-    seam = clamp(seam, 0.0, 1.0) * dFade;
-    wallCol *= (0.9 + wdHash21(floor(tc) + wdSeed * 3.1) * 0.13) * (0.94 + grain * 0.1);
-    wallCol = mix(wallCol, wdBase * 0.55, seam * 0.55);
-    wdJoint = seam * 0.28;
-    wdFrameCol = vec3(0.2, 0.23, 0.26);
-  } else { // CORRUGATED
-    float ribs = 0.5 + 0.5 * sin(wdU * 43.0);
-    wallCol *= 0.84 + ribs * 0.2;
-    wdJoint = ribs * 0.3;
-    wdMetal = 0.28;
-    wdFrameCol = vec3(0.24, 0.27, 0.3);
-  }
-
-  // Universal weather grime, rain streaks and splash-back near pavement.
-  wallCol *= 0.94 + streak * 0.11;
-  float grime = smoothstep(0.42, 0.9, streak * 0.62 + blotch * 0.45);
-  wallCol *= 1.0 - grime * 0.12;
-  wallCol *= mix(0.82, 1.0, smoothstep(0.0, 2.3, wdV));
-  wdBaseGrime = grime;
-  if (wdStyle < 0.5) wdFrameCol = wdBase * 1.02 + vec3(0.045);
-  if (wdStyle >= 0.5 && wdStyle < 1.5) wdFrameCol = mix(wdBase * 1.3, vec3(0.58, 0.54, 0.48), 0.56);
-  if (wdStyle > 6.5) wdFrameCol = mix(wdBase * 1.25, vec3(0.5, 0.47, 0.42), 0.5);
-  if (wdStyle > 3.5 && wdStyle < 4.5) wdFrameCol = wdBase * 0.95 + vec3(0.05);
-  if (wdStyle > 2.5 && wdStyle < 3.5) wdFrameCol = vec3(0.16, 0.19, 0.22);
-  if (wdStyle > 1.5 && wdStyle < 2.5) wdFrameCol = vec3(0.08, 0.1, 0.13);
-
-  // ----------------------------- Shared masks -----------------------------
-  float isShop = 1.0 - step(gH, wdV);
-  float cellX = 0.0; float cellY = 0.0;
-  float fx = 0.0; float fy = 0.0; float cellW = bayW; float floorH = fH;
-  float xmin = 0.26, xmax = 0.74, ymin = 0.2, ymax = 0.8;
-  float panesX = 2.0, panesY = 2.0;
-  float frameW = 0.055;
-
-  if (isShop > 0.5) {
-    cellW = (wdStyle > 1.5 && wdStyle < 2.5) ? max(3.6, bayW * 1.9) : max(3.3, bayW * 1.38);
-    floorH = gH;
-    float su = wdU / cellW + wdSeed * 0.37;
-    cellX = floor(su); fx = fract(su);
-    float sy = wdV / gH; fy = sy; cellY = 0.0;
-    xmin = wdShopStyle > 0.5 ? 0.035 : 0.06;
-    xmax = wdShopStyle > 0.5 ? 0.965 : 0.94;
-    ymin = wdShopStyle > 0.5 ? 0.07 : 0.12;
-    ymax = wdShopStyle > 0.5 ? 0.88 : 0.71;
-    panesX = 3.0;
-    panesY = 1.0;
-    frameW = 0.038;
-  } else {
-    float uyy = (wdV - gH) / fH;
-    cellY = floor(uyy); fy = fract(uyy);
-    float ux = wdU / bayW;
-    cellX = floor(ux); fx = fract(ux);
-    if (wdStyle < 0.5) { xmin = 0.27; xmax = 0.73; ymin = 0.15; ymax = 0.82; panesX = 2.0; panesY = 2.0; frameW = 0.038; }
-    else if (wdStyle < 1.5 || wdStyle > 6.5) { xmin = 0.27; xmax = 0.73; ymin = 0.24; ymax = 0.79; panesX = 2.0; panesY = 2.0; frameW = 0.044; }
-    else if (wdStyle < 2.5) { xmin = 0.035; xmax = 0.965; ymin = 0.26; ymax = 0.965; panesX = 2.0; panesY = 1.0; frameW = 0.016; }
-    else if (wdStyle < 3.5) { xmin = 0.03; xmax = 0.97; ymin = 0.33; ymax = 0.79; panesX = 4.0; panesY = 1.0; frameW = 0.016; }
-    else if (wdStyle < 4.5) { xmin = 0.26; xmax = 0.74; ymin = 0.17; ymax = 0.81; panesX = 2.0; panesY = 2.0; frameW = 0.04; }
-    else if (wdStyle < 5.5) { xmin = 0.2; xmax = 0.8; ymin = 0.25; ymax = 0.76; panesX = 2.0; panesY = 1.0; frameW = 0.026; }
-    else { xmin = 0.29; xmax = 0.71; ymin = 0.28; ymax = 0.74; panesX = 2.0; panesY = 1.0; frameW = 0.045; }
-  }
-
-  // Ground-floor shopfront joinery is usually dark anodised metal, with the odd painted-timber frontage.
-  float shopJoineryWhite = step(0.8, wdHash21(vec2(wdSeed * 5.0, 2.3)));
-  if (isShop > 0.5) {
-    wdFrameCol = mix(vec3(0.1, 0.115, 0.13), wdFrameCol * 0.82, wdShopStyle > 0.5 ? 1.0 : shopJoineryWhite * 0.8);
-    frameW = wdShopStyle > 0.5 ? 0.022 : 0.03;
-  }
-
-  // Anti-aliased window opening in the wall plane. Derivatives come from the continuous wall coordinates so
-  // they stay valid across cell boundaries.
-  float aaX = fwidth(wdU / cellW) * 0.72 + 0.0006;
-  float aaY = fwidth(wdV / floorH) * 0.72 + 0.0006;
-  // Collapse high-frequency facade detail into an averaged window pattern once a bay shrinks toward a few pixels —
-  // this is what keeps distant towers clean instead of turning into shimmering moiré.
-  float detailFade = 1.0 - smoothstep(0.055, 0.17, max(aaX * 1.05, aaY * 1.45));
-  float winMask = wdRect(fx, xmin, xmax, aaX) * wdRect(fy, ymin, ymax, aaY);
-
-  // ----------------------------- Parallax: reveals, frames, rooms -----------------------------
-  vec3 wdVv = normalize(vViewPosition);
-  vec3 wdNv = normalize(vNormal);
-  vec3 wdTv = normalize(vTanV - wdNv * dot(vTanV, wdNv));
-  vec3 wdBv = normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0));
-  float wdVz = max(dot(wdVv, wdNv), 0.09);
-  vec2 wdSlope = clamp(-vec2(dot(wdVv, wdTv), dot(wdVv, wdBv)) / wdVz, -5.0, 5.0);
-
-  float wdCurtain = (wdStyle > 1.5 && wdStyle < 2.5) ? 1.0 : 0.0;
-  float wdRevealD = (isShop > 0.5 ? 0.34 : mix(0.2, 0.05, wdCurtain)) * detailFade;
-  vec2 wdP0 = vec2(fx * cellW, fy * floorH);
-  vec2 wdOMin = vec2(xmin * cellW, ymin * floorH);
-  vec2 wdOMax = vec2(xmax * cellW, ymax * floorH);
-  vec2 wdS = wdSlope + vec2(wdSlope.x >= 0.0 ? 1e-4 : -1e-4, wdSlope.y >= 0.0 ? 1e-4 : -1e-4);
-  vec2 wdTEx = mix(wdOMin - wdP0, wdOMax - wdP0, step(0.0, wdS)) / wdS;
-  float wdZEx = min(wdTEx.x, wdTEx.y);
-  float wdReveal = clamp((wdRevealD - wdZEx) / max(fwidth(wdZEx), 1e-4) + 0.5, 0.0, 1.0) * step(0.002, wdRevealD);
-  wdRevealN = wdTEx.x < wdTEx.y ? -sign(wdSlope.x) * wdTv : -sign(wdSlope.y) * wdBv;
-  vec2 wdGp = wdP0 + wdSlope * wdRevealD;
-  vec2 gf = wdGp / vec2(cellW, floorH);
-
-  // Joinery on the recessed glass plane.
-  float mullHalf = (isShop > 0.5 ? 0.045 : 0.06);
-  float paneU = (gf.x - xmin) / max(0.001, xmax - xmin) * panesX;
-  float paneV = (gf.y - ymin) / max(0.001, ymax - ymin) * panesY;
-  float mAAx = aaX * panesX / max(0.001, xmax - xmin) * 0.75 + 0.002;
-  float mAAy = aaY * panesY / max(0.001, ymax - ymin) * 0.75 + 0.002;
-  float mullU = smoothstep(mullHalf - mAAx, mullHalf + mAAx, min(fract(paneU), 1.0 - fract(paneU)));
-  float mullV = smoothstep(mullHalf - mAAy, mullHalf + mAAy, min(fract(paneV), 1.0 - fract(paneV)));
-  float inner = wdRect(gf.x, xmin + frameW, xmax - frameW, aaX) * wdRect(gf.y, ymin + frameW, ymax - frameW, aaY);
-  float paneMask = inner * mullU * mullV;
-  // Distance LOD: instead of collapsing windows into a flat wall, blend to a simply-antialiased window rectangle.
-  float loWin = wdRect(fx, xmin + frameW * 1.4, xmax - frameW * 1.4, aaX * 1.9 + 0.003)
-              * wdRect(fy, ymin + frameW * 1.4, ymax - frameW * 1.4, aaY * 1.9 + 0.003);
-  paneMask = mix(loWin, paneMask, detailFade);
-
-  // The room behind the glass.
-  float hv = wdHash21(vec2(cellX + wdSeed * 31.0, cellY + wdSeed * 17.3 + rs * 7.0));
-  float hv2 = wdHash21(vec2(cellX * 1.7 + wdSeed * 11.0, cellY * 1.3 + wdSeed * 5.0 + 4.0));
-  float rid = wdHash21(vec2(cellX * 3.1 + wdSeed * 17.0, cellY * 5.3 + wdSeed * 29.0));
-  float wdOffice = (wdStyle > 1.5 && wdStyle < 3.5) ? 1.0 : 0.0;
-  float wdRoomDepth = isShop > 0.5 ? 7.5 : mix(4.3, 10.0, wdOffice);
-  vec3 roomAlb = vec3(0.42);
-  float roomLamp = 0.0;
-  if (winMask * paneMask > 0.002) {
-    roomAlb = wdRoom(wdGp, wdSlope, vec2(cellW, floorH), wdRoomDepth, rid, isShop, wdOffice, roomLamp);
-    roomAlb = mix(vec3(0.42), roomAlb, detailFade);
-    roomLamp *= detailFade;
-  }
-
-  // Shopfront security grille (one bay in ten has the shutter down).
-  float shopShut = 0.0;
-  if (isShop > 0.5 && wdShopStyle < 0.5) shopShut = step(0.9, wdHash21(vec2(cellX * 1.9 + wdSeed * 13.0, 4.1)));
-
-  // Interior seen through the glass: dim daylight by day, lamps by night.
-  vec3 glassTint = mix(vec3(0.84, 0.92, 0.90), vec3(0.72, 0.84, 0.93), wdCurtain);
-  float dayIn = mix(0.09, 0.02, uNight) * mix(1.0, 0.8 + hv2 * 0.4, detailFade);
-  vec3 interior = roomAlb * glassTint * dayIn;
-  float lampOn;
-  vec3 lampCol;
-  if (isShop > 0.5) {
-    lampOn = step(0.16, hv) * (1.0 - shopShut * 0.95);
-    lampCol = mix(vec3(1.0, 0.86, 0.66), vec3(0.86, 0.93, 1.0), step(0.62, hv2));
-  } else if (wdCurtain > 0.5) {
-    float grp = wdHash21(vec2(cellY * 0.71 + wdSeed * 5.0, floor(wdU / 9.0) + wdSeed * 3.0));
-    lampOn = step(0.7, grp) * step(0.3, hv);
-    lampCol = mix(vec3(0.82, 0.9, 1.0), vec3(1.0, 0.82, 0.6), step(0.55, hv));
-  } else {
-    lampOn = step(0.5, wdHash21(vec2(cellX * 1.37 + wdSeed * 19.0, cellY * 2.11 + wdSeed * 7.0)));
-    lampCol = mix(vec3(1.0, 0.74, 0.46), vec3(1.0, 0.88, 0.7), hv2);
-  }
-  // By day lamps barely register against daylight, except office ceiling panels that are always on.
-  float wdLampDay = isShop > 0.5 ? 0.1 : (wdOffice > 0.5 ? 0.3 : 0.05);
-  if (wdOffice > 0.5) lampOn = mix(0.75, lampOn, uNight);
-  vec3 roomEmis = roomAlb * lampCol * (0.5 + 1.9 * roomLamp) * lampOn * mix(wdLampDay, 1.0, uNight) * uWinGlow;
-
-  // Roller blinds on the glass plane (not on curtain walls).
-  float blindAmt = 0.0;
-  if (isShop < 0.5 && wdCurtain < 0.5) {
-    float blindRand = step(0.52, hv2) * detailFade;
-    float cover = 0.34 + step(0.6, hv) * 0.24;
-    float blindTop = ymax - cover * (ymax - ymin);
-    blindAmt = smoothstep(blindTop - 0.02, blindTop + 0.02, gf.y) * blindRand;
-  }
-
-  // Glass: a dark specular base (its reflectance comes from the environment) plus the interior as emission.
-  // Clear float glass reflects ~6-8% head-on and turns mirror-like at grazing angles; coated curtain walls ~30-40%.
-  vec3 specBase = mix(vec3(0.13, 0.14, 0.15), vec3(0.36, 0.48, 0.6), wdCurtain) * mix(1.0, 0.8 + hv * 0.4, detailFade);
-  float glassMetal = mix(0.25, 0.72, wdCurtain);
-  float glassRough = 0.045;
-  vec3 openDiff = mix(wdFrameCol * (0.86 + grain * 0.12), specBase, paneMask);
-  float openMetal = glassMetal * paneMask;
-  float openRough = mix(0.62, glassRough, paneMask);
-  openDiff = mix(openDiff, vec3(0.72, 0.7, 0.64) * (0.82 + hv * 0.3), blindAmt * paneMask);
-  openMetal *= 1.0 - blindAmt;
-  openRough = mix(openRough, 0.82, blindAmt * paneMask);
-  if (isShop > 0.5 && shopShut > 0.5) {
-    float slat = 0.72 + 0.28 * smoothstep(0.3, 0.5, abs(fract(gf.y * 38.0) - 0.5));
-    vec3 grilleCol = mix(vec3(0.3, 0.33, 0.37), vec3(0.5, 0.52, 0.54), hv * 0.55) * slat;
-    openDiff = mix(openDiff, grilleCol, paneMask * detailFade * 0.96);
-    openMetal = mix(openMetal, 0.34, paneMask * detailFade);
-    openRough = mix(openRough, 0.56, paneMask * detailFade);
-  }
-  // Window reveals: the masonry thickness around the opening, shaded by how deep the ray lands.
-  vec3 revealCol = wallCol * mix(0.92, 0.5, clamp(wdZEx / max(wdRevealD, 1e-3), 0.0, 1.0));
-  openDiff = mix(openDiff, revealCol, wdReveal);
-  openMetal *= 1.0 - wdReveal;
-  openRough = mix(openRough, 0.9, wdReveal);
-
-  // Sills / lintels on the wall plane (not on curtain walls or ribbon offices).
-  float sillMask = 0.0;
-  if (!(wdStyle > 1.5 && wdStyle < 3.5)) {
-    float sw = (isShop > 0.5) ? 0.022 : 0.065;
-    float sh = (isShop > 0.5) ? 0.018 : 0.036;
-    sillMask = wdRect(fx, xmin - sw, xmax + sw, aaX) * wdRect(fy, ymin - sh, ymin + 0.005, aaY) * detailFade;
-    float lintel = wdRect(fx, xmin - sw * 0.65, xmax + sw * 0.65, aaX) * wdRect(fy, ymax - 0.004, ymax + sh * 0.8, aaY) * detailFade;
-    wallCol = mix(wallCol, wdFrameCol * 0.92, lintel * 0.9);
-  }
-
-  // Shutters on stucco facades: outside each window, random per bay / floor.
-  float shutterMask = 0.0;
-  vec3 shutterColV = vec3(0.25, 0.37, 0.35);
-  if (wdStyle > 3.5 && wdStyle < 4.5 && isShop < 0.5) {
-    float shOn = step(0.56, wdHash21(vec2(wdSeed * 9.0, 3.1)));
-    float shL = wdRect(fx, xmin - 0.165, xmin - 0.025, aaX) * wdRect(fy, ymin, ymax, aaY);
-    float shR = wdRect(fx, xmax + 0.025, xmax + 0.165, aaX) * wdRect(fy, ymin, ymax, aaY);
-    float slat = 0.72 + 0.28 * smoothstep(0.35, 0.5, abs(fract(fy * 46.0) - 0.5));
-    shutterMask = clamp(shL + shR, 0.0, 1.0) * shOn * detailFade * slat;
-    float scHue = wdHash21(vec2(wdSeed * 3.0, 1.7));
-    shutterColV = mix(vec3(0.2, 0.34, 0.33), vec3(0.38, 0.33, 0.26), scHue);
-    shutterColV = mix(shutterColV, vec3(0.3, 0.39, 0.42), step(0.75, scHue));
-  }
-
-  // ----------------------------- Shopfront signage -----------------------------
-  float signMask = 0.0;
-  float signBandH = clamp(0.92 * cellW / 6.0 / gH, 0.085, 0.2);
-  float signY0 = 0.915 - signBandH;
-  vec2 signCellUv = vec2(clamp((fx - 0.04) / 0.92, 0.0, 1.0), clamp((fy - signY0) / signBandH, 0.0, 1.0));
-  float signIdx = floor(wdHash21(vec2(cellX * 1.31 + wdSeed * 17.0, 3.7)) * uShopGrid.x * uShopGrid.y);
-  vec2 signAtlasUv = vec2(
-    (mod(signIdx, uShopGrid.x) + signCellUv.x) / uShopGrid.x,
-    1.0 - (floor(signIdx / uShopGrid.x) + 1.0 - signCellUv.y) / uShopGrid.y
-  );
-  vec3 signTex = texture2D(uShopAtlas, signAtlasUv).rgb;
-  vec3 shopSignCol = signTex;
-  if (isShop > 0.5 && wdShopStyle < 0.5) {
-    signMask = wdRect(fx, 0.04, 0.96, aaX) * wdRect(fy, signY0, 0.915, aaY) * detailFade;
-  }
-
-  // ----------------------------- Main wall composite -----------------------------
-  vec3 finalWall = wallCol;
-  finalWall = mix(finalWall, wdSillCol * (0.94 + grain * 0.1), sillMask);
-  vec3 colMix = mix(finalWall, openDiff, winMask);
-  colMix = mix(colMix, shutterColV * (0.82 + grain * 0.25), shutterMask * 0.92);
-  // Signboard: a fascia carrying the shop's name from the sign atlas.
-  colMix = mix(colMix, signTex * (0.9 + grain * 0.12), signMask);
-
-  // Balconies (wrought iron): full-width at classic French floors, smaller rails elsewhere.
-  float balconyMask = 0.0;
-  if (isShop < 0.5 && (wdStyle < 0.5 || (wdStyle > 3.5 && wdStyle < 4.5))) {
-    float fl = cellY;
-    float fullBalcony = (wdStyle < 0.5) ? step(0.5, wdHash11(wdSeed + 1.0)) * (1.0 - step(0.5, mod(fl, 2.0))) : 0.0;
-    float smallRail = (fl > 0.5) ? 1.0 : 0.0;
-    float railY0 = ymin - 0.095, railY1 = ymin + 0.0;
-    if (fullBalcony > 0.5) {
-      balconyMask = wdRect(fy, railY0, railY1, aaY) * detailFade;
-    } else if (smallRail > 0.5 && wdStyle < 0.5) {
-      balconyMask = wdRect(fx, xmin - 0.07, xmax + 0.07, aaX) * wdRect(fy, railY0, railY1, aaY) * detailFade;
-    }
-    if (balconyMask > 0.001) {
-      float bars = smoothstep(0.38, 0.5, abs(fract(fx * 22.0) - 0.5));
-      float topRail = smoothstep(0.7, 0.9, (fy - railY0) / max(0.001, railY1 - railY0));
-      float ironDensity = clamp(0.25 + bars * 0.55 + topRail, 0.0, 1.0);
-      colMix = mix(colMix, vec3(0.07, 0.075, 0.08), balconyMask * ironDensity * 0.88);
-      wdMetal = mix(wdMetal, 0.55, balconyMask * ironDensity);
-    }
-  }
-
-  diffuseColor.rgb = colMix;
-
-  // Glass / metal / roughness computation.
-  float openAmt = winMask * (1.0 - wdReveal);
-  wdGlass = openAmt * paneMask * (1.0 - blindAmt);
-  wdMetal = mix(wdMetal, openMetal, winMask);
-  wdRough = mix(wdRough, openRough, winMask);
-  wdRough = mix(wdRough, 0.78, shutterMask);
-  wdRough = mix(wdRough, 0.66, signMask);
-  if (wdStyle > 5.9 && wdStyle < 6.5) wdMetal = max(wdMetal, 0.26);
-  wdRevealMix = wdReveal * winMask;
-  wdCanyonMix = wdGlass * uCanyonAmt;
-
-  // Interior light: daylight-lit room plus lamps.
-  wdEmis += (interior * (1.0 - blindAmt) + roomEmis) * openAmt * paneMask * (1.0 - shopShut * detailFade);
-  // Backlit shop signs at night.
-  wdEmis += signTex * signMask * uNight * 0.6;
-
-  // Shadow line under sills for depth.
-  float sillShadow = wdRect(fx, xmin - 0.05, xmax + 0.10, aaX) * wdRect(fy, ymin - 0.078, ymin - 0.036, aaY) * detailFade;
-  diffuseColor.rgb *= 1.0 - clamp(sillShadow - sillMask, 0.0, 1.0) * 0.32;
-
-  // Relief for the bump-normal pass (positive = proud of wall, negative = recessed). Wall masonry relief is
-  // masked out beneath glass and joinery — otherwise distant brick courses would shimmer like glitter through
-  // the low-roughness window reflections.
-  wdRelief = -wdJoint * 0.9 * (1.0 - winMask) * (1.0 - clamp(shutterMask + signMask, 0.0, 1.0));
-  wdRelief += sillMask * 0.9 + shutterMask * 0.42 + signMask * 0.8 + balconyMask * 0.33;
-  wdRelief *= detailFade;
-
-  // Snow catches on sills and ledges.
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.96), uSnow * 0.35 * (sillMask + winMask * wdReveal * 0.5) * (1.0 - wdGlass));
-} else {
-  // ----------------------------- Roofs and facade detail geometry -----------------------------
-  float dk = floor(vBldg.w + 0.5);
-  float roofKind = floor(vFacade.w + 0.5);
-  vec3 rc = diffuseColor.rgb;
-  vec2 rp = vWPos.xz;
-  float rn = wdFbm2(rp * 0.55 + 3.1);
-  if (dk > 0.5) {
-    if (dk < 1.5) {
-      // Awning fabric: vAux.x = metres across the awning, vAux.y = 0 at the wall .. 1 at the front edge.
-      float stripe = smoothstep(0.44, 0.56, abs(fract(vAux.x * 1.55) - 0.5) * 2.0);
-      vec3 cream = vec3(0.86, 0.82, 0.74);
-      rc = mix(rc, cream, stripe * 0.62) * (0.9 + 0.14 * wdNoise2(vAux * vec2(9.0, 30.0)));
-      rc *= mix(1.0, 0.8, smoothstep(0.82, 1.0, vAux.y));
-      wdRough = 0.86; wdMetal = 0.0;
-      wdRelief = stripe * 0.12;
-    } else if (dk < 2.5) {
-      // Sign face: vAux = atlas uv.
-      rc = texture2D(uShopAtlas, vAux).rgb * 0.92;
-      wdRough = 0.55; wdMetal = 0.0;
-      wdEmis += rc * uNight * 0.75;
-    } else if (dk < 3.5) {
-      // Painted metal plant (condensers, ducts, signboard frames) with vent louvres.
-      float louvre = smoothstep(0.3, 0.5, abs(fract((vWPos.x + vWPos.z) * 4.0 + vWPos.y * 2.0) - 0.5));
-      rc *= 0.82 + 0.18 * louvre;
-      wdRough = 0.5; wdMetal = 0.62;
-      wdRelief = louvre * 0.3;
-    } else if (dk < 4.5) {
-      // Parapet / plain masonry: wall colour with rain streaks, no openings.
-      float st = wdFbm2(vec2(vWPos.x + vWPos.z, vWPos.y * 0.22) * 0.9);
-      rc *= (0.9 + rn * 0.14) * (0.92 + st * 0.14);
-      rc *= mix(0.8, 1.0, smoothstep(0.0, 0.5, vWPos.y - floor(vWPos.y / 3.0) * 3.0));
-      wdRough = 0.9; wdMetal = 0.0;
-    } else if (dk < 5.5) {
-      // Ironwork (fire escapes, balcony rails).
-      wdRough = 0.55; wdMetal = 0.7;
-      rc *= 0.9 + rn * 0.2;
-    } else if (dk < 6.5) {
-      // Photovoltaic panel: vAux = panel uv.
-      vec2 cell = abs(fract(vAux * vec2(6.0, 10.0)) - 0.5);
-      float grid = smoothstep(0.42, 0.48, max(cell.x, cell.y));
-      rc = mix(rc, vec3(0.55, 0.57, 0.6), grid);
-      wdRough = 0.12; wdMetal = 0.5;
-    } else if (dk < 7.5) {
-      // Small light fitting: dark by day, glowing at night.
-      wdRough = 0.4; wdMetal = 0.1;
-      wdEmis += rc * uNight * 3.2;
-    } else {
-      // Iron railing (alpha-tested bars): vAux.x = metres along, vAux.y = 0 at the floor .. 1 at the top rail.
-      float bars = smoothstep(0.3, 0.4, abs(fract(vAux.x * 8.5) - 0.5));
-      float rail = step(vAux.y, 0.06) + step(0.93, vAux.y) + step(abs(vAux.y - 0.52), 0.022);
-      if (max(bars, rail) < 0.5) discard;
-      rc = vec3(0.07, 0.075, 0.08);
-      wdRough = 0.55; wdMetal = 0.7;
-    }
-  } else if (roofKind > 0.5 && roofKind < 1.5) {
-    // Standing-seam zinc / painted metal.
-    float rib = 0.5 + 0.5 * sin(rp.x * 26.0 + rp.y * 3.0);
-    float seam = smoothstep(0.42, 0.5, abs(fract(rp.x * 0.8 + rp.y * 0.03) - 0.5));
-    float fwR = fwidth(rp.x * 0.8);
-    seam *= 1.0 - smoothstep(0.08, 0.35, fwR);
-    rc *= (0.86 + rib * 0.15 + rn * 0.12) * (1.0 - seam * 0.45);
-    rc = mix(rc, rc * vec3(0.8, 0.84, 0.9), smoothstep(0.5, 0.8, rn) * 0.2);
-    wdRelief = (rib * 0.3 - seam * 0.9) * (1.0 - smoothstep(0.08, 0.35, fwR));
-    wdRough = 0.48; wdMetal = 0.42;
-  } else if (roofKind > 1.5 && roofKind < 2.5) {
-    // Clay pantile roof.
-    vec2 tuv = vec2(rp.x + rp.y, rp.y - rp.x);
-    float rowId = floor(tuv.x * 2.1);
-    float colId = floor(tuv.y * 3.5 + mod(rowId, 2.0) * 0.5);
-    vec2 tf = vec2(fract(tuv.x * 2.1), fract(tuv.y * 3.5 + mod(rowId, 2.0) * 0.5));
-    float wave = 0.5 + 0.5 * sin(tf.y * 6.2831 - 0.8);
-    float rowShadow = smoothstep(0.36, 0.5, abs(tf.x - 0.5));
-    float vvar = wdHash21(vec2(rowId, colId) + wdSeed * 3.0);
-    float aaT = 1.0 - smoothstep(0.18, 0.55, max(fwidth(tuv.x * 2.1), fwidth(tuv.y * 3.5)));
-    rc *= (0.8 + vvar * 0.32) * (0.82 + wave * 0.26) * (1.0 - rowShadow * 0.42 * aaT);
-    rc = mix(rc, rc * vec3(0.72, 0.67, 0.6), smoothstep(0.52, 0.85, rn) * 0.24);
-    wdRelief = (wave * 0.5 - rowShadow * 0.8) * aaT;
-    wdRough = 0.78; wdMetal = 0.02;
-  } else if (roofKind > 2.5) {
-    // Slate roof: overlapping courses.
-    vec2 suv = vec2(rp.x * 1.55 + rp.y * 0.4, rp.y * 1.55 - rp.x * 0.4);
-    float rowId = floor(suv.y * 2.2);
-    vec2 sf = vec2(fract(suv.x * 2.4 + mod(rowId, 2.0) * 0.5), fract(suv.y * 2.2));
-    float aaS = 1.0 - smoothstep(0.15, 0.5, max(fwidth(suv.x * 2.4), fwidth(suv.y * 2.2)));
-    float tileShade = smoothstep(0.07, 0.12, min(sf.x, 1.0 - sf.x) / 0.2) * 0.5 + smoothstep(0.05, 0.15, min(sf.y, 1.0 - sf.y));
-    float tv = wdHash21(vec2(floor(suv.x * 2.4 + mod(rowId, 2.0) * 0.5), rowId) + wdSeed);
-    rc *= (0.86 + tv * 0.24) * mix(0.78, 1.0, tileShade * aaS + (1.0 - aaS));
-    wdRelief = (tileShade - 0.6) * 0.5 * aaS;
-    wdRough = 0.62; wdMetal = 0.05;
-  } else {
-    // Flat tar & gravel roof.
-    rc *= 0.84 + rn * 0.34;
-    rc = mix(rc, rc * vec3(0.74, 0.72, 0.68), smoothstep(0.55, 0.85, wdFbm2(rp * 0.21)) * 0.42);
-    wdRelief = (rn - 0.5) * 0.25;
-    wdRough = 0.93; wdMetal = 0.0;
-  }
-  diffuseColor.rgb = rc;
-  if (dk < 2.5 || dk > 4.5) {
-    // Snow blanket (not on fabric, signs, masonry or ironwork).
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.97) * (0.93 + rn * 0.12), uSnow * (dk > 0.5 ? 0.55 : 0.88));
-    wdRough = mix(wdRough, 0.82, uSnow);
-  }
-}
-`;
-
-const FACADE_FRAG_NORMAL = /* glsl */`
-#include <normal_fragment_maps>
-{
-  vec3 wdN = normalize(normal);
-  if (wdRevealMix > 0.5) {
-    normal = normalize(wdRevealN);
-  } else if (wdWall > 0.5) {
-    vec3 wdT = vTanV - wdN * dot(vTanV, wdN);
-    float tl = dot(wdT, wdT);
-    if (tl > 1e-5) {
-      wdT *= inversesqrt(tl);
-      vec3 wdB = normalize(cross(wdN, wdT));
-      float dhx = dFdx(wdRelief);
-      float dhy = dFdy(wdRelief);
-      normal = normalize(wdN + wdT * (-dhx) * uBump + wdB * dhy * uBump);
-    }
-  }
-  // Geometric specular anti-aliasing: widen the lobe where the shading normal varies faster than a pixel.
-  vec3 wdNdx = dFdx(normal);
-  vec3 wdNdy = dFdy(normal);
-  float wdVar = min(0.5 * (dot(wdNdx, wdNdx) + dot(wdNdy, wdNdy)), 0.25);
-  roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + min(2.0 * wdVar, 0.2), 0.0, 1.0));
-}
-`;
-
-/* ================================================================ Street-lamp light map ================================================================ */
-
-/**
- * Thousands of street lamps cannot be real lights, so their pools are baked once into a top-down map that the
- * road, pavement and facade shaders sample by world position. (posExpr = GLSL expression for the world position.)
- */
-const LAMP_FRAG_PARS = /* glsl */`
-uniform sampler2D uLampMap;
-uniform float uLampSpan;
-uniform float uLampOn;
-uniform vec3 uLampColor;
-`;
-const lampLightChunk = (posExpr: string): string => /* glsl */`
-#include <lights_fragment_end>
-if (uLampOn > 0.001) {
-  float wdLl = texture2D(uLampMap, (${posExpr}).xz / uLampSpan + 0.5).r * (1.0 - smoothstep(3.5, 13.0, (${posExpr}).y));
-  vec3 wdLn = inverseTransformDirection(normal, viewMatrix);
-  reflectedLight.directDiffuse += uLampColor * (uLampOn * wdLl * (0.45 + 0.55 * max(wdLn.y, 0.0))) * BRDF_Lambert(diffuseColor.rgb);
-}
-`;
-
 /* ================================================================ Road surface shader ================================================================ */
 
 const ROAD_FRAG_COLOR = /* glsl */`
@@ -1464,6 +810,8 @@ export class CityScene {
   readonly playRadius: number;
   readonly seed: number;
   readonly pedestrians: PedestrianSystem;
+  /** Sea, surf and beach life (see waterfront.ts). */
+  waterfront: Waterfront | null = null;
   lampReach = 2.0;
 
   private readonly world: CityWorld;
@@ -1793,11 +1141,7 @@ export class CityScene {
     this.waterNormal = P.waterNormal;
     this.waterNormal.repeat.set(1, 1);
     const waterGeo = makeColoredGeo(waterPos, waterNormals, waterCol, waterUv, { aKind: { array: waterKinds, size: 1 } });
-    this.waterMat = new THREE.MeshPhysicalMaterial({
-      vertexColors: true, roughness: 0.07, metalness: 0.0,
-      normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.55, 0.55),
-      clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.7,
-    });
+    this.waterMat = createWaterMaterial({ normalMap: this.waterNormal });
     this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
     this.waterMesh.name = 'water';
     this.waterMesh.receiveShadow = true;
@@ -2302,7 +1646,7 @@ export class CityScene {
       const built = buildCityLandmarks(world);
       if (built) {
         this.landmarkBatch = built.batch;
-        built.batch.build(this.group, { shadows: true });
+        built.batch.build(this.group, { shadows: true, facadeUniforms: this.buildingUniforms, lampUniforms: this.lampUniforms });
       }
     }
 
@@ -2324,8 +1668,10 @@ export class CityScene {
     }
 
     /* ------------------------------ Sidewalk pedestrians ------------------------------ */
-    this.pedestrians = new PedestrianSystem(world, 96);
+    this.pedestrians = new PedestrianSystem(world, 96, { signals: this.signals, landmarks: this.resolvedLandmarks, detail: this.detail });
     this.group.add(this.pedestrians.group);
+    this.waterfront = new Waterfront(world, { detail: this.detail, cityId: world.raw.id });
+    this.group.add(this.waterfront.group);
 
     /* ------------------------------ Distant skyline across the river ------------------------------ */
     this.buildOuterSkyline();
@@ -2654,27 +2000,7 @@ export class CityScene {
       { aFacade: { array: w.fac, size: 4 }, aBldg: { array: w.bld, size: 4 }, aTangent: { array: w.tan, size: 2 }, aAux: { array: w.aux, size: 2 } },
     );
     const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.65 });
-    buildingMat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.buildingUniforms);
-      Object.assign(shader.uniforms, this.lampUniforms);
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${FACADE_VERT_PARS}`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${FACADE_VERT_MAIN}`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${FACADE_FRAG_PARS}\n${LAMP_FRAG_PARS}`)
-        .replace('#include <lights_fragment_end>', lampLightChunk('vWPos'))
-        .replace('#include <color_fragment>', FACADE_FRAG_COLOR)
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = wdRough;`)
-        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor = wdMetal;`)
-        .replace('#include <normal_fragment_maps>', FACADE_FRAG_NORMAL)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += wdEmis;`)
-        // Street-canyon reflections: glass facing the far side of the street mirrors buildings, not open sky.
-        .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
-          'return envMapColor.rgb * envMapIntensity;',
-          'return mix(envMapColor.rgb, uCanyon, wdCanyonMix * (1.0 - smoothstep(0.08, 0.6, reflectVec.y))) * envMapIntensity;',
-        ));
-    };
-    buildingMat.customProgramCacheKey = () => 'worlddrive-buildings-v3';
+    hookFacadeShader(buildingMat, this.buildingUniforms, this.lampUniforms, 'worlddrive-buildings-v3');
     this.buildingMat = buildingMat;
     const buildingMesh = new THREE.Mesh(buildingGeo, buildingMat);
     buildingMesh.name = 'buildings';
@@ -3315,6 +2641,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     // Facade uniforms.
     this.treeSnowUniform.value = snow ? 1 : 0;
     this.buildingUniforms.uNight.value = day ? 0 : 1;
+    this.landmarkBatch?.setGlow(day ? 0.22 : 1);
     this.buildingUniforms.uSnow.value = snow ? 1 : 0;
     this.buildingUniforms.uWinGlow.value = day ? 1.0 : condition === 'thunder' ? 0.95 : 0.82;
     this.buildingMat.roughness = 1.0;
@@ -3344,10 +2671,12 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     // Two scrolling water normal layers give a more organic, directional ripple.
     this.waterNormal.offset.set(time * 0.012, time * 0.019);
     if (focus && dt > 0) this.pedestrians.update(dt, focus);
+    this.waterfront?.update(dt, time, focus);
     if (dt > 0) this.signals?.update(time);
   }
 
   dispose(): void {
+    this.waterfront?.dispose(); this.waterfront = null;
     if (this.streetFurniture) { disposeStreetFurniture(this.streetFurniture); this.streetFurniture = null; }
     const geos = new Set<THREE.BufferGeometry>();
     const mats = new Set<THREE.Material>();

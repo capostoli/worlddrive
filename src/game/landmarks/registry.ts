@@ -29,15 +29,15 @@ export interface LandmarkDef {
 export const LANDMARKS: LandmarkDef[] = [
   // ------------------------------------------------------------ New York
   { id: 'times-square', city: 'new-york', name: 'Times Square', kind: 'square', snapshotId: 'times-square' },
-  { id: 'grand-central', city: 'new-york', name: 'Grand Central Terminal', kind: 'station', snapshotId: 'grand-central', clear: 92, yaw: 0 },
+  { id: 'grand-central', city: 'new-york', name: 'Grand Central Terminal', kind: 'station', snapshotId: 'grand-central', clear: 92, dx: 5.4, dy: 12.9, yaw: -0.506 },
   { id: 'empire-state', city: 'new-york', name: 'Empire State Building', kind: 'monument', snapshotId: 'empire-state', clear: [92, 78] },
   { id: 'chrysler-building', city: 'new-york', name: 'Chrysler Building', kind: 'tower', lat: 40.7516028, lon: -73.9753441, clear: 46, yaw: 0 },
   { id: 'nypl', city: 'new-york', name: 'New York Public Library', kind: 'library', lat: 40.7532, lon: -73.9822, clear: [62, 74], yaw: 0 },
 
   // ------------------------------------------------------------ Paris
-  { id: 'notre-dame', city: 'paris', name: 'Notre-Dame Cathedral', kind: 'cathedral', snapshotId: 'notre-dame', clear: [105, 55], yaw: -Math.PI / 2 },
-  { id: 'louvre', city: 'paris', name: 'The Louvre', kind: 'museum', snapshotId: 'louvre', clear: [110, 100], dx: -20, dy: 0, yaw: 0 },
-  { id: 'orsay', city: 'paris', name: "Musée d'Orsay", kind: 'museum', snapshotId: 'orsay', clear: [108, 82], yaw: 0 },
+  { id: 'notre-dame', city: 'paris', name: 'Notre-Dame Cathedral', kind: 'cathedral', snapshotId: 'notre-dame', clear: [78, 78], yaw: -Math.PI / 2 - 0.426 },
+  { id: 'louvre', city: 'paris', name: 'The Louvre', kind: 'museum', snapshotId: 'louvre', clear: [120, 105], dx: 48.4, dy: 51.6, yaw: -0.391 },
+  { id: 'orsay', city: 'paris', name: "Musée d'Orsay", kind: 'museum', snapshotId: 'orsay', clear: [112, 70], yaw: -0.433 },
   { id: 'sainte-chapelle', city: 'paris', name: 'Sainte-Chapelle', kind: 'chapel', lat: 48.8553933, lon: 2.3449941, clear: 32, yaw: -Math.PI / 2 },
   { id: 'centre-pompidou', city: 'paris', name: 'Centre Pompidou', kind: 'museum', lat: 48.8604964, lon: 2.3524221, clear: [55, 90], yaw: 0 },
 
@@ -53,7 +53,7 @@ export const LANDMARKS: LandmarkDef[] = [
   { id: 'ichigokan', city: 'tokyo', name: 'Mitsubishi Ichigokan Museum', kind: 'museum', snapshotId: 'ichigokan', clear: 36, yaw: 0 },
   { id: 'kabukiza', city: 'tokyo', name: 'Kabukiza Theatre', kind: 'theatre', snapshotId: 'kabukiza', clear: 42, yaw: 0 },
   { id: 'imperial-palace', city: 'tokyo', name: 'Imperial Palace Nijubashi Bridge', kind: 'bridge', lat: 35.6802215, lon: 139.7535986, clear: 26, yaw: Math.PI / 2 },
-  { id: 'ginza-wako', city: 'tokyo', name: 'Ginza Wako', kind: 'clocktower', lat: 35.6717352, lon: 139.7650070, clear: 27, yaw: Math.PI },
+  { id: 'ginza-wako', city: 'tokyo', name: 'Ginza Wako', kind: 'clocktower', lat: 35.6717352, lon: 139.7650070, clear: 27, dx: 2.75, dy: 17.1, yaw: 0.86 },
 
   // ------------------------------------------------------------ Sydney
   { id: 'opera-house', city: 'sydney', name: 'Sydney Opera House', kind: 'opera-house', snapshotId: 'opera-house', clear: [72, 95], yaw: -Math.PI / 2 },

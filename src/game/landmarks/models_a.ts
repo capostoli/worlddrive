@@ -184,15 +184,16 @@ function balustrade(b: LandmarkBatch, x0: number, z0: number, x1: number, z1: nu
 }
 
 /** Multi-face windowed tower tier (box + window grids on 4 faces + cornice). */
-function gridTier(b: LandmarkBatch, w: number, d: number, y0: number, h: number, wall: ColorIn, colsX: number, colsZ: number, rows: number, opts: { glass?: ColorIn; lit?: ColorIn; litChance?: number; pad?: number; capCol?: ColorIn; mx?: number; mz?: number; marginY?: number } = {}): void {
+function gridTier(b: LandmarkBatch, w: number, d: number, y0: number, h: number, wall: ColorIn, colsX: number, colsZ: number, rows: number, opts: { glass?: ColorIn; lit?: ColorIn; litChance?: number; pad?: number; capCol?: ColorIn; mx?: number; mz?: number; marginY?: number; style?: number } = {}): void {
   b.box('matte', wall, 0, y0, 0, w, h, d);
   const g = opts.glass ?? '#26313c', lit = opts.lit ?? '#ffdf9f', lc = opts.litChance ?? 0.22;
   const mx = opts.mx ?? 1.4, mz = opts.mz ?? 1.4, my = opts.marginY ?? 1.2;
   const cy = y0 + h / 2, pad = opts.pad ?? 0.24;
-  b.windows(0, cy, d / 2, w - mx * 2, h - my * 2, colsX, rows, 0, { glass: g, lit, litChance: lc, pad, offset: 0.05 });
-  b.windows(0, cy, -d / 2, w - mx * 2, h - my * 2, colsX, rows, Math.PI, { glass: g, lit, litChance: lc, pad, offset: 0.05 });
-  b.windows(w / 2, cy, 0, d - mz * 2, h - my * 2, colsZ, rows, Math.PI / 2, { glass: g, lit, litChance: lc * 0.8, pad, offset: 0.05 });
-  b.windows(-w / 2, cy, 0, d - mz * 2, h - my * 2, colsZ, rows, -Math.PI / 2, { glass: g, lit, litChance: lc * 0.8, pad, offset: 0.05 });
+  const st = { glass: g, lit, litChance: lc, pad, offset: 0.05, wall, style: opts.style };
+  b.windows(0, cy, d / 2, w - mx * 2, h - my * 2, colsX, rows, 0, st);
+  b.windows(0, cy, -d / 2, w - mx * 2, h - my * 2, colsX, rows, Math.PI, st);
+  b.windows(w / 2, cy, 0, d - mz * 2, h - my * 2, colsZ, rows, Math.PI / 2, st);
+  b.windows(-w / 2, cy, 0, d - mz * 2, h - my * 2, colsZ, rows, -Math.PI / 2, st);
   if (opts.capCol) b.box('matte', opts.capCol, 0, y0 + h - 0.7, 0, w + 0.9, 0.7, d + 0.9);
 }
 
@@ -491,12 +492,12 @@ function buildGrandCentral(b: LandmarkBatch): void {
     b.box('matte', '#3a3427', cx, 0.2, 25.12, 9.6, 0.55, 0.45);
     b.box('gloss', '#2c2a22', cx - 2.6, 0.75, 25.08, 3.3, 4.4, 0.3);
     b.box('gloss', '#2c2a22', cx + 2.6, 0.75, 25.08, 3.3, 4.4, 0.3);
-    b.box('emissive', '#c9963f', cx, 5.1, 25.08, 9.4, 0.7, 0.3);
+    b.box('glass', '#3a3226', cx, 5.1, 25.08, 9.4, 0.7, 0.3);
   }
   // paired colossal pilasters between arches (proud of the arch wall front)
   for (const px of [-12.2, 12.2]) {
     for (const off of [-1.15, 1.15]) {
-      b.box('matte', TRIM, px + off, 0, 26.25, 1.45, 27.1, 0.9);
+      b.cyl('matte', TRIM, px + off, 26.25, 0.8, 0.72, 1.6, 24.7, 14, { cap: false });
       b.box('matte', STONE_L, px + off, 26.6, 26.3, 1.95, 1.15, 1.1);
       b.box('matte', STONE_D, px + off, 0, 26.25, 1.85, 1.6, 1.2);
     }
@@ -587,10 +588,10 @@ function buildEmpireState(b: LandmarkBatch): void {
   // storefront glass and mezzanine window bands
   b.windows(-33, 3.2, 30.05, 46, 4.6, 12, 1, 0, { glass: '#222d37', lit: '#ffdca0', litChance: 0.45, pad: 0.1, offset: 0.04, seed: 11 });
   b.windows(33, 3.2, 30.05, 46, 4.6, 12, 1, 0, { glass: '#222d37', lit: '#ffdca0', litChance: 0.45, pad: 0.1, offset: 0.04, seed: 12 });
-  b.windows(0, 13.8, 30.05, 118, 12.0, 26, 3, 0, { glass: GLASS, lit: '#ffe1a8', litChance: 0.3, pad: 0.2, offset: 0.04, seed: 5 });
-  b.windows(0, 13.8, -30.05, 118, 12.0, 26, 3, Math.PI, { glass: GLASS, lit: '#ffe1a8', litChance: 0.3, pad: 0.2, offset: 0.04, seed: 6 });
-  b.windows(62.55, 13.6, 0, 54, 12.4, 12, 3, Math.PI / 2, { glass: GLASS, lit: '#ffe1a8', litChance: 0.28, pad: 0.2, offset: 0.04, seed: 7 });
-  b.windows(-62.55, 13.6, 0, 54, 12.4, 12, 3, -Math.PI / 2, { glass: GLASS, lit: '#ffe1a8', litChance: 0.28, pad: 0.2, offset: 0.04, seed: 8 });
+  b.windows(0, 13.8, 30.05, 118, 12.0, 34, 3, 0, { glass: GLASS, lit: '#ffe1a8', litChance: 0.3, pad: 0.24, offset: 0.04, seed: 5, wall: WALL[0] });
+  b.windows(0, 13.8, -30.05, 118, 12.0, 34, 3, Math.PI, { glass: GLASS, lit: '#ffe1a8', litChance: 0.3, pad: 0.24, offset: 0.04, seed: 6, wall: WALL[0] });
+  b.windows(62.55, 13.6, 0, 54, 12.4, 16, 3, Math.PI / 2, { glass: GLASS, lit: '#ffe1a8', litChance: 0.28, pad: 0.24, offset: 0.04, seed: 7, wall: WALL[0] });
+  b.windows(-62.55, 13.6, 0, 54, 12.4, 16, 3, -Math.PI / 2, { glass: GLASS, lit: '#ffe1a8', litChance: 0.28, pad: 0.24, offset: 0.04, seed: 8, wall: WALL[0] });
   // proud vertical piers on the 34th St front
   for (let i = -6; i <= 6; i++) {
     if (Math.abs(i) <= 2) continue;
@@ -604,7 +605,7 @@ function buildEmpireState(b: LandmarkBatch): void {
   for (const px of [-8.6, 0, 8.6]) {
     b.box('matte', '#6f6a60', px, 0, 30.62, 6.0, 15.4, 0.5);
     b.box('glass', '#1e2830', px, 0.4, 30.9, 4.6, 13.6, 0.25);
-    b.box('emissive', '#8a6a38', px, 1.0, 31.05, 3.4, 11.0, 0.12);
+    b.box('glass', '#3a2f1c', px, 1.0, 31.05, 3.4, 11.0, 0.12);
     for (let k = -1; k <= 1; k++) b.box('metal', '#b99c56', px + k * 1.15, 1.0, 31.13, 0.16, 11.0, 0.12);
     for (let k = 1; k <= 4; k++) b.box('metal', '#b99c56', px, 1.0 + k * 2.4, 31.13, 3.6, 0.16, 0.12);
   }
@@ -622,7 +623,7 @@ function buildEmpireState(b: LandmarkBatch): void {
   for (const pz of [-9, 9]) {
     b.box('matte', '#6f6a60', -62.65, 0, pz, 0.5, 15, 7.2);
     b.box('glass', '#1e2830', -62.92, 0.4, pz, 0.25, 13.2, 5.6);
-    b.box('emissive', '#8a6a38', -63.07, 1.0, pz, 0.12, 10.6, 4.0);
+    b.box('glass', '#3a2f1c', -63.07, 1.0, pz, 0.12, 10.6, 4.0);
   }
   b.box('metal', '#7c8188', -64.0, 6.3, 0, 2.8, 0.5, 30);
   b.box('emissive', '#c9a35c', -64.24, 6.18, 0, 2.0, 0.14, 27);
@@ -631,14 +632,14 @@ function buildEmpireState(b: LandmarkBatch): void {
   // ---- stepped tower tiers ----
   const tiers: [number, number, number, number, number, number, number, number][] = [
     // w, d, y0, y1, colsX, colsZ, rows, wallIdx
-    [85, 48, 25, 90, 14, 6, 7, 1],
-    [60, 40, 90, 160, 10, 4, 8, 2],
-    [42, 32, 160, 260, 8, 3, 11, 3],
-    [28, 24, 260, 330, 5, 2, 7, 4],
-    [18, 16, 330, 381, 3, 1, 5, 5],
+    [85, 48, 25, 90, 42, 23, 17, 1],
+    [60, 40, 90, 160, 30, 19, 18, 2],
+    [42, 32, 160, 260, 21, 15, 26, 3],
+    [28, 24, 260, 330, 14, 11, 18, 4],
+    [18, 16, 330, 381, 9, 7, 13, 5],
   ];
   tiers.forEach(([w, d, y0, y1, cx, cz, rows, wi], idx) => {
-    gridTier(b, w, d, y0, y1 - y0, WALL[wi], cx, cz, rows, { glass: GLASS, lit: '#ffe3ad', litChance: 0.24, pad: 0.2, capCol: TRIM, mx: 1.9, mz: 1.9, marginY: 1.6 });
+    gridTier(b, w, d, y0, y1 - y0, WALL[wi], cx, cz, rows, { glass: GLASS, lit: '#ffe3ad', litChance: 0.24, pad: 0.22, capCol: TRIM, mx: 1.9, mz: 1.9, marginY: 1.6, style: 8 });
     // metal spandrel band at the base of each tier + slender silver corner fins
     b.box('metal', METAL, 0, y0 + 0.1, 0, w + 0.5, 0.75, d + 0.5);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -698,14 +699,14 @@ function buildChrysler(b: LandmarkBatch): void {
   for (const px of [-10, 0, 10]) {
     b.box('metal', '#6d7076', px, 0, 21.55, 7.2, 12.6, 0.6);
     b.box('glass', '#1d2730', px, 0.4, 21.9, 5.6, 10.8, 0.2);
-    b.box('emissive', '#8f6d3a', px, 1.0, 22.02, 4.2, 8.4, 0.12);
+    b.box('glass', '#3a2f1c', px, 1.0, 22.02, 4.2, 8.4, 0.12);
     for (let k = -1; k <= 1; k++) b.box('metal', '#c9ad66', px + k * 1.3, 1.0, 22.09, 0.16, 8.4, 0.1);
   }
   b.box('metal', '#9aa0a6', 0, 11.6, 22.4, 22, 0.5, 2.4);
   b.box('emissive', '#cfd8e0', 0, 11.48, 22.7, 20, 0.12, 1.8);
   for (const pz of [-9, 9]) {
     b.box('glass', '#1d2730', 24.12, 0.4, pz, 0.2, 10.5, 6.2);
-    b.box('emissive', '#8f6d3a', 24.24, 1.0, pz, 0.12, 8.2, 4.6);
+    b.box('glass', '#3a2f1c', 24.24, 1.0, pz, 0.12, 8.2, 4.6);
   }
   b.windows(0, 22.0, 21.55, 40, 5.0, 14, 1, 0, { glass: GLASS, lit: '#ffe0a4', litChance: 0.3, pad: 0.22, offset: 0.04 });
   b.windows(0, 22.0, -21.55, 40, 5.0, 14, 1, Math.PI, { glass: GLASS, lit: '#ffe0a4', litChance: 0.3, pad: 0.22, offset: 0.04 });
@@ -715,14 +716,14 @@ function buildChrysler(b: LandmarkBatch): void {
 
   // ---- brick shaft tiers with dark spandrels and vertical window strips ----
   const tiers: [number, number, number, number, number, number, number][] = [
-    [45, 40, 31, 110, 8, 7, 8],
-    [41, 36, 110, 160, 7, 6, 5],
-    [35, 31, 160, 190, 6, 5, 3],
-    [29, 27, 190, 214, 5, 4, 2],
-    [24, 22, 214, 235, 4, 3, 2],
+    [45, 40, 31, 110, 19, 17, 21],
+    [41, 36, 110, 160, 17, 15, 13],
+    [35, 31, 160, 190, 15, 13, 8],
+    [29, 27, 190, 214, 12, 11, 6],
+    [24, 22, 214, 235, 10, 9, 6],
   ];
   tiers.forEach(([w, d, y0, y1, colsX, colsZ, rows], idx) => {
-    gridTier(b, w, d, y0, y1 - y0, BRICK, colsX, colsZ, rows, { glass: GLASS, lit: '#ffe1a8', litChance: 0.22, pad: 0.2, capCol: '#c9c4b7', mx: 1.5, mz: 1.5, marginY: 1.4 });
+    gridTier(b, w, d, y0, y1 - y0, BRICK, colsX, colsZ, rows, { glass: GLASS, lit: '#ffe1a8', litChance: 0.22, pad: 0.2, capCol: '#c9c4b7', mx: 1.5, mz: 1.5, marginY: 1.4, style: 8 });
     const h = y1 - y0;
     // dark grey spandrel band at tier base and top
     b.box('matte', DARK, 0, y0 + 0.05, 0, w + 0.35, 0.8, d + 0.35);
@@ -745,7 +746,7 @@ function buildChrysler(b: LandmarkBatch): void {
       b.box('matte', BRICK_L, sx * (w / 2 - 0.3), y0, sz * (d / 2 - 0.3), 1.2, h - 0.8, 1.2);
     }
     // dark spandrel stripes across the faces (thin bands every few floors)
-    const bands = Math.max(2, Math.floor(rows / 1.5));
+    const bands = Math.max(2, Math.floor(rows / 5));
     for (let k = 1; k <= bands; k++) {
       const yy = y0 + (h * k) / (bands + 1);
       b.box('matte', DARK, 0, yy, 0, w + 0.22, 0.34, d + 0.22);
@@ -1185,25 +1186,8 @@ function buildNotreDame(b: LandmarkBatch): void {
 function buildLouvre(b: LandmarkBatch): void {
   const STONE = '#d8c8af', STONE_P = '#dccab4', STONE_L = '#e2d5bd', STONE_D = '#c6b496', SLATE = '#5a6370', GLASS = '#2e3c4b', LIT = '#8a6a38';
   // courtyard paving
-  b.box('matte', '#c9c2b2', 0, 0, 0, 180, 0.07, 108);
+  b.box('matte', '#c9c2b2', -28, 0, 0, 250, 0.07, 176);
   flatRect(b, 'matte', '#bdb5a4', 0, 0, 150, 1.2, 0.085); // subtle centre line
-
-  // --- three palace wings (U opening to -X / west) ---
-  // East wing (Sully): x 56..88, z -52..52
-  b.box('matte', STONE, 72, 0, 0, 32, 22, 104);
-  b.hipRoof('matte', SLATE, 72, 22, 0, 32.6, 7.4, 104.6, 0, 0.72);
-  b.box('matte', STONE_D, 72, 0, 0, 32.4, 3.0, 104.4);
-  b.box('matte', STONE_L, 72, 21.0, 0, 33.2, 1.2, 105.2);
-  // North wing (Richelieu): x -88..56, z -52..-32
-  b.box('matte', STONE_P, -16, 0, -42, 144, 21, 20);
-  b.hipRoof('matte', SLATE, -16, 21, -42, 144.6, 6.8, 20.6, 0, 0.86);
-  b.box('matte', STONE_D, -16, 0, -42, 144.4, 3.0, 20.4);
-  b.box('matte', STONE_L, -16, 20.0, -42, 145.0, 1.15, 21.0);
-  // South wing (Denon): x -88..56, z 32..52
-  b.box('matte', STONE_P, -16, 0, 42, 144, 21, 20);
-  b.hipRoof('matte', SLATE, -16, 21, 42, 144.6, 6.8, 20.6, 0, 0.86);
-  b.box('matte', STONE_D, -16, 0, 42, 144.4, 3.0, 20.4);
-  b.box('matte', STONE_L, -16, 20.0, 42, 145.0, 1.15, 21.0);
 
   // --- pavilions ---
   const pavilion = (cx: number, cz: number, w: number, d: number, h: number, roofH: number, ridgeFrac: number, col: ColorIn = STONE_L): void => {
@@ -1212,33 +1196,60 @@ function buildLouvre(b: LandmarkBatch): void {
     b.box('matte', STONE_L, cx, h - 1.0, cz, w + 1.1, 1.0, d + 1.1);
     b.hipRoof('matte', SLATE, cx, h, cz, w + 1.0, roofH, d + 1.0, 0, ridgeFrac);
   };
+
+  // --- three palace wings (U opening to -X / west) ---
+  // The OSM outline puts the pyramid 46 m from the west edge of the palace block and 60 m from the Sully wing,
+  // with the two long wings 94 m apart (inner faces) and 22 m deep.
+  const WI = 47, WO = 67, WZ = (WI + WO) / 2, WW = WO - WI, XW = -46, XE = 60, XL = XE - XW, XC = (XW + XE) / 2;
+  // East wing (Sully): x 60..94
+  b.box('matte', STONE, XE + 17, 0, 0, 34, 22, WO * 2);
+  b.hipRoof('matte', SLATE, XE + 17, 22, 0, 34.6, 7.4, WO * 2 + 0.6, 0, 0.72);
+  b.box('matte', STONE_D, XE + 17, 0, 0, 34.4, 3.0, WO * 2 + 0.4);
+  b.box('matte', STONE_L, XE + 17, 21.0, 0, 35.2, 1.2, WO * 2 + 1.2);
+  // North wing (Richelieu) and south wing (Denon)
+  for (const s of [-1, 1]) {
+    b.box('matte', STONE_P, XC, 0, s * WZ, XL, 21, WW);
+    b.hipRoof('matte', SLATE, XC, 21, s * WZ, XL + 0.6, 6.8, WW + 0.6, 0, 0.86);
+    b.box('matte', STONE_D, XC, 0, s * WZ, XL + 0.4, 3.0, WW + 0.4);
+    b.box('matte', STONE_L, XC, 20.0, s * WZ, XL + 1.0, 1.15, WW + 1.0);
+    // the long wings carry on west around the Place du Carrousel, stepping outward to the Marsan / Flore pavilions
+    b.box('matte', STONE_P, XW - 26, 0, s * (WZ + 12), 52, 20, WW);
+    b.hipRoof('matte', SLATE, XW - 26, 20, s * (WZ + 12), 52.6, 6.2, WW + 0.6, 0, 0.86);
+    b.box('matte', STONE_P, XW - 76, 0, s * (WZ + 28), 52, 20, WW);
+    b.hipRoof('matte', SLATE, XW - 76, 20, s * (WZ + 28), 52.6, 6.2, WW + 0.6, 0, 0.86);
+    pavilion(XW - 104, s * (WZ + 30), 25, 25, 23.5, 8.2, 0.5);
+    b.windows(XW - 26, 10.6, s * (WZ + 12 - WW / 2 - 0.06), 50, 14, 12, 3, s > 0 ? Math.PI : 0, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.2, offset: 0.05, seed: 31 + s });
+    b.windows(XW - 76, 10.6, s * (WZ + 28 - WW / 2 - 0.06), 50, 14, 12, 3, s > 0 ? Math.PI : 0, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.2, offset: 0.05, seed: 33 + s });
+  }
+
   // west corner pavilions (both wings)
-  pavilion(-76, -42.2, 23, 23.5, 23.5, 8.2, 0.5);
-  pavilion(-76, 42.2, 23, 23.5, 23.5, 8.2, 0.5);
+  pavilion(XW + 11.5, -WZ, 23, 23.5, 23.5, 8.2, 0.5);
+  pavilion(XW + 11.5, WZ, 23, 23.5, 23.5, 8.2, 0.5);
   // east wing central pavilion (Sully) with pediment & sign
-  pavilion(53.5, 0, 13, 28, 25.5, 9.0, 0.55, STONE_L);
-  fpoly(b, 'matte', STONE_L, 46.95, 25.5, 0, -Math.PI / 2, [[-8.4, 0], [8.4, 0], [0, 4.4]], 0.02);
-  disc(b, 'matte', STONE_D, 46.9, 27.3, 0, -Math.PI / 2, 1.1, 12, 0.03);
-  archWin(b, 46.9, 0.2, 0, -Math.PI / 2, 6.4, 10.6, '#3a2f22', 'gloss', 0.08, false, STONE_D, 0.5);
-  archWin(b, 46.86, 0.6, 0, -Math.PI / 2, 4.6, 9.0, '#b98d4a', 'emissive', 0.12);
-  for (const bz of [-8.6, 8.6]) b.windows(46.9, 17.6, bz, 5.6, 4.6, 2, 1, -Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.5, frame: STONE_D, pad: 0.16, offset: 0.06 });
+  pavilion(XE - 2.5, 0, 13, 28, 25.5, 9.0, 0.55, STONE_L);
+  fpoly(b, 'matte', STONE_L, XE - 9.05, 25.5, 0, -Math.PI / 2, [[-8.4, 0], [8.4, 0], [0, 4.4]], 0.02);
+  disc(b, 'matte', STONE_D, XE - 9.1, 27.3, 0, -Math.PI / 2, 1.1, 12, 0.03);
+  archWin(b, XE - 9.1, 0.2, 0, -Math.PI / 2, 6.4, 10.6, '#3a2f22', 'gloss', 0.08, false, STONE_D, 0.5);
+  archWin(b, XE - 9.14, 0.6, 0, -Math.PI / 2, 4.6, 9.0, '#b98d4a', 'emissive', 0.12);
+  for (const bz of [-8.6, 8.6]) b.windows(XE - 9.1, 17.6, bz, 5.6, 4.6, 2, 1, -Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.5, frame: STONE_D, pad: 0.16, offset: 0.06 });
   // North wing central pavilion (Richelieu)
-  pavilion(-3, -31.4, 27, 4.6, 24.0, 7.6, 0.5);
-  fpoly(b, 'matte', STONE_L, -3, 24.0, -29.04, 0, [[-9.0, 0], [9.0, 0], [0, 4.4]], 0.02);
-  disc(b, 'matte', STONE_D, -3, 25.8, -28.99, 0, 1.1, 12, 0.03);
+  const PF = WI - 2.9; // pavilion front face
+  pavilion(-3, -(WI - 0.6), 27, 4.6, 24.0, 7.6, 0.5);
+  fpoly(b, 'matte', STONE_L, -3, 24.0, -PF - 0.04, 0, [[-9.0, 0], [9.0, 0], [0, 4.4]], 0.02);
+  disc(b, 'matte', STONE_D, -3, 25.8, -PF + 0.01, 0, 1.1, 12, 0.03);
   for (const ox of [-7.8, 7.8]) {
-    archWin(b, -3 + ox, 4.6, -29.08, 0, 3.2, 7.6, GLASS, 'glass', 0.04, false, STONE_D, 0.35);
-    archWin(b, -3 + ox, 14.2, -29.08, 0, 3.2, 5.6, LIT, 'emissive', 0.04, false, STONE_D, 0.35);
+    archWin(b, -3 + ox, 4.6, -PF - 0.08, 0, 3.2, 7.6, GLASS, 'glass', 0.04, false, STONE_D, 0.35);
+    archWin(b, -3 + ox, 14.2, -PF - 0.08, 0, 3.2, 5.6, LIT, 'emissive', 0.04, false, STONE_D, 0.35);
   }
   // South wing central pavilion (Denon) with pediment & dome
-  pavilion(-5, 31.4, 27, 4.6, 25.0, 4.2, 0.6);
-  b.cyl('matte', STONE_L, -5, 38.2, 8.0, 8.0, 28.6, 3.6, 12);
-  b.smoothSphere('matte', '#5e6874', -5, 32.2, 38.2, 8.4, 7.6, 8.4, 14, 7);
-  b.cyl('metal', '#b8a26a', -5, 38.2, 1.1, 0.3, 39.4, 2.4, 6);
-  b.sphere('metal', '#c9b277', -5, 42.2, 38.2, 0.5, 0.5, 0.5, 6, 4);
-  fpoly(b, 'matte', STONE_L, -5, 25.0, 29.04, Math.PI, [[-9.0, 0], [9.0, 0], [0, 4.4]], 0.02);
+  pavilion(-5, WI - 0.6, 27, 4.6, 25.0, 4.2, 0.6);
+  b.cyl('matte', STONE_L, -5, WZ, 8.0, 8.0, 28.6, 3.6, 12);
+  b.smoothSphere('matte', '#5e6874', -5, 32.2, WZ, 8.4, 7.6, 8.4, 14, 7);
+  b.cyl('metal', '#b8a26a', -5, WZ, 1.1, 0.3, 39.4, 2.4, 6);
+  b.sphere('metal', '#c9b277', -5, 42.2, WZ, 0.5, 0.5, 0.5, 6, 4);
+  fpoly(b, 'matte', STONE_L, -5, 25.0, PF + 0.04, Math.PI, [[-9.0, 0], [9.0, 0], [0, 4.4]], 0.02);
   for (const ox of [-7.8, 0, 7.8]) {
-    archWin(b, -5 + ox, 4.6, 29.08, Math.PI, 3.2, 7.4, ox === 0 ? LIT : GLASS, ox === 0 ? 'emissive' : 'glass', 0.04, false, STONE_D, 0.35);
+    archWin(b, -5 + ox, 4.6, PF + 0.08, Math.PI, 3.2, 7.4, ox === 0 ? LIT : GLASS, ox === 0 ? 'emissive' : 'glass', 0.04, false, STONE_D, 0.35);
   }
 
   // --- repeating classical bays with pilasters & arched windows ---
@@ -1264,19 +1275,17 @@ function buildLouvre(b: LandmarkBatch): void {
       b.box('matte', STONE_L, bx, wallY + 0.1, bz, 1.4, 0.95, 0.25, rot);
     }
   };
-  bays(56.0, 0, -Math.PI / 2, 50, 6.6, 21.0, (u) => Math.abs(u) < 14.4 || Math.abs(u) > 41, 1); // east wing court face
-  bays(-16, -32.0, 0, 70, 6.8, 20.0, (u) => (u > -18 && u < 12) || (u < -57), 2); // north wing court face
-  bays(-16, 32.0, Math.PI, 70, 6.8, 20.0, (u) => (u > -17 && u < 7) || (u < -57), 3); // south wing court face
+  bays(XE, 0, -Math.PI / 2, WI, 6.6, 21.0, (u) => Math.abs(u) < 14.4 || Math.abs(u) > 40, 1); // east wing court face
+  bays(XC, -WI, 0, XL / 2, 6.8, 20.0, (u) => (u > -18 && u < 12) || (u < -XL / 2 + 23), 2); // north wing court face
+  bays(XC, WI, Math.PI, XL / 2, 6.8, 20.0, (u) => (u > -17 && u < 7) || (u < -XL / 2 + 23), 3); // south wing court face
   // outer faces (simpler window grids)
-  b.windows(-88.1, 11.2, -42, 18, 15, 5, 3, -Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.18, offset: 0.05, seed: 21 });
-  b.windows(-88.1, 11.2, 42, 18, 15, 5, 3, -Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.18, offset: 0.05, seed: 22 });
-  b.windows(88.1, 11.2, 0, 96, 15, 20, 3, Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.2, offset: 0.05, seed: 23 });
-  b.windows(-16, 11.2, -52.1, 140, 14, 24, 3, Math.PI, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.22, offset: 0.05, seed: 24 });
-  b.windows(-16, 11.2, 52.1, 140, 14, 24, 3, 0, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.22, offset: 0.05, seed: 25 });
+  b.windows(XE + 34.1, 11.2, 0, WO * 2 - 4, 15, 28, 3, Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.2, offset: 0.05, seed: 23 });
+  b.windows(XC, 11.2, -WO - 0.1, XL - 2, 14, 22, 3, Math.PI, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.22, offset: 0.05, seed: 24 });
+  b.windows(XC, 11.2, WO + 0.1, XL - 2, 14, 22, 3, 0, { glass: GLASS, lit: LIT, litChance: 0.3, frame: STONE_D, pad: 0.22, offset: 0.05, seed: 25 });
 
   // --- signs ---
-  billboard(b, 'LOUVRE', 46.7, 21.6, 0, 8.8, 4.1, -Math.PI / 2, { bg: '#241d15', bg2: '#352b1e', fg: '#f4e3c0', accent: '#d9b36a', pattern: 'glow', font: 'serif', border: true }, '#15110c');
-  billboard(b, 'LOUVRE', -5, 21.2, 28.86, 8.4, 3.9, Math.PI, { bg: '#241d15', bg2: '#352b1e', fg: '#f4e3c0', accent: '#d9b36a', pattern: 'glow', font: 'serif', border: true }, '#15110c');
+  billboard(b, 'LOUVRE', XE - 9.3, 21.6, 0, 8.8, 4.1, -Math.PI / 2, { bg: '#241d15', bg2: '#352b1e', fg: '#f4e3c0', accent: '#d9b36a', pattern: 'glow', font: 'serif', border: true }, '#15110c');
+  billboard(b, 'LOUVRE', -5, 21.2, PF - 0.14, 8.4, 3.9, Math.PI, { bg: '#241d15', bg2: '#352b1e', fg: '#f4e3c0', accent: '#d9b36a', pattern: 'glow', font: 'serif', border: true }, '#15110c');
 
   // --- I. M. Pei glass pyramid + two smaller pyramids ---
   const PG = '#8fc2e8';
@@ -1311,26 +1320,26 @@ function buildOrsay(b: LandmarkBatch): void {
   // --- long flanking wings ---
   for (const s of [-1, 1]) {
     const wx = s * 65.5; // x 46..85 (length 39)
-    b.box('matte', ST, wx, 0, 0, 39, 21.5, 26);
-    b.box('matte', ST_D, wx, 0, 0, 39.4, 3.2, 26.4);
-    b.box('matte', ST_L, wx, 19.6, 0, 40.2, 1.2, 27.0);
-    b.hipRoof('matte', SLATE, wx, 21.5, -1, 39.6, 4.4, 24.6, 0, 0.9);
+    b.box('matte', ST, wx, 0, 0, 39, 21.5, 44);
+    b.box('matte', ST_D, wx, 0, 0, 39.4, 3.2, 44.4);
+    b.box('matte', ST_L, wx, 19.6, 0, 40.2, 1.2, 45.0);
+    b.hipRoof('matte', SLATE, wx, 21.5, 0, 39.6, 4.4, 43.0, 0, 0.9);
     // balustrade along the roofline
     balustrade(b, wx - 19.4, 12.8, wx + 19.4, 12.8, 22.6, 1.1, 2.2, ST_L, 0.3);
     // facade bays: 2 rows of arched windows + pilasters
     for (let k = 0; k < 6; k++) {
       const u = -16.25 + k * 6.5;
-      const [ax, az] = fu(wx, 13.0, 0, u, 0.03);
+      const [ax, az] = fu(wx, 22.0, 0, u, 0.03);
       const lit = (k + (s > 0 ? 1 : 0)) % 4 === 1;
       archWin(b, ax, 3.3, az, 0, 3.5, 6.2, lit ? LIT : GLASS, lit ? 'emissive' : 'glass', 0.04, false, ST_D, 0.38, 7);
       archWin(b, ax, 11.4, az, 0, 3.5, 6.0, lit ? '#9a7840' : '#41566a', lit ? 'emissive' : 'glass', 0.04, false, ST_D, 0.38, 7);
       // mullion cross
       frect(b, 'matte', IRON, ax, 3.3, az, 0, -0.08, 0, 0.08, 9.2, 0.07);
-      const [px, pz] = fu(wx, 13.0, 0, u + 3.25, 0.16);
+      const [px, pz] = fu(wx, 22.0, 0, u + 3.25, 0.16);
       b.box('matte', ST_L, px, 3.2, pz, 0.95, 16.6, 0.42);
     }
     // outer side windows
-    b.windows(s * 85.08, 11.2, 0, 16, 13, 4, 3, s > 0 ? Math.PI / 2 : -Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.3, frame: ST_D, pad: 0.18, offset: 0.05, seed: s > 0 ? 31 : 32 });
+    b.windows(s * 85.08, 11.2, 0, 36, 13, 8, 3, s > 0 ? Math.PI / 2 : -Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.3, frame: ST_D, pad: 0.18, offset: 0.05, seed: s > 0 ? 31 : 32 });
   }
   // --- intermediate pavilions & clock towers flanking the central arch ---
   for (const s of [-1, 1]) {
@@ -1421,7 +1430,22 @@ function buildOrsay(b: LandmarkBatch): void {
   for (const a of [0.35, 0.8, 1.25, 1.9, 2.35, 2.8]) {
     b.tube('metal', '#3a4048', [VX0, VY + Math.sin(a) * VH, VZ + Math.cos(a) * VR], [VX1, VY + Math.sin(a) * VH, VZ + Math.cos(a) * VR], 0.16, 4);
   }
-  b.box('matte', ST_D, 0, 0, -24.2, 128, 21.0, 18.0); // rear block under the vault
+  // north range along the quay (the building is 74-88 m deep in reality; this side faces the Seine)
+  b.box('matte', ST, 0, 0, -30, 170, 21.5, 18.0);
+  b.box('matte', ST_D, 0, 0, -30, 170.4, 3.2, 18.4);
+  b.box('matte', ST_L, 0, 20.4, -30, 171.2, 1.1, 19.0);
+  balustrade(b, -84, -39.2, 84, -39.2, 21.5, 1.1, 2.2, ST_L, 0.3);
+  // --- north (Seine) facade: tall arched windows with iron canopies over the doors ---
+  for (let k = 0; k < 9; k++) {
+    const u = -72 + k * 18;
+    const lit = k % 4 === 1;
+    archWin(b, u, 3.4, -39.06, Math.PI, 9.6, 13.4, lit ? '#8f7440' : GLASS, lit ? 'emissive' : 'glass', 0.05, false, ST_D, 0.62, 9);
+    for (const i of [-1, 0, 1]) frect(b, 'matte', IRON, u + i * 2.3, 3.4, -39.12, Math.PI, -0.08, 0, 0.08, 15.6, 0.08);
+    for (const y of [7.4, 11.0, 14.4]) frect(b, 'matte', IRON, u, y, -39.12, Math.PI, -4.6, -0.08, 4.6, 0.08, 0.08);
+    b.box('metal', IRON, u, 5.3, -40.7, 10.6, 0.14, 3.1, 0, { bottom: true });
+    b.box('glass', '#6a879c', u, 5.44, -40.7, 10.2, 0.06, 2.8);
+    for (const sd of [-1, 1]) b.tube('metal', IRON, [u + sd * 5.0, 5.4, -42.1], [u + sd * 5.0, 7.9, -39.1], 0.07, 4);
+  }
   // end gables under the vault
   for (const s of [-1, 1]) {
     const ex = s * VX1;

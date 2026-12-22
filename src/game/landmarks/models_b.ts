@@ -724,6 +724,7 @@ const MODELS_TOKYO: LandmarkModelMap = {
           const c = wallCols[(i + seed) % wallCols.length];
           // palace side: 9.6 m sloped stone rampart rising straight from the waterline
           b.quad('matte', c, [14.8, -1.2, z0], [14.8, -1.2, z1], [20.6, PT, z1], [20.6, PT, z0], [-1, 0.35, 0]);
+          b.quad('matte', '#5a7a4e', [17.75, 3.6, z0], [17.75, 3.6, z1], [20.5, PT, z1], [20.5, PT, z0], [-1, 0.35, 0]);
           b.quad('matte', stoneL, [20.4, PT, z0], [20.4, PT, z1], [21.2, PT, z1], [21.2, PT, z0], [0, 1, 0]);
           b.quad('matte', '#4f6b45', [21.2, PT, z0], [21.2, PT, z1], [43, PT, z1], [43, PT, z0], [0, 1, 0]);
           b.quad('matte', '#54704a', [43, PT, z0], [43, PT, z1], [52, 0.05, z1], [52, 0.05, z0], [0.7, 0.6, 0]);
@@ -735,6 +736,7 @@ const MODELS_TOKYO: LandmarkModelMap = {
           }
           // south bank: lower sloped embankment + raised lawn
           b.quad('matte', wallCols[(i + seed + 2) % wallCols.length], [-14.8, -1.2, z0], [-14.8, -1.2, z1], [-19.8, ST, z1], [-19.8, ST, z0], [1, 0.35, 0]);
+          b.quad('matte', '#5f7f52', [-17.3, 0.75, z0], [-17.3, 0.75, z1], [-19.7, ST, z1], [-19.7, ST, z0], [1, 0.35, 0]);
           b.quad('matte', stoneL, [-19.6, ST, z0], [-19.6, ST, z1], [-20.4, ST, z1], [-20.4, ST, z0], [0, 1, 0]);
           b.quad('matte', '#58754d', [-20.4, ST, z0], [-20.4, ST, z1], [-36, ST, z1], [-36, ST, z0], [0, 1, 0]);
           b.quad('matte', '#5d7a50', [-36, ST, z0], [-36, ST, z1], [-44, 0.05, z1], [-44, 0.05, z0], [-0.7, 0.6, 0]);
@@ -819,6 +821,20 @@ const MODELS_TOKYO: LandmarkModelMap = {
       pine(b, -26, ST, 68, 9.2, 4.4, pineCol);
       pine(b, -27.5, ST, -64, 8.4, 4.1, pineCol);
       pine(b, -28, 0, 20, 8.4, 4.2, pineCol);
+      // dense tree cover on both banks (the moat sides are wooded in reality)
+      let seed = 7;
+      const rnd = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let z = -80; z <= 80; z += 5.5) {
+        if (Math.abs(z) < 13) continue;
+        const j = (): number => (rnd() - 0.5) * 2.4;
+        const nearTurret = Math.abs(z - 17.5) < 8 || Math.abs(z + 47) < 6.5;
+        const px = 27.5 + rnd() * (nearTurret ? 0.6 : 13);
+        if (rnd() < 0.55) pine(b, px, PT, z + j(), 7.5 + rnd() * 4.5, 3.6 + rnd() * 1.6, pineCol);
+        else pine(b, px, PT, z + j(), 6.5 + rnd() * 4, 3.8 + rnd() * 1.8, '#3a6244');
+        const sx = -22.2 - rnd() * 11;
+        if (rnd() < 0.5) pine(b, sx, ST, z + j() + 2.5, 7 + rnd() * 4, 3.4 + rnd() * 1.5, pineCol);
+        else pine(b, sx, ST, z + j() + 2.5, 6 + rnd() * 3.5, 3.6 + rnd() * 1.6, '#3d6848');
+      }
 
       // ---- paved landings + wooden gate marker sign with IMPERIAL PALACE / NIJUBASHI
       hquad(b, 'matte', '#b3ada0', -30, 0.03, 0, 28, 17.5);
@@ -834,141 +850,96 @@ const MODELS_TOKYO: LandmarkModelMap = {
 
   /* 5. Ginza Wako — neoclassical corner store with clock tower (aligned to Chuo-dori / Harumi-dori). */
   'ginza-wako': {
-    yaw: 0.86, // local +X = Chuo-dori NE, local -X faces Chuo-dori, local +Z = Harumi-dori side
+    yaw: 0.86, // local -X faces Chuo-dori, local +Z faces Harumi-dori and the Ginza 4-chome crossing
     build(b) {
-      // model coords (u along Chuo-dori, w across); footprint 36 x 32 centred at (-7.5, +11.1)
-      const OX = -7.5, OZ = 11.1;
+      // Footprint from the OSM outline: a 29 x 33 m block with a rounded corner (r 9 m) at the -X/+Z street corner.
+      const OX = 8.26, OZ = -4.96;
+      const U0 = -18, U1 = 11, W0 = -16, W1 = 16, RC = 9, UC = U0 + RC, WC = W1 - RC;
       const P = (u: number, w: number): [number, number] => [u + OX, w + OZ];
-      const stone = '#d3bf9e', stoneL = '#e0cfb1', stoneD = '#b7a17e', copper = '#6c9183', glass = '#263544', lit = '#ffd489';
-      const place = (u: number, w: number) => P(u, w);
-      // massing: L-shaped footprint with chamfered street corner at (-18, +16)
-      const [c0x, c0z] = place(0, 0);
-      b.box('matte', stoneD, c0x, 0, c0z, 36.4, 1.6, 32.4);
-      // main body split into two blocks so the corner bay stands proud
-      b.box('matte', stone, c0x - 2.5, 1.6, c0z, 31, 28.4, 32);          // west block (u -18..+13)
-      b.box('matte', stone, c0x + 15.5, 1.6, c0z - 4.0, 5.2, 28.4, 24);   // north-east part (u +13..+18, w -16..+8)
-      // corner curved drum tower centred near (-13.5, +11)
-      const [drx, drz] = place(-13.0, 11.2);
-      b.cyl('matte', stone, drx, drz, 6.4, 6.4, 1.6, 28.4, 14, { cap: false });
-      // corner curved facade panels (windows on the drum, facing the street corner)
-      const cornerN: [number, number] = [-0.72, 0.69];
-      // draw corner windows along the arc from -X face to +Z face
-      for (let fl = 0; fl < 5; fl++) {
-        const yb = 4.6 + fl * 4.9;
-        for (let k = -1; k <= 1; k++) {
-          const a = Math.atan2(cornerN[1], cornerN[0]) + k * 0.55; // angle in XZ (x=cos, z=sin)
-          const nx = Math.cos(a), nz = Math.sin(a);
-          const [px, pz] = place(-13.0 + nx * 6.45, 11.2 + nz * 6.45);
-          archPanel(b, fl === 0 ? 'glass' : 'glass', fl === 0 ? '#243341' : glass, px, yb, pz, 2.5, 3.5, Math.atan2(nx, nz), 0.04, 4);
-        }
+      const stone = '#d3bf9e', stoneL = '#e0cfb1', stoneD = '#b7a17e', copper = '#6c9183', glass = '#263544', bronze = '#3a3128';
+      const H0 = 5.6, HT = 30.2;
+      const [ax, az] = P((UC + U1) / 2, (W0 + W1) / 2), aw = U1 - UC, ad = W1 - W0;
+      const [bx, bz] = P((U0 + UC) / 2, (W0 + WC) / 2), bw = UC - U0, bd = WC - W0;
+      const [drx, drz] = P(UC, WC);
+      // ---- massing: two blocks and the corner drum ----
+      const blocks: [number, number, number, number][] = [[ax, az, aw, ad], [bx, bz, bw, bd]];
+      for (const [x, z, w, d] of blocks) b.box('matte', stone, x, 0, z, w, HT, d);
+      b.cyl('matte', stone, drx, drz, RC, RC, 0, HT, 20, { cap: false });
+      for (const [x, z, w, d] of blocks) {
+        b.box('matte', stoneD, x, 0, z, w + 0.3, 1.2, d + 0.3);
+        b.box('matte', stoneL, x, H0 - 0.15, z, w + 0.5, 0.75, d + 0.5);
+        b.box('matte', stoneL, x, 21.6, z, w + 0.35, 0.5, d + 0.35);
+        b.box('matte', stoneL, x, HT - 1.0, z, w + 1.0, 1.0, d + 1.0);
+        b.box('matte', stoneD, x, HT, z, w - 0.6, 1.4, d - 0.6);
+        b.box('matte', '#6d6a62', x, HT + 0.02, z, w - 0.9, 0.06, d - 0.9);
       }
-      // horizontal cornice bands wrapping the block
-      for (const y of [9.4, 21.4]) {
-        b.box('matte', stoneL, c0x - 2.5, y, c0z, 31.4, 0.55, 32.4);
-        b.box('matte', stoneL, c0x + 15.5, y, c0z - 4.0, 5.6, 0.55, 24.4);
-      }
-      b.box('matte', stoneL, c0x - 2.5, 29.2, c0z, 32.2, 0.9, 33.2);
-      b.box('matte', stoneL, c0x + 15.5, 29.2, c0z - 4.0, 6.2, 0.9, 25.2);
-      // parapet & roof
-      b.box('matte', stoneD, c0x - 2.5, 30.1, c0z, 30.4, 1.5, 31.8);
-      b.box('matte', stoneD, c0x + 15.5, 30.1, c0z - 4.0, 5.0, 1.5, 23.8);
-      b.hipRoof('matte', '#5d6e68', c0x - 2.5, 31.6, c0z, 29, 3.2, 30, 0, 0.72);
-      b.hipRoof('matte', '#5d6e68', c0x + 15.5, 31.6, c0z - 4.0, 5.6, 2.8, 22.4, 0, 0.7);
-
-      // facades: local model helper drawing a column of windows on a face
-      // Face A: -X face of west block (u=-18, w -16..+8), facing -X local (builder rot = -HPI)
-      const [fax, faz] = place(-18.05, -4.0);
-      b.windows(fax, 16.9, faz, 21, 21.5, 4, 5, -HPI, { glass, lit, litChance: 0.3, pad: 0.24, frame: stoneL, offset: 0.06, seed: 51 });
-      // Face B: +Z face of west block (w=+16, u -18..+13), facing +Z (rot 0)
-      const [fbx, fbz] = place(-2.5, 16.05);
-      b.windows(fbx, 16.9, fbz, 27, 21.5, 5, 5, 0, { glass, lit, litChance: 0.3, pad: 0.24, frame: stoneL, offset: 0.06, seed: 52 });
-      // Face C: +Z face of NE part (w=+8, u +13..+18) small return
-      // Face D: +X face (u=+18, w -16..+8), facing +X (rot HPI)
-      const [fdx, fdz] = place(18.05, -4.0);
-      b.windows(fdx, 16.9, fdz, 21, 21.5, 4, 5, HPI, { glass, lit, litChance: 0.25, pad: 0.24, frame: stoneL, offset: 0.06, seed: 53 });
-      // Face E: -Z back face (w=-16), facing -Z (rot PI)
-      const [fex, fez] = place(0, -16.05);
-      b.windows(fex, 16.9, fez, 32, 21.5, 6, 5, PI, { glass, lit, litChance: 0.25, pad: 0.24, frame: stoneL, offset: 0.06, seed: 54 });
-      // tall ground-floor display windows + giant pilasters on faces A & B
-      for (let i = 0; i < 5; i++) {
-        const u = -16 + i * 5.6;
-        const [pa, pb] = place(u, 16.0);
-        panel(b, 'matte', stoneL, pa, 2.0, pb, 0.9, 26.4, 0, 0.12);
-        if (i < 5) {
-          const wu = u + 2.8;
-          const [qa, qb] = place(wu, 16.0);
-          vquad(b, i % 2 ? 'glass' : 'emissive', i % 2 ? '#263544' : lit, qa, 5.2, qb, 3.2, 5.2, 0, 0.12);
-        }
-      }
-      for (let i = 0; i < 4; i++) {
-        const w = -13.5 + i * 5.6;
-        const [pa, pb] = place(-18.0, w);
-        panel(b, 'matte', stoneL, pa, 2.0, pb, 0.9, 26.4, -HPI, 0.12);
-        const [qa, qb] = place(-18.0, w + 2.8);
-        vquad(b, i % 2 ? 'emissive' : 'glass', i % 2 ? lit : '#263544', qa, 5.2, qb, 3.2, 5.2, -HPI, 0.12);
-      }
-      // roof parapet balustrade posts on street faces
-      for (let i = 0; i <= 10; i++) {
-        const [px, pz] = place(-18 + i * 3.0, 16.15);
-        b.box('matte', stoneL, px, 30.1, pz, 0.4, 1.3, 0.4);
-      }
-      for (let i = 0; i <= 8; i++) {
-        const [px, pz] = place(-18.15, -16 + i * 3.0);
-        b.box('matte', stoneL, px, 30.1, pz, 0.4, 1.3, 0.4);
-      }
-      // entrance canopy on Harumi-dori face (w=+16 near corner)
-      {
-        const [cx, cz] = place(-9.5, 19.0);
-        b.box('metal', '#2f3236', cx, 4.5, cz, 10, 0.3, 5.4);
-        hquad(b, 'glass', '#3d4f5e', cx, 4.82, cz, 9, 4.6);
-        for (const du of [-4.2, 4.2]) { const [px, pz] = place(-9.5 + du, 21.2); b.cyl('matte', '#b8944a', px, pz, 0.16, 0.14, 0, 4.5, 6); }
-      }
-
-      // clock tower above the corner drum
-      // corner drum top: cornice ring
-      b.cyl('matte', stoneL, drx, drz, 7.0, 7.0, 29.4, 0.9, 14, { cap: false });
-      // square clock stage (faces both streets) with corner piers
-      b.box('matte', stone, drx, 30.3, drz, 8.6, 10.4, 8.6, 0);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('matte', stoneL, drx + sx * 4.1, 30.3, drz + sz * 4.1, 1.2, 10.4, 1.2);
-      b.box('matte', stoneL, drx, 39.4, drz, 9.6, 0.8, 9.6, 0);
-      b.box('matte', stone, drx, 40.2, drz, 7.4, 3.2, 7.4, 0);
-      b.box('matte', stoneL, drx, 43.2, drz, 8.4, 0.6, 8.4, 0);
-      // clock faces on all four sides
+      b.cyl('matte', stoneD, drx, drz, RC + 0.15, RC + 0.15, 0, 1.2, 20, { cap: false });
+      for (const [y, h, r] of [[H0 - 0.15, 0.75, RC + 0.4], [21.6, 0.5, RC + 0.32], [HT - 1.0, 1.0, RC + 0.65]] as [number, number, number][]) b.cyl('matte', stoneL, drx, drz, r, r, y, h, 20, { cap: false });
+      b.cyl('matte', stoneD, drx, drz, RC - 0.3, RC - 0.3, HT, 1.4, 20, { cap: false });
+      b.cyl('matte', '#6d6a62', drx, drz, RC - 0.4, RC - 0.4, HT, 0.06, 20);
+      // ---- upper floors: interior-mapped windows between stone piers ----
+      const FY0 = H0 + 0.75, FY1 = HT - 1.15, cyU = (FY0 + FY1) / 2, hU = FY1 - FY0;
+      const face = (u: number, w: number, len: number, rot: number, seed: number): void => b.windows(u + OX, cyU, w + OZ, len, hU, Math.max(1, Math.round(len / 3.7)), 5, rot, { wall: stone, pad: 0.2, offset: 0.06, seed });
+      face(U0, (W0 + WC) / 2, WC - W0, -HPI, 51);
+      face((UC + U1) / 2, W1, U1 - UC, 0, 52);
+      face(U1, (W0 + W1) / 2, W1 - W0, HPI, 53);
+      face((U0 + U1) / 2, W0, U1 - U0, PI, 54);
+      const facet = (k: number): { x: number; z: number; rot: number } => { const a = Math.PI - (k + 0.5) * (Math.PI / 8); const nx = Math.cos(a), nz = Math.sin(a); return { x: drx + nx * RC, z: drz + nz * RC, rot: Math.atan2(nx, nz) }; };
+      const FW = 2 * RC * Math.sin(Math.PI / 16);
+      for (let k = 0; k < 4; k++) { const f = facet(k); b.windows(f.x, cyU, f.z, FW, hU, 1, 5, f.rot, { wall: stone, pad: 0.2, offset: 0.07, seed: 60 + k }); }
+      const pier = (x: number, z: number, rot: number): void => b.box('matte', stoneL, x, H0 + 0.6, z, 0.8, HT - H0 - 1.7, 0.42, rot);
+      for (let i = 0; i <= 6; i++) { const [x, z] = P(U0 - 0.14, W0 + (i / 6) * (WC - W0)); pier(x, z, -HPI); }
+      for (let i = 0; i <= 5; i++) { const [x, z] = P(UC + (i / 5) * (U1 - UC), W1 + 0.14); pier(x, z, 0); }
+      for (let k = 0; k <= 4; k++) { const a = Math.PI - k * (Math.PI / 8); const nx = Math.cos(a), nz = Math.sin(a); pier(drx + nx * (RC + 0.14), drz + nz * (RC + 0.14), Math.atan2(nx, nz)); }
+      // wrought-iron balcony on the first floor of the two street fronts
+      const rail = (x0: number, z0: number, x1: number, z1: number): void => {
+        const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.round(len / 0.5));
+        b.tube('metal', '#1f2327', [x0, FY0 + 0.95, z0], [x1, FY0 + 0.95, z1], 0.035, 4);
+        for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n, z = z0 + ((z1 - z0) * i) / n; b.box('metal', '#1f2327', x, FY0 - 0.05, z, 0.035, 1.0, 0.035); }
+      };
+      { const [x0, z0] = P(U0 - 0.75, W0); const [x1, z1] = P(U0 - 0.75, WC); rail(x0, z0, x1, z1); b.box('matte', stoneL, (x0 + x1) / 2, FY0 - 0.3, (z0 + z1) / 2, 0.9, 0.22, WC - W0); }
+      { const [x0, z0] = P(UC, W1 + 0.75); const [x1, z1] = P(U1, W1 + 0.75); rail(x0, z0, x1, z1); b.box('matte', stoneL, (x0 + x1) / 2, FY0 - 0.3, (z0 + z1) / 2, U1 - UC, 0.22, 0.9); }
+      for (let k = 0; k < 4; k++) { const f0 = facet(k), f1 = facet(k + 0.5); void f1; const a = Math.PI - (k + 0.5) * (Math.PI / 8); const nx = Math.cos(a), nz = Math.sin(a); rail(f0.x + nx * 0.8 - nz * FW * 0.45, f0.z + nz * 0.8 + nx * FW * 0.45, f0.x + nx * 0.8 + nz * FW * 0.45, f0.z + nz * 0.8 - nx * FW * 0.45); }
+      // ---- ground floor: shopfronts with real interiors, a stone fascia and the Wako name ----
+      const fasciaY = H0 - 1.3, fasciaH = 1.0;
+      const shop = (x: number, z: number, len: number, rot: number, seed: number): void => b.shopfront(x, 0.2, z, len, H0 - 1.6, rot, { bay: 4.6, wall: stoneD, seed, offset: 0.06 });
+      { const [x, z] = P(U0, (W0 + WC) / 2); shop(x, z, WC - W0, -HPI, 71); const [fx, fz] = P(U0 - 0.14, (W0 + WC) / 2); b.box('matte', stoneL, fx, fasciaY, fz, 0.3, fasciaH, WC - W0 + 0.3); }
+      { const [x, z] = P((UC + U1) / 2, W1); shop(x, z, U1 - UC, 0, 72); const [fx, fz] = P((UC + U1) / 2, W1 + 0.14); b.box('matte', stoneL, fx, fasciaY, fz, U1 - UC + 0.3, fasciaH, 0.3); }
+      b.cyl('matte', stoneL, drx, drz, RC + 0.16, RC + 0.16, fasciaY, fasciaH, 20, { cap: false });
+      for (let k = 0; k < 4; k++) { const f = facet(k); if (k === 1 || k === 2) continue; shop(f.x, f.z, FW, f.rot, 73 + k); }
+      // corner entrance under a bronze-and-glass canopy
+      for (const k of [1, 2]) { const f = facet(k); b.entrance(f.x, f.z, f.rot, 2.9, 3.9, { wall: stoneL, trim: stoneL, door: bronze, glass: '#1f2c36', y0: 0.2, canopy: k === 1 ? 2.4 : 0 }); }
+      const wakoStyle = { bg: '#16242e', bg2: '#0d1820', fg: '#f4ecd8', accent: '#c9a24a', font: 'serif' as const, weight: 800, border: true, sub: 'GINZA · SINCE 1932' };
+      { const [x, z] = P((UC + U1) / 2, W1 + 0.32); b.sign('WAKO', x, fasciaY + fasciaH / 2, z, 6.6, 0.88, 0, wakoStyle); }
+      { const [x, z] = P(U0 - 0.32, (W0 + WC) / 2); b.sign('WAKO', x, fasciaY + fasciaH / 2, z, 6.6, 0.88, -HPI, wakoStyle); }
+      { const f = facet(1); b.sign('WAKO', f.x + Math.cos(Math.PI - 1.5 * Math.PI / 8) * 0.34, fasciaY + fasciaH / 2, f.z + Math.sin(Math.PI - 1.5 * Math.PI / 8) * 0.34, 3.3, 0.82, f.rot, { ...wakoStyle, sub: undefined }); }
+      // ---- clock tower above the corner ----
+      b.box('matte', stone, drx, HT + 0.1, drz, 8.6, 10.4, 8.6, 0);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('matte', stoneL, drx + sx * 4.1, HT + 0.1, drz + sz * 4.1, 1.2, 10.4, 1.2);
+      b.box('matte', stoneL, drx, HT + 9.2, drz, 9.6, 0.8, 9.6, 0);
+      b.box('matte', stone, drx, HT + 10.0, drz, 7.4, 3.2, 7.4, 0);
+      b.box('matte', stoneL, drx, HT + 13.0, drz, 8.4, 0.6, 8.4, 0);
+      const CY = HT + 5.2;
       for (const [r, off] of [[0, 4.35], [HPI, 4.35], [PI, 4.35], [-HPI, 4.35]] as [number, number][]) {
         const [qx, qz] = rp(0, off, r);
-        vdisc(b, 'gloss', '#b8944a', drx + qx, 35.4, drz + qz, 2.35, r, 0.06, 14);
-        vdisc(b, 'emissive', '#fff0c8', drx + qx, 35.4, drz + qz, 1.95, r, 0.09, 14);
-        // hands (12 & 10 o'clock)
-        vquad(b, 'matte', '#2a2622', drx + qx, 35.95, drz + qz, 0.16, 1.2, r, 0.13);
+        vdisc(b, 'gloss', '#b8944a', drx + qx, CY, drz + qz, 2.35, r, 0.06, 14);
+        vdisc(b, 'emissive', '#fff0c8', drx + qx, CY, drz + qz, 1.95, r, 0.09, 14);
+        vquad(b, 'matte', '#2a2622', drx + qx, CY + 0.55, drz + qz, 0.16, 1.2, r, 0.13);
         const [hx, hz] = rp(-0.5, 0.14, r);
-        vquad(b, 'matte', '#2a2622', drx + qx + hx, 35.65, drz + qz + hz, 1.05, 0.14, r, 0.0);
-        // 12 tick marks
+        vquad(b, 'matte', '#2a2622', drx + qx + hx, CY + 0.25, drz + qz + hz, 1.05, 0.14, r, 0.0);
         for (let k = 0; k < 12; k++) {
           const a = (k / 12) * TAU;
           const [tx, tz] = rp(Math.cos(a) * 1.62, 0.15, r);
-          vquad(b, 'matte', '#3a3229', drx + qx + tx, 35.4 + Math.sin(a) * 1.62, drz + qz + tz, 0.16, 0.32, r, 0.0);
+          vquad(b, 'matte', '#3a3229', drx + qx + tx, CY + Math.sin(a) * 1.62, drz + qz + tz, 0.16, 0.32, r, 0.0);
         }
       }
-      // copper dome + finial
-      b.cyl('matte', stoneL, drx, drz, 4.4, 4.2, 43.8, 2.6, 12, { cap: false });
-      b.smoothSphere('gloss', copper, drx, 46.2, drz, 4.4, 4.6, 4.4, 14, 6);
-      b.cyl('metal', '#c9a24a', drx, drz, 0.32, 0.2, 50.6, 2.6, 6);
-      b.sphere('metal', '#d4b05a', drx, 53.5, drz, 0.42, 0.5, 0.42, 6, 4);
-
-      // signs: WAKO on drum/entablature, GINZA on the side
-      const [sg1x, sg1z] = place(3.5, 16.75);
-      b.box('matte', '#22303a', sg1x, 24.2, sg1z, 12.6, 2.1, 0.3);
-      b.sign('WAKO', sg1x, 25.25, sg1z + 0.24, 11.8, 1.9, 0, {
-        bg: '#16242e', bg2: '#0d1820', fg: '#f4ecd8', accent: '#c9a24a', font: 'serif', weight: 800, border: true, sub: 'GINZA · SINCE 1932',
-      });
-      const [sg2x, sg2z] = place(-18.75, -6.0);
-      b.box('matte', '#22303a', sg2x, 25.2, sg2z, 0.3, 1.9, 12.0);
-      b.sign('GINZA WAKO', sg2x - 0.18, 26.15, sg2z, 11.4, 1.7, -HPI, {
-        bg: '#16242e', bg2: '#0d1820', fg: '#f4ecd8', accent: '#c9a24a', font: 'serif', weight: 800, border: true, label: 'GINZA 4-CHOME',
-      });
-      // small green awning strip + lamp posts on the pavement
-      for (const [u, w] of [[-15.5, 17.3], [-3.5, 17.3], [8.0, 17.3]] as [number, number][]) {
-        const [px, pz] = place(u, w);
+      b.cyl('matte', stoneL, drx, drz, 4.4, 4.2, HT + 13.6, 2.6, 12, { cap: false });
+      b.smoothSphere('gloss', copper, drx, HT + 16.0, drz, 4.4, 4.6, 4.4, 14, 6);
+      b.cyl('metal', '#c9a24a', drx, drz, 0.32, 0.2, HT + 20.4, 2.6, 6);
+      b.sphere('metal', '#d4b05a', drx, HT + 23.3, drz, 0.42, 0.5, 0.42, 6, 4);
+      // lamp posts on the pavement
+      for (const [u, w] of [[-15.5, W1 + 1.4], [-3.5, W1 + 1.4], [8.0, W1 + 1.4]] as [number, number][]) {
+        const [px, pz] = P(u, w);
         b.tube('matte', '#23282c', [px, 0, pz], [px, 5.2, pz], 0.1, 4);
         b.sphere('emissive', '#ffe1a4', px, 5.4, pz, 0.3, 0.36, 0.3, 6, 4);
       }
@@ -1776,20 +1747,10 @@ const MODELS_RIO: LandmarkModelMap = {
     yaw: 0.245, // aligns the fort's central access lane with the mapped fort road, front faces the sea
     build(b) {
       const white = '#f2eee4', whiteD = '#e6e0d3', grey = '#b0a999', roofT = '#b4553a', glass = '#2b3942';
-      // low white parapet walls flanking the central access lane (lane at lz -4.0..-0.8)
-      for (const z of [-5.15, 0.25]) {
-        b.box('matte', grey, -1, 0, z, 86.2, 0.42, 0.56);
-        b.box('matte', white, -1, 0.42, z, 86, 0.62, 0.44);
-        b.box('matte', '#faf8f2', -1, 1.04, z, 86.3, 0.14, 0.62);
-      }
-      for (const x of [-44.2, -44.0, 42.0, 42.2]) for (const z of [-5.15, 0.25]) {
-        b.box('matte', grey, x + (x < 0 ? -0.5 : 0.5) * 0, 0, z, 0.9, 0.3, 0.9);
-        b.box('matte', white, x, 0.3, z, 0.8, 1.15, 0.8);
-        b.box('matte', '#faf8f2', x, 1.45, z, 1.0, 0.16, 1.0);
-      }
-      // forecourt paving between lane and rampart
-      hquad(b, 'matte', '#dcd4c3', 0, 0.035, 10.5, 64, 16.5);
-      hquad(b, 'matte', '#d3cbb9', 0, 0.03, -8.6, 92, 6.6);
+      // forecourt / seaward terrace: open paved ground from the barracks to the rampart, with the access lane
+      // marked by a slightly darker strip
+      hquad(b, 'matte', '#dcd4c3', 0, 0.035, 4.5, 96, 29);
+      hquad(b, 'matte', '#d3cbb9', 0, 0.04, -8.6, 92, 6.6);
 
       // curved seaward rampart (arc centre (0,-12), radius 46)
       const AR = 46, ACZ = -12, NSEG = 9, aA = -0.92, aB = 0.92;
@@ -1844,14 +1805,14 @@ const MODELS_RIO: LandmarkModelMap = {
 
       // whitewashed museum buildings with red clay tile roofs (behind the lane)
       // building A
-      b.box('matte', white, -22, 0, -17.5, 30, 6.6, 13);
-      b.box('matte', whiteD, -22, 6.3, -17.5, 30.5, 0.36, 13.5);
-      b.gable('matte', roofT, -22, 6.7, -17.5, 13.8, 3.5, 31, HPI);
-      b.box('matte', '#9c4630', -22, 10.1, -17.5, 0.6, 0.4, 30.4);
+      b.box('matte', white, -22, 0, -25.5, 30, 6.6, 13);
+      b.box('matte', whiteD, -22, 6.3, -25.5, 30.5, 0.36, 13.5);
+      b.gable('matte', roofT, -22, 6.7, -25.5, 13.8, 3.5, 31, HPI);
+      b.box('matte', '#9c4630', -22, 10.1, -25.5, 30.4, 0.4, 0.6);
       for (let i = 0; i < 5; i++) {
         const x = -34 + i * 6;
-        archPanel(b, 'matte', '#faf7f0', x, 0.1, -11.0, 4.5, 5.6, 0, 0.05, 5);
-        archPanel(b, i === 2 ? 'emissive' : 'glass', i === 2 ? '#e9c27a' : '#26333c', x, 0.1, -11.0, 3.3, 4.7, 0, 0.1, 5);
+        archPanel(b, 'matte', '#faf7f0', x, 0.1, -19.0, 4.5, 5.6, 0, 0.05, 5);
+        archPanel(b, i === 2 ? 'emissive' : 'glass', i === 2 ? '#e9c27a' : '#26333c', x, 0.1, -19.0, 3.3, 4.7, 0, 0.1, 5);
       }
       // building B
       b.box('matte', white, 21, 0, -18.5, 26, 5.6, 11);

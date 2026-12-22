@@ -159,6 +159,8 @@ export class Game {
   private hudTimer = 0;
   private ambTimer = 0;
   private hornTimer = 0;
+  /** The weather object the audio engine was last told about (it only needs telling again when it changes). */
+  private lastAudioWeather: WeatherNow | null = null;
   /** Ambient cars whose pass-by has already been voiced (reset once they are out of earshot). */
   private readonly heardPasses = new Set<unknown>();
   private lastCountdownLabel: string | null = null;
@@ -220,6 +222,10 @@ export class Game {
     // Ambient traffic obeys the city's traffic signals once the street furniture exists.
     this.traffic.signalQuery = (x, z, heading, range) => this.renderer.signalState(x, z, heading, range);
     this.audio.setWeather(this.weather ? weatherAmbience(this.weather) : 0);
+    this.lastAudioWeather = this.weather;
+    // The previous session's Game may have left the scene paused (startCity() pauses the old game *after* it
+    // un-pauses the audio), which would keep this drive silent: world bus faded out and updateEngine() a no-op.
+    this.audio.setPaused(false);
     this.emitHud(true);
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
     window.addEventListener('keyup', this.onKeyUp);
@@ -460,6 +466,11 @@ export class Game {
     if (this.ambTimer <= 0) {
       this.ambTimer = 0.25;
       const w = this.weather;
+      if (w !== this.lastAudioWeather) {
+        // The weather can be swapped while driving (debug / QA): keep the audio's own weather state in step.
+        this.lastAudioWeather = w;
+        this.audio.setWeather(w ? weatherAmbience(w) : 0);
+      }
       const rain = w ? (w.condition === 'thunder' ? 1 : w.condition === 'rain' ? 0.8 : w.condition === 'drizzle' ? 0.4 : 0) : 0;
       this.audio.setAmbience({ city: 1, rain, wind: w ? Math.min(1, (w.windKmh || 8) / 60) : 0.15, night: !this.isEffectiveDay(), indoor: this.cameraMode === 'hood' });
     }

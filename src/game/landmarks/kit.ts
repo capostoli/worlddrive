@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getProcTextures } from '../procTextures';
+import { hookFacadeShader, lampLightChunk, LAMP_FRAG_PARS, type FacadeUniformSet } from '../facadeShader';
 
 /* ================================================================
  *  Landmark kit — a tiny merged-geometry scene builder.
@@ -95,6 +96,11 @@ export class LandmarkBatch {
   private readonly signQuads: SignQuad[] = [];
   private readonly signDesigns = new Map<string, { text: string; style: SignStyle }>();
   private triCount = 0;
+  /** Wall panels shaded by the city facade shader (interior-mapped windows, shopfronts). */
+  private readonly facadeBuf = { pos: [] as number[], nrm: [] as number[], col: [] as number[], fac: [] as number[], bld: [] as number[], tan: [] as number[], aux: [] as number[] };
+  /** Colour of the last large masonry surface drawn; the default wall colour for window panels that do not name one. */
+  private lastWall: [number, number, number] = [0.72, 0.69, 0.63];
+  private emissiveMat: THREE.MeshBasicMaterial | null = null;
 
   constructor(city: string) {
     this.city = city;
@@ -189,6 +195,7 @@ export class LandmarkBatch {
   /** Box with bottom centre at (x, y0, z). rot rotates around the box's own centre. */
   box(mat: Mat, color: ColorIn, x: number, y0: number, z: number, w: number, h: number, d: number, rot = 0, opts: { top?: boolean; bottom?: boolean } = {}): void {
     const col = rgbOf(color);
+    if ((mat === 'matte' || mat === 'gloss') && Math.max(w * h, d * h, w * d) >= 40) this.lastWall = col;
     const hw = w / 2, hd = d / 2;
     const corners: V2[] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([px, pz]) => this.rp(px, pz, rot));
     const bot = corners.map(([px, pz]) => [x + px, y0, z + pz] as V3);
@@ -490,27 +497,118 @@ export class LandmarkBatch {
     this.pushQuad(mat, rgbOf(color), a, b, c, d, hint);
   }
 
-  /** Draw a window grid on a facade plane. (cx,cy,cz) is the panel centre, rot=0 faces +Z. */
+  /** Brightness of the emissive bucket (lit windows, lanterns, lamps): dim by day, full at night. */
+  setGlow(k: number): void { if (this.emissiveMat) this.emissiveMat.color.setScalar(k); }
+
+  /** Remember the wall colour that window panels should match (call after drawing the wall, before windows()). */
+  wall(color: ColorIn): void { this.lastWall = rgbOf(color); }
+
+  /**
+   * A wall panel shaded by the city facade shader: interior-mapped rooms behind real window openings with
+   * reveals, sills and lit rooms at night. (cx,cy,cz) is the panel centre, rot=0 faces +Z. Two triangles.
+   * style: 0 stone, 1 brick, 2 glass curtain wall, 3 ribbon office, 4 stucco, 5 tile, 7 dark brick, 8 piers.
+   */
+  facade(cx: number, cy: number, cz: number, w: number, h: number, rot: number, o: {
+    cols: number; rows: number; wall?: ColorIn; style?: number; gH?: number; pad?: number; hFrac?: number; seed?: number; offset?: number;
+  }): void {
+    const col = rgbOf(o.wall ?? this.lastWall);
+    const off = o.offset ?? 0.05;
+    const hw = w / 2, hh = h / 2;
+    const [nx, nz] = this.rn(0, 1, rot);
+    const [tx, tz] = this.rn(1, 0, rot);
+    const cols = Math.max(1, Math.round(o.cols)), rows = Math.max(1, Math.round(o.rows));
+    const pad = o.pad ?? 0.18;
+    const seed = (((o.seed ?? hashStr(`${this.city}:${Math.round(cx * 3)}:${Math.round(cy * 3)}:${Math.round(cz * 3)}:${Math.round(rot * 10)}`)) % 1024) + 1024) % 1024;
+    const aux0 = Math.max(0.05, 1 - 2 * pad);
+    const aux1 = o.hFrac ?? Math.max(0.2, Math.min(0.79, (1 - 2 * pad) * 0.9));
+    const gH = o.gH ?? 0;
+    const bay = w / cols, fH = h / rows;
+    const n = this.nrmWorld(nx, 0, nz), t = this.nrmWorld(tx, 0, tz);
+    const corner = (lx: number, ly: number, u: number, v: number) => {
+      const [qx, qz] = this.rp(lx, off, rot);
+      const p = this.toWorld(cx + qx, cy + ly, cz + qz);
+      this.facadeBuf.pos.push(p[0], p[1], p[2]);
+      this.facadeBuf.nrm.push(n[0], n[1], n[2]);
+      this.facadeBuf.col.push(col[0], col[1], col[2]);
+      this.facadeBuf.fac.push(u, v, seed, o.style ?? 0);
+      this.facadeBuf.bld.push(gH, fH, bay, 0);
+      this.facadeBuf.tan.push(t[0], t[2]);
+      this.facadeBuf.aux.push(aux0, aux1);
+    };
+    corner(-hw, -hh, 0, 0); corner(hw, -hh, w, 0); corner(hw, hh, w, h);
+    corner(-hw, -hh, 0, 0); corner(hw, hh, w, h); corner(-hw, hh, 0, h);
+    this.triCount += 2;
+  }
+
+  /**
+   * Draw a window grid on a facade plane. (cx,cy,cz) is the panel centre, rot=0 faces +Z.
+   * The panel is shaded by the city facade shader, so the windows get interior-mapped rooms, reveals, sills
+   * and night lighting. `frame` / `wall` is the panel's masonry colour (default: the last large wall drawn);
+   * `pad` is the fraction of each cell left as wall around the opening. `lit` / `litChance` / `glass` are
+   * accepted for older models and ignored (the shader decides which rooms are lit).
+   */
   windows(cx: number, cy: number, cz: number, w: number, h: number, cols: number, rows: number, rot = 0, opts: {
-    glass?: ColorIn; frame?: ColorIn; lit?: ColorIn; litChance?: number; seed?: number; pad?: number; frameOn?: boolean; offset?: number; paneMat?: Mat;
+    glass?: ColorIn; frame?: ColorIn; wall?: ColorIn; lit?: ColorIn; litChance?: number; seed?: number; pad?: number; frameOn?: boolean; offset?: number; paneMat?: Mat;
+    style?: number; hFrac?: number; gH?: number;
   } = {}): void {
-    const pad = opts.pad ?? 0.18;
-    const glass = opts.glass ?? '#243746';
-    const frame = opts.frame;
-    const off = opts.offset ?? 0.04;
-    if (frame && opts.frameOn !== false) this.plane('matte', frame, cx, cy, cz, w, h, rot, off);
-    const cw = w / Math.max(1, cols), ch = h / Math.max(1, rows);
-    const r = rng(opts.seed ?? hashStr(`${cols}:${rows}:${Math.round(w * 3)}:${Math.round(h * 3)}`));
-    const mat: Mat = opts.paneMat ?? 'glass';
-    for (let j = 0; j < rows; j++) {
-      for (let i = 0; i < cols; i++) {
-        const px = -w / 2 + (i + 0.5) * cw;
-        const py = -h / 2 + (j + 0.5) * ch;
-        const [qx, qz] = this.rp(px, 0, rot);
-        const isLit = opts.lit && r() < (opts.litChance ?? 0.25);
-        this.plane(isLit ? 'emissive' : mat, isLit ? opts.lit! : glass, cx + qx, cy + py, cz + qz, cw * (1 - pad * 2), ch * (1 - pad * 2), rot, off + 0.025);
-      }
+    this.facade(cx, cy, cz, w, h, rot, {
+      cols, rows, wall: opts.wall ?? opts.frame, style: opts.style ?? 0, gH: opts.gH ?? 0,
+      pad: opts.pad, hFrac: opts.hFrac, seed: opts.seed, offset: opts.offset ?? 0.05,
+    });
+  }
+
+  /** A ground-floor row of shopfronts (glazing, shelves, a named fascia from the city sign atlas). (cx,y0,cz) is the bottom centre. */
+  shopfront(cx: number, y0: number, cz: number, w: number, h: number, rot = 0, o: { bay?: number; wall?: ColorIn; style?: number; seed?: number; offset?: number } = {}): void {
+    this.facade(cx, y0 + h / 2, cz, w, h, rot, { cols: Math.max(1, Math.round(w / (o.bay ?? 4.4))), rows: 1, gH: h, wall: o.wall, style: o.style ?? 0, seed: o.seed, offset: o.offset ?? 0.06, pad: 0.2 });
+  }
+
+  /** Shopfronts on the ground floor with window floors above, as one panel. (cx,y0,cz) is the bottom centre. */
+  shopRow(cx: number, y0: number, cz: number, w: number, h: number, rot = 0, o: { gH?: number; floorH?: number; bay?: number; wall?: ColorIn; style?: number; seed?: number; offset?: number; pad?: number } = {}): void {
+    const gH = Math.min(h, o.gH ?? 4.2), floorH = o.floorH ?? 3.4;
+    this.facade(cx, y0 + h / 2, cz, w, h, rot, {
+      cols: Math.max(1, Math.round(w / (o.bay ?? 4.4))), rows: Math.max(1, Math.round((h - gH) / floorH)), gH, wall: o.wall, style: o.style ?? 0, seed: o.seed, offset: o.offset ?? 0.06, pad: o.pad ?? 0.2,
+    });
+  }
+
+  /**
+   * A modelled entrance: a projecting stone surround, door leaves with glass, a transom light, an optional
+   * canopy and steps. (x,z) is the wall point at the threshold, rot=0 faces +Z; y0 the ground level there.
+   */
+  entrance(x: number, z: number, rot: number, w: number, h: number, o: {
+    y0?: number; wall?: ColorIn; trim?: ColorIn; door?: ColorIn; glass?: ColorIn; steps?: number; canopy?: number; leaves?: number; seed?: number;
+  } = {}): void {
+    const y0 = o.y0 ?? 0;
+    const trim = o.trim ?? o.wall ?? this.lastWall;
+    const door = o.door ?? '#2a211a';
+    const glass = o.glass ?? '#1d2a35';
+    const at = (u: number, d: number): [number, number] => { const [qx, qz] = this.rp(u, d, rot); return [x + qx, z + qz]; };
+    const leaves = Math.max(1, o.leaves ?? (w > 1.8 ? 2 : 1));
+    const pw = Math.min(0.5, w * 0.16);
+    // surround: pilasters and lintel standing proud of the wall
+    for (const s of [-1, 1]) { const [px, pz] = at(s * (w / 2 + pw / 2), 0.16); this.box('matte', trim, px, y0, pz, pw, h + 0.5, 0.34, rot); }
+    { const [lx, lz] = at(0, 0.17); this.box('matte', trim, lx, y0 + h, lz, w + pw * 2 + 0.24, 0.55, 0.38, rot); }
+    // door leaves: dark joinery with a glazed panel each, and a transom light above
+    { const [dx, dz] = at(0, 0.03); this.plane('matte', door, dx, y0 + h / 2, dz, w, h, rot, 0.03); }
+    const lw = w / leaves;
+    for (let i = 0; i < leaves; i++) {
+      const u = -w / 2 + (i + 0.5) * lw;
+      const [gx, gz] = at(u, 0.05);
+      this.plane('glass', glass, gx, y0 + (h - 0.55) / 2 + 0.08, gz, lw - 0.22, h - 0.75, rot, 0.05);
+      const [hx, hz] = at(u + (i % 2 === 0 ? 1 : -1) * (lw / 2 - 0.13), 0.09);
+      this.box('metal', '#8d8f8c', hx, y0 + 0.95, hz, 0.035, 0.5, 0.05, rot);
     }
+    { const [tx, tz] = at(0, 0.05); this.plane('glass', '#24323d', tx, y0 + h - 0.27, tz, w - 0.2, 0.4, rot, 0.05); }
+    if (o.canopy) {
+      const [cx2, cz2] = at(0, o.canopy / 2 + 0.1);
+      this.box('metal', '#23272b', cx2, y0 + h + 0.62, cz2, w + 1.3, 0.14, o.canopy, rot, { bottom: true });
+      for (const s of [-1, 1]) { const [rx, rz] = at(s * (w / 2 + 0.3), o.canopy * 0.72); this.tube('metal', '#23272b', [rx, y0 + h + 0.76, rz], [at(s * (w / 2 + 0.3), 0.2)[0], y0 + h + 1.9, at(s * (w / 2 + 0.3), 0.2)[1]], 0.025, 4); }
+    }
+    const steps = o.steps ?? 0;
+    for (let i = 0; i < steps; i++) {
+      const [sx, sz] = at(0, 0.34 + (steps - i - 0.5) * 0.34);
+      this.box('matte', trim, sx, y0 + i * 0.17, sz, w + 1.1 + (steps - i) * 0.3, 0.17, 0.34, rot);
+    }
+    void rng; void o.seed;
   }
 
   /* --------------------------------- Signs --------------------------------- */
@@ -567,9 +665,10 @@ export class LandmarkBatch {
   }
 
   /** Finalise and attach all landmark meshes to a parent group. */
-  build(parent: THREE.Group, opts: { shadows?: boolean } = {}): THREE.Object3D[] {
+  build(parent: THREE.Group, opts: { shadows?: boolean; facadeUniforms?: FacadeUniformSet; lampUniforms?: FacadeUniformSet } = {}): THREE.Object3D[] {
     const meshes: THREE.Object3D[] = [];
     const shadows = opts.shadows !== false;
+    const lampUniforms: FacadeUniformSet = opts.lampUniforms ?? { uLampMap: { value: null }, uLampSpan: { value: 4000 }, uLampOn: { value: 0 }, uLampColor: { value: new THREE.Color(4.4, 3.1, 1.75) } };
     const stdMat = (roughness: number, metalness: number, env: number, stone = false) => {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness, envMapIntensity: env });
       if (stone) {
@@ -577,11 +676,13 @@ export class LandmarkBatch {
         m.onBeforeCompile = (shader) => {
           shader.uniforms.uStone = { value: P.walkSlabs.map };
           shader.uniforms.uStain = { value: P.concrete.map };
+          Object.assign(shader.uniforms, lampUniforms);
           shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nvarying vec3 vLmW;')
             .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
           shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vLmW;\nuniform sampler2D uStone;\nuniform sampler2D uStain;')
+            .replace('#include <common>', `#include <common>\nvarying vec3 vLmW;\nuniform sampler2D uStone;\nuniform sampler2D uStain;\n${LAMP_FRAG_PARS}`)
+            .replace('#include <lights_fragment_end>', lampLightChunk('vLmW'))
             .replace('#include <color_fragment>', `#include <color_fragment>
   // Weathered masonry in world space: coursed stone blocks plus broad staining, so large walls are never flat plastic.
   vec3 lmN = abs(normalize(cross(dFdx(vLmW), dFdy(vLmW))));
@@ -591,7 +692,7 @@ export class LandmarkBatch {
   vec3 lmC = texture2D(uStain, lmUv * 0.021 + 0.11).rgb;
   diffuseColor.rgb *= (0.52 + 1.05 * lmA) * (0.8 + 0.45 * lmB) * (0.84 + 0.36 * lmC);`);
         };
-        m.customProgramCacheKey = () => 'worlddrive-landmark-stone-v1';
+        m.customProgramCacheKey = () => 'worlddrive-landmark-stone-v2';
       }
       return m;
     };
@@ -613,6 +714,7 @@ export class LandmarkBatch {
       let mat: THREE.Material;
       if (key === 'emissive') {
         mat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true });
+        this.emissiveMat = mat as THREE.MeshBasicMaterial;
       } else {
         mat = mats[key];
       }
@@ -620,6 +722,42 @@ export class LandmarkBatch {
       mesh.name = `landmarks-${key}`;
       mesh.castShadow = shadows && key !== 'emissive';
       mesh.receiveShadow = key !== 'emissive';
+      mesh.matrixAutoUpdate = false;
+      parent.add(mesh);
+      meshes.push(mesh);
+    }
+
+    // Facade panels: the same shader as the generic buildings, so landmark walls get interior-mapped windows,
+    // shopfronts with real shop names, night lighting and the baked street-lamp light.
+    if (this.facadeBuf.pos.length) {
+      const fb = this.facadeBuf;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(fb.pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(fb.nrm, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(fb.col, 3));
+      geo.setAttribute('aFacade', new THREE.Float32BufferAttribute(fb.fac, 4));
+      geo.setAttribute('aBldg', new THREE.Float32BufferAttribute(fb.bld, 4));
+      geo.setAttribute('aTangent', new THREE.Float32BufferAttribute(fb.tan, 2));
+      geo.setAttribute('aAux', new THREE.Float32BufferAttribute(fb.aux, 2));
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      const blank = new THREE.DataTexture(new Uint8Array([200, 190, 170, 255]), 1, 1, THREE.RGBAFormat);
+      blank.colorSpace = THREE.SRGBColorSpace; blank.needsUpdate = true;
+      const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+      black.needsUpdate = true;
+      const facadeUniforms: FacadeUniformSet = opts.facadeUniforms ?? {
+        uNight: { value: 0 }, uSnow: { value: 0 }, uWinGlow: { value: 1 }, uBump: { value: 1.15 },
+        uShopA: { value: new THREE.Color('#8f2f25') }, uShopB: { value: new THREE.Color('#1f4e4b') }, uShopC: { value: new THREE.Color('#b37b26') }, uShopD: { value: new THREE.Color('#2e3f5c') },
+        uShopAtlas: { value: blank }, uShopGrid: { value: new THREE.Vector2(1, 1) }, uCanyon: { value: new THREE.Color(0.2, 0.19, 0.18) }, uCanyonAmt: { value: 0.85 },
+      };
+      const lamp = { ...lampUniforms };
+      if (!lamp.uLampMap || !lamp.uLampMap.value) lamp.uLampMap = { value: black };
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.65 });
+      hookFacadeShader(mat, facadeUniforms, lamp, 'worlddrive-buildings-v3');
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = 'landmarks-facade';
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       parent.add(mesh);
       meshes.push(mesh);
