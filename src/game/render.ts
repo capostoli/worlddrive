@@ -1015,7 +1015,7 @@ export class Renderer {
   private precipTime = 0;
 
   private beams?: THREE.InstancedMesh;
-  private readonly trafficView = new THREE.Frustum();
+  private readonly cameraFrustum = new THREE.Frustum();
   private readonly trafficBounds = new THREE.Sphere();
   private readonly trafficGroups: TrafficGroup[] = [];
   private trafficHeadMat: THREE.MeshBasicMaterial | null = null;
@@ -2147,8 +2147,6 @@ export class Renderer {
     const night = this.isNight;
     const beams = this.beams!;
     beams.count = 0;
-    this.camera.updateMatrixWorld();
-    this.trafficView.setFromProjectionMatrix(_m1.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     const bounds = this.trafficBounds;
     for (const g of this.trafficGroups) {
       let moving = 0;
@@ -2157,7 +2155,7 @@ export class Renderer {
         g.angles[i] = (g.angles[i] - c.speed * dt / (g.radius * c.scale)) % (2 * Math.PI);
         bounds.center.set(c.x, 1, c.y);
         bounds.radius = night ? 21 : 9;
-        if (!this.trafficView.intersectsSphere(bounds) && bounds.center.distanceToSquared(this.camera.position) > 32 ** 2) continue;
+        if (!this.cameraFrustum.intersectsSphere(bounds) && bounds.center.distanceToSquared(this.camera.position) > 32 ** 2) continue;
         const slot = moving++;
         g.phase.setX(slot, g.angles[i]);
         g.body.setColorAt(slot, _c1.set(TRAFFIC_COLORS[c.colorIdx % TRAFFIC_COLORS.length]));
@@ -2195,7 +2193,7 @@ export class Renderer {
         if (dx * dx + dz * dz > R2) continue;
         bounds.center.set(p.x, 1, p.y);
         bounds.radius = 9;
-        if (!this.trafficView.intersectsSphere(bounds) && dx*dx + dz*dz > 32 ** 2) continue;
+        if (!this.cameraFrustum.intersectsSphere(bounds) && dx*dx + dz*dz > 32 ** 2) continue;
         const slot = moving + pCount;
         g.phase.setX(slot, 0);
         _q1.setFromAxisAngle(UP, -p.heading);
@@ -2237,6 +2235,9 @@ export class Renderer {
     this.updateCamera(adt);
     this.updatePlayerCar(adt);
     this.city.update(adt, this.time, { x: game.car.x, y: game.car.y });
+    this.camera.updateMatrixWorld();
+    this.cameraFrustum.setFromProjectionMatrix(_m1.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    this.city.updateTreeVisibility(this.cameraFrustum, game.car.x, game.car.y);
     this.syncTraffic(adt);
     this.updateRoute();
     this.updateBeacon(adt);

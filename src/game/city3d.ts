@@ -843,7 +843,15 @@ export class CityScene {
   private readonly roadKinds: Uint8Array;
   private readonly areaKinds: Uint8Array;
   private readonly waterKinds: Uint8Array;
-  private readonly treeCrownMeshes: { mesh: THREE.InstancedMesh; count: number }[] = [];
+  private readonly treeBatches: {
+    mesh: THREE.InstancedMesh;
+    transforms: Float32Array;
+    indices: Int32Array;
+    dirty: boolean;
+  }[] = [];
+  private readonly treeBounds = new THREE.Sphere();
+  private readonly treeView = new THREE.Frustum();
+  private readonly treeFocus = new THREE.Vector2(Infinity, Infinity);
   private readonly treeCrownMats: THREE.MeshStandardMaterial[] = [];
   private readonly treeSnowUniform = { value: 0 };
   private readonly treeIsPalm: boolean;
@@ -2118,6 +2126,64 @@ export class CityScene {
     return out;
   }
 
+  private registerTrees(mesh: THREE.InstancedMesh): void {
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
+    this.treeBatches.push({
+      mesh, transforms: new Float32Array(mesh.instanceMatrix.array),
+      indices: new Int32Array(mesh.count), dirty: true,
+    });
+  }
+
+  /** Keep one draw per variant. Include nearby off-screen shadow casters in
+   * the same list, even when aiming the photo camera away from the car. */
+  updateTreeVisibility(view: THREE.Frustum, carX: number, carZ: number): void {
+    if (!this.currentColors) return;
+    // Bound the change in signed plane distance over the whole city.
+    // Eight metres of padding covers the interval until the next rebuild.
+    const padding = 8;
+    let reuse = (carX - this.treeFocus.x) ** 2 + (carZ - this.treeFocus.y) ** 2 < padding ** 2;
+    for (let i = 0; reuse && i < 6; i++) {
+      const a = this.treeView.planes[i], b = view.planes[i];
+      reuse = Math.abs(a.constant - b.constant)
+        + (this.playRadius + 32) * a.normal.distanceTo(b.normal) < padding;
+    }
+    if (reuse && !this.treeBatches.some(batch => batch.dirty)) return;
+    this.treeView.copy(view);
+    this.treeFocus.set(carX, carZ);
+    const palette = this.currentColors.trees;
+    const bounds = this.treeBounds;
+    for (const batch of this.treeBatches) {
+      const { mesh, transforms, indices } = batch;
+      let count = 0;
+      let changed = batch.dirty;
+      for (let i = 0; i < indices.length; i++) {
+        const off = i * 16;
+        const x = transforms[off + 12], z = transforms[off + 14];
+        // Includes the full trunk and tilted crown at maximum scale.
+        bounds.center.set(x, 8, z);
+        bounds.radius = 16 + padding;
+        if ((x - carX) ** 2 + (z - carZ) ** 2 > 300 ** 2 && !view.intersectsSphere(bounds)) continue;
+        if (indices[count] !== i) changed = true;
+        indices[count++] = i;
+      }
+      if (!changed && count === mesh.count) continue;
+      mesh.count = count;
+      for (let j = 0; j < count; ++j) {
+        const i = indices[j];
+        for (let k = 0; k < 16; k++) mesh.instanceMatrix.array[j * 16 + k] = transforms[i * 16 + k];
+        if (mesh.instanceColor) mesh.setColorAt(j, palette[i % palette.length]);
+      }
+      for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) {
+        if (!attr || !count) continue;
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, count * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+      batch.dirty = false;
+    }
+  }
+
   private buildTrees(): void {
     const world = this.world;
     const realTreeCount = Math.floor(world.trees.length / 2);
@@ -2243,10 +2309,11 @@ if (uTreeSnow > 0.001) {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
-      this.treeCrownMeshes.push({ mesh, count: counts[v] });
+      this.registerTrees(mesh);
       this.group.add(mesh);
     }
     trunks.computeBoundingSphere();
+    this.registerTrees(trunks);
     this.group.add(trunks);
 
     // Tree pits: a square of bare soil (with a cast-iron grate in some cities) under every street tree.
@@ -2591,15 +2658,8 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
         this.markingYellowMat.color.set(snow ? '#d9c37b' : day ? '#e7b63c' : '#a68336');
         this.markingYellowMat.opacity = colors.markingOpacity;
       }
-      // Tree instance colours are stored on each variant mesh; update if present (built after first applyLook call too).
-      for (const { mesh, count } of this.treeCrownMeshes) {
-        const c = new THREE.Color();
-        for (let i = 0; i < count; i++) {
-          c.copy(colors.trees[i % colors.trees.length]);
-          mesh.setColorAt(i, c);
-        }
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      }
+      // The next visibility update assigns the palette by original tree index.
+      for (const batch of this.treeBatches) batch.dirty = true;
     }
 
     // Ground & terrain.
