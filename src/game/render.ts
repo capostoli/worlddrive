@@ -11,7 +11,7 @@ import type { Condition } from '../types';
 import type { ParkedCar } from './world';
 import type { Game } from './engine';
 import { CityScene } from './city3d';
-import { CAR_PAINTS, buildCarModel, animateCarModel, buildTrafficVariant, type BuiltCar } from './carModel';
+import { CAR_PAINTS, TRAFFIC_VARIANT_COUNT, buildCarModel, animateCarModel, buildTrafficVariant, type BuiltCar } from './carModel';
 import { TRAFFIC_COLORS } from './traffic';
 import { TAU, angleDelta, clamp, damp, lerp, rand, smoothstep } from '../utils';
 
@@ -66,7 +66,7 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
     hemiSky: col('#c2d4e8'), hemiGround: col('#9a9186'), hemiIntensity: 0.5, exposure: 1.1,
     fogColor: col('#c9d9e6'), fogDensity: 0.00072, bloom: 0.15, bloomThreshold: 1.06, bloomRadius: 0.3, moon: 0,
     lampsOn: false, envGround: col('#7b7062'), headlights: false,
-    envGain: 1.0, sunScatter: col('#ffe9c4').multiplyScalar(0.5), shaft: col('#fff1d6').multiplyScalar(0.34), cityGlow: 0,
+    envGain: 1.0, sunScatter: col('#ffe9c4').multiplyScalar(0.3), shaft: col('#fff1d6').multiplyScalar(0.2), cityGlow: 0,
   };
   const nightBase: ThemeCfg = {
     zenith: col('#030812'), mid: col('#08182d'), horizon: col('#17304f'), cloudColor: col('#2a3b55'), cloud: 0.25,
@@ -228,7 +228,7 @@ void main() {
 
   // Sun: hard disc with a tight aureole and a wide Mie glow.
   float disc = smoothstep(0.99990, 0.99997, sd);
-  vec3 sun = uSunColor * (disc * 26.0 * uSunDisc + pow(sd, 1400.0) * 2.4 + pow(sd, 180.0) * 0.55 + pow(sd, 22.0) * 0.12);
+  vec3 sun = uSunColor * (disc * 13.0 * uSunDisc + pow(sd, 1400.0) * 1.6 + pow(sd, 180.0) * 0.42 + pow(sd, 22.0) * 0.1);
   sky += sun * (0.2 + 0.8 * clearSky);
 
   // Moon and stars at night.
@@ -1313,13 +1313,14 @@ export class Renderer {
     // Group moving traffic and kerbside-parked cars by body variant. Each variant owns one set of instanced
     // meshes: the first slots hold the moving cars, the tail slots are refreshed each frame with only the
     // parked cars close to the player (so the thousands city-wide stay cheap).
-    const PARKED_CAP = 72;
-    const byVariant: number[][] = [[], [], [], []];
-    cars.forEach((c, i) => byVariant[((c.variant % 4) + 4) % 4].push(i));
-    const parkedByVariant: ParkedCar[][] = [[], [], [], []];
-    for (const p of this.game.world.parkedCars) parkedByVariant[((p.variant % 4) + 4) % 4].push(p);
+    const NV = TRAFFIC_VARIANT_COUNT;
+    const PARKED_CAP = 40;
+    const byVariant: number[][] = Array.from({ length: NV }, () => []);
+    cars.forEach((c, i) => byVariant[((c.variant % NV) + NV) % NV].push(i));
+    const parkedByVariant: ParkedCar[][] = Array.from({ length: NV }, () => []);
+    for (const p of this.game.world.parkedCars) parkedByVariant[((p.variant % NV) + NV) % NV].push(p);
     const groups: TrafficGroup[] = [];
-    for (let v = 0; v < 4; v++) {
+    for (let v = 0; v < NV; v++) {
       const idxs = byVariant[v];
       const parked = parkedByVariant[v];
       if (!idxs.length && !parked.length) continue;

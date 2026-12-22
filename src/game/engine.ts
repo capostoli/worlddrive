@@ -157,6 +157,9 @@ export class Game {
   private offRouteTimer = 0;
   private lastSafeTimer = 0;
   private hudTimer = 0;
+  private ambTimer = 0;
+  /** Ambient cars whose pass-by has already been voiced (reset once they are out of earshot). */
+  private readonly heardPasses = new Set<unknown>();
   private lastCountdownLabel: string | null = null;
   private lastTime = 0;
   private raf = 0;
@@ -452,6 +455,29 @@ export class Game {
     // Audio
     const active = this.phase === 'driving' && !this.finishing && !this.paused;
     this.audio.updateEngine(this.car.vf, input.throttle, input.brake > 0.05, this.driftIntensity * 5, !this.roadInfo.onRoad, active);
+    this.ambTimer -= dt;
+    if (this.ambTimer <= 0) {
+      this.ambTimer = 0.25;
+      const w = this.weather;
+      const rain = w ? (w.condition === 'thunder' ? 1 : w.condition === 'rain' ? 0.8 : w.condition === 'drizzle' ? 0.4 : 0) : 0;
+      this.audio.setAmbience({ city: 1, rain, wind: w ? Math.min(1, (w.windKmh || 8) / 60) : 0.15, night: !this.isEffectiveDay(), indoor: this.cameraMode === 'hood' });
+    }
+    if (active) {
+      const sh = Math.sin(this.car.heading), ch = Math.cos(this.car.heading);
+      for (const t of this.traffic.cars) {
+        const dx = t.x - this.car.x, dy = t.y - this.car.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 34) { this.heardPasses.delete(t); continue; }
+        if (d < 26 && !this.heardPasses.has(t)) {
+          const rel = Math.hypot(t.vx - this.car.vx, t.vy - this.car.vy);
+          if (rel >= 1.5) {
+            const right = -sh * dx + ch * dy; // metres to the right of the player's heading
+            this.audio.trafficPass(Math.max(1.5, Math.abs(right)), rel, t.variant === 5 || t.variant === 6, Math.max(-1, Math.min(1, right / 6)));
+            this.heardPasses.add(t);
+          }
+        }
+      }
+    }
 
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) { this.emitHud(true); this.hudTimer = 0.085; }

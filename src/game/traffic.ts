@@ -1,6 +1,7 @@
 import type { CityMeta } from '../types';
 import type { CityWorld } from './world';
 import { clamp } from '../utils';
+import { TRAFFIC_VARIANT_COUNT, TRAFFIC_VARIANT_INFO } from './carModel';
 
 /** Countries in the shipped atlas where traffic keeps left. */
 const LEFT_DRIVING = new Set(['GB', 'JP', 'AU', 'SG', 'ZA', 'IE', 'IN', 'NZ', 'TH', 'MY', 'ID', 'KE', 'HK', 'CY', 'MT']);
@@ -144,7 +145,7 @@ export class TrafficSystem {
   /** Optional live traffic-signal controller (set by the game once the street furniture exists). */
   signalQuery: SignalQuery | null = null;
 
-  constructor(world: CityWorld, meta: CityMeta, count = TRAFFIC_COUNT, variantCount = 8) {
+  constructor(world: CityWorld, meta: CityMeta, count = TRAFFIC_COUNT, variantCount = TRAFFIC_VARIANT_COUNT) {
     this.world = world;
     this.leftHanded = LEFT_DRIVING.has((meta.countryCode || '').toUpperCase());
     this.cityId = world.raw.id || 'generic';
@@ -181,7 +182,7 @@ export class TrafficSystem {
         edge: 0, dir: 1, nextEdge: 0, nextDir: 1, s: 0, speed: 0,
         x: world.spawnX, y: world.spawnY, heading: 0, vx: 0, vy: 0,
         colorIdx: this.pickColor(variant), variant, scale: 0.94 + Math.random() * 0.12,
-        len: 4.1, wid: 1.84,
+        len: TRAFFIC_VARIANT_INFO[variant]?.length ?? 4.1, wid: TRAFFIC_VARIANT_INFO[variant]?.width ?? 1.84,
         braking: false, stun: 0, nearMissCooldown: 0, hitCooldown: 0,
         zest: 0.86 + Math.random() * 0.28, blocked: 0,
         inCurve: null, outCurve: null,

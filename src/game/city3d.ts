@@ -49,7 +49,7 @@ function computeLookColors(look: CityLook): LookColors {
   const foggy = condition === 'fog' || condition === 'overcast';
 
   // Road colours are multiplied with the normalised asphalt texture, so these are the final tarmac tones.
-  const dayRoads = ['#5f6164', '#636568', '#67696c', '#6b6d70', '#6f7174', '#737578', '#76787b', '#797b7e', '#747679', '#66686c'].map(C);
+  const dayRoads = ['#585a5d', '#5c5e61', '#606265', '#646669', '#686a6d', '#6c6e71', '#6f7174', '#727477', '#6d6f72', '#5f6165'].map(C);
   const nightRoads = ['#222933', '#242b35', '#262d37', '#28303a', '#2b333d', '#2d353f', '#2f3741', '#313943', '#2e3640', '#252c36'].map(C);
   const dayAreas = ['#719a54', '#567b4d', '#7ea359', '#89aa61', '#63905c', '#dbc89c', '#7d9977', '#aca496'].map(C);
   const nightAreas = ['#244432', '#1d382c', '#274a35', '#2b4f39', '#244833', '#4a4c52', '#203c31', '#31363f'].map(C);
@@ -1409,7 +1409,7 @@ const ROAD_FRAG_COLOR = /* glsl */`
   vec4 wdD1 = texture2D(uDetail, wdW / 31.0);
   vec4 wdD2 = texture2D(uDetail, wdW.yx / 7.3 + 0.37);
   float wdMacro = wdD1.r * 0.65 + wdD2.r * 0.35;
-  float wdCrack = max(wdD1.g, wdD2.g * 0.6);
+  float wdCrack = max(wdD1.g, wdD2.g * 0.2);
   // Road-space structure: polished wheel paths, an oil band down each lane, dusty gutters.
   float wdRw = max(vRoad.z, 3.0);
   float wdNL = max(1.0, floor(wdRw / 3.2 + 0.5));
@@ -1422,7 +1422,7 @@ const ROAD_FRAG_COLOR = /* glsl */`
   diffuseColor.rgb *= 1.0 - 0.13 * wdTrack * (0.55 + 0.45 * wdD2.r);
   diffuseColor.rgb *= 1.0 - 0.14 * wdOil * wdD1.r;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72, wdD1.b * 0.7);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5, wdCrack * 0.55);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, wdCrack * 0.34);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.34, 0.31) * (0.55 + 0.45 * wdD2.a), wdEdge * 0.3);
   // Wet road: porous asphalt darkens, and standing water pools in the low spots.
   float wdPuddle = smoothstep(0.5, 0.64, wdD1.r + (wdD2.r - 0.5) * 0.35) * uWet;

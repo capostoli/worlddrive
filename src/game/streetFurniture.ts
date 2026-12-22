@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CityWorld, Road } from './world';
 import type { CityArchStyle } from './cityStyle';
+import { buildStreetProps2 } from './streetProps2';
 
 /* ================================================================
  *  WorldDrive — Street furniture layer
@@ -26,14 +27,30 @@ export interface StreetFurnitureOptions {
   props?: boolean;
   /** Set false to skip traffic signals / street blades. */
   signals?: boolean;
+  /** Set false to skip flat ground decals (manholes, grates, tactile paving, tree grates). */
+  decals?: boolean;
+  /** Density multiplier for the generic "filler" props (default 1). */
+  density?: number;
+}
+
+/** State of one signal axis. */
+export type SignalState = 'green' | 'amber' | 'red';
+
+export interface SignalController {
+  /** Advance phases to `time` (seconds) and refresh lens colours. Cheap; call once per frame. */
+  update(time: number): void;
+  /** State of the signal governing a vehicle at (x, z) travelling with `heading` (radians, atan2(dz, dx) in world XZ),
+   *  or null when no signal controls that approach within `range` metres. */
+  stateFor(x: number, z: number, heading: number, range?: number): SignalState | null;
+  readonly count: number;
 }
 
 /* ================================================================ Small utilities ================================================================ */
 
 const TAU = Math.PI * 2;
-const SIDEWALK_Y = 0.16; // top of the raised pavements built by CityScene
+export const SIDEWALK_Y = 0.16; // top of the raised pavements built by CityScene
 
-function clamp(v: number, lo: number, hi: number): number {
+export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
@@ -44,7 +61,7 @@ function hashStr(s: string): number {
 }
 
 /** Deterministic PRNG (mulberry32). */
-function makeRng(seed: number): () => number {
+export function makeRng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -54,14 +71,14 @@ function makeRng(seed: number): () => number {
   };
 }
 
-type RGB = [number, number, number];
-type Col = string | RGB;
-type V3 = [number, number, number];
+export type RGB = [number, number, number];
+export type Col = string | RGB;
+export type V3 = [number, number, number];
 
 const _tmpCol = new THREE.Color();
 const colCache = new Map<string, RGB>();
 /** Linear-space RGB triple for a hex colour, optionally multiplied by a gain (>1 for emissive glow). */
-function C(hex: string, scale = 1): RGB {
+export function C(hex: string, scale = 1): RGB {
   const key = scale === 1 ? hex : `${hex}*${scale}`;
   let c = colCache.get(key);
   if (!c) {
@@ -73,7 +90,7 @@ function C(hex: string, scale = 1): RGB {
 }
 function resolveCol(c: Col): RGB { return typeof c === 'string' ? C(c) : c; }
 /** sRGB hex shade (for canvas painting). */
-function tint(hex: string, k: number): string {
+export function tint(hex: string, k: number): string {
   _tmpCol.set(hex); _tmpCol.multiplyScalar(k);
   return '#' + _tmpCol.getHexString();
 }
@@ -84,27 +101,38 @@ function tint(hex: string, k: number): string {
  * Vertex-coloured triangle buffer with a movable local frame. All primitives take local
  * coordinates (x right, y up, z forward when yaw = 0) and emit counters-clockwise faces
  * viewed from outside.
+ *
+ * Backed by growable typed arrays: emitting ~200k triangles with plain JS arrays and
+ * per-vertex temporaries costs ~80 ms, this costs a fraction of that.
  */
-class FB {
-  pos: number[] = [];
-  nrm: number[] = [];
-  col: number[] = [];
+export class FB {
+  pos = new Float32Array(1 << 14);
+  nrm = new Float32Array(1 << 14);
+  col = new Float32Array(1 << 14);
+  /** Floats in use (3 per vertex). */
+  n = 0;
   private ox = 0; private oy = 0; private oz = 0; private fz = 1; private fx = 0;
 
-  get tris(): number { return this.pos.length / 9; }
+  get tris(): number { return this.n / 9; }
 
   frame(x: number, y: number, z: number, yaw: number): void {
     this.ox = x; this.oy = y; this.oz = z; this.fx = Math.cos(yaw); this.fz = Math.sin(yaw);
   }
-  private wp(lx: number, ly: number, lz: number): V3 {
-    return [this.ox + lx * this.fx + lz * this.fz, this.oy + ly, this.oz - lx * this.fz + lz * this.fx];
-  }
-  private wn(nx: number, ny: number, nz: number): V3 {
-    return [nx * this.fx + nz * this.fz, ny, -nx * this.fz + nz * this.fx];
+  private grow(): void {
+    const cap = this.pos.length * 2;
+    const p = new Float32Array(cap); p.set(this.pos); this.pos = p;
+    const n = new Float32Array(cap); n.set(this.nrm); this.nrm = n;
+    const c = new Float32Array(cap); c.set(this.col); this.col = c;
   }
   private v(p: V3, n: V3, c: RGB): void {
-    const P = this.wp(p[0], p[1], p[2]); const N = this.wn(n[0], n[1], n[2]);
-    this.pos.push(P[0], P[1], P[2]); this.nrm.push(N[0], N[1], N[2]); this.col.push(c[0], c[1], c[2]);
+    const i = this.n;
+    if (i + 3 > this.pos.length) this.grow();
+    const fx = this.fx, fz = this.fz;
+    const pos = this.pos, nrm = this.nrm, col = this.col;
+    pos[i] = this.ox + p[0] * fx + p[2] * fz; pos[i + 1] = this.oy + p[1]; pos[i + 2] = this.oz - p[0] * fz + p[2] * fx;
+    nrm[i] = n[0] * fx + n[2] * fz; nrm[i + 1] = n[1]; nrm[i + 2] = -n[0] * fz + n[2] * fx;
+    col[i] = c[0]; col[i + 1] = c[1]; col[i + 2] = c[2];
+    this.n = i + 3;
   }
   private triN(c: RGB, a: V3, b: V3, d: V3, na: V3, nb: V3, nd: V3): void {
     this.v(a, na, c); this.v(b, nb, c); this.v(d, nd, c);
@@ -315,14 +343,15 @@ class FB {
 const ATLAS_SIZE = 2048;
 const CELL_W = 256;
 const CELL_H = 64;
-const ATLAS_COLS = 8;
-const ATLAS_ROWS = 32;
-const ATLAS_MAX = ATLAS_COLS * ATLAS_ROWS;
+/** Shelf heights the packer rounds cells up to (keeps shelf waste small with mixed sign shapes). */
+const ATLAS_BUCKETS = [64, 96, 128, 192, 256];
+const ATLAS_MAX_PAGES = 3;
+const ATLAS_PAD = 2;
 
 const FONT_LATIN = '"Arial Narrow", "Helvetica Neue", Arial, "Segoe UI", sans-serif';
 const FONT_JP = '"Yu Gothic", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Meiryo", "MS Gothic", sans-serif';
 
-interface SignDesign {
+export interface SignDesign {
   text: string;
   bg: string;
   bg2?: string;
@@ -336,8 +365,11 @@ interface SignDesign {
   mode?: 'h' | 'v';
   jp?: boolean;
   weight?: number;
-  /** Custom painter (ctx is translated to the cell origin; 256×64 cell). Overrides text rendering. */
-  art?: (ctx: CanvasRenderingContext2D) => void;
+  /** Cell size in pixels (default 256×64). */
+  cw?: number;
+  ch?: number;
+  /** Custom painter (ctx is translated to the cell origin, clipped to cw×ch). Overrides text rendering. */
+  art?: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
 }
 
 /** Abbreviate long English street names only when auto-shrink would get too small to read. */
@@ -351,8 +383,8 @@ function abbrEn(s: string): string {
   return t;
 }
 
-function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign): void {
-  const W = CELL_W, H = CELL_H;
+function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign, W: number, H: number): void {
+  if (d.art) { ctx.clearRect(0, 0, W, H); ctx.save(); d.art(ctx, W, H); ctx.restore(); return; }
   const bg2 = d.bg2 ?? tint(d.bg, 0.86);
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, d.bg); g.addColorStop(1, bg2);
@@ -362,12 +394,13 @@ function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign): void {
   sheen.addColorStop(0, 'rgba(255,255,255,0.10)'); sheen.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = sheen; ctx.fillRect(0, 0, W, H * 0.5);
   if (d.accent) {
-    ctx.fillStyle = d.accent; ctx.fillRect(0, H - 6, W, 6); ctx.fillRect(0, 0, W, 3);
+    const a = Math.max(3, Math.round(H * 0.09));
+    ctx.fillStyle = d.accent; ctx.fillRect(0, H - a, W, a); ctx.fillRect(0, 0, W, Math.max(2, a >> 1));
   }
   if (d.border) {
-    ctx.strokeStyle = d.border; ctx.lineWidth = 3; ctx.strokeRect(2.5, 2.5, W - 5, H - 5);
+    ctx.strokeStyle = d.border; ctx.lineWidth = Math.max(2, Math.round(Math.min(W, H) * 0.045));
+    ctx.strokeRect(ctx.lineWidth / 2 + 1, ctx.lineWidth / 2 + 1, W - ctx.lineWidth - 2, H - ctx.lineWidth - 2);
   }
-  if (d.art) { ctx.save(); d.art(ctx); ctx.restore(); return; }
 
   const stack = d.jp ? FONT_JP : FONT_LATIN;
   const weight = d.weight ?? 800;
@@ -377,10 +410,10 @@ function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign): void {
     // Upright glyphs stacked along cell X; first glyph sits near the cell's right edge so it lands at the top of a vertical blade.
     const chars = Array.from(d.text).slice(0, 8);
     const n = Math.max(1, chars.length);
-    const pad = 10;
+    const pad = Math.max(6, W * 0.04);
     const span = W - pad * 2;
     const spacing = span / n;
-    const fontPx = Math.min(46, spacing * 0.96);
+    const fontPx = Math.min(H * 0.72, spacing * 0.96);
     ctx.font = `${weight} ${fontPx}px ${stack}`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = fg;
@@ -395,11 +428,14 @@ function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign): void {
     return;
   }
 
-  const aspect = d.aspect ?? 4;
-  const sx = Math.max(0.25, Math.min(4, 4 / aspect));
-  const maxW = (W - 22) / sx;
+  // The cell's own pixel aspect; text is squeezed horizontally so glyphs come out undistorted on the quad.
+  const pixAspect = W / H;
+  const aspect = d.aspect ?? pixAspect;
+  const sx = Math.max(0.25, Math.min(4, pixAspect / aspect));
+  const maxW = (W - 18) / sx;
   let text = d.text;
-  let fontPx = d.sub ? 36 : 43;
+  // Integer, even font sizes: Chrome re-rasterises glyph runs for every new size, which costs ~1 ms per sign.
+  let fontPx = Math.round(((d.sub ? 0.56 : 0.67) * H) / 2) * 2;
   const setFont = (px: number) => { ctx.font = `${weight} ${px}px ${stack}`; return ctx.measureText(text).width; };
   let tw = setFont(fontPx);
   if (tw > maxW) {
@@ -410,7 +446,7 @@ function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign): void {
     }
   }
   if (tw > maxW) {
-    fontPx = Math.max(14, fontPx * maxW / tw);
+    fontPx = Math.max(10, Math.round((fontPx * maxW / tw) / 2) * 2);
     tw = setFont(fontPx);
   }
   while (tw > maxW && text.length > 4) {
@@ -418,95 +454,169 @@ function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign): void {
     tw = setFont(fontPx);
   }
   const hasSub = !!d.sub;
-  const cy = hasSub ? 24.5 : 33.5;
-  // Subtle drop shadow keeps white lettering crisp against bright backgrounds.
+  const cy = hasSub ? H * 0.385 : H * 0.52;
+  // One draw per line (a second, offset pass for a soft drop shadow doubles the text cost).
   ctx.save();
   ctx.translate(W / 2, cy);
   ctx.scale(sx, 1);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  ctx.fillText(text, 1.2, 1.8);
   ctx.fillStyle = fg;
   ctx.fillText(text, 0, 0);
   ctx.restore();
   if (hasSub && d.sub) {
     ctx.save();
-    ctx.translate(W / 2, 51);
+    ctx.translate(W / 2, H * 0.8);
     ctx.scale(sx, 1);
-    ctx.font = `700 14px ${stack}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `700 ${Math.round(H * 0.22)}px ${stack}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = d.fg; ctx.globalAlpha = 0.92;
     ctx.fillText(d.sub, 0, 0);
     ctx.restore();
   }
 }
 
-/** Allocates 256×64 cells in a 2048² atlas; dedupes designs by key and politely refuses when full. */
-class Atlas {
+interface AtlasPage { w: number; h: number; nextY: number; shelves: Map<number, { x: number; y: number; h: number }>; }
+interface AtlasRect { page: number; x: number; y: number; w: number; h: number; }
+
+/**
+ * Shelf-packs sign cells of mixed sizes into a 2048² canvas (plus up to two 2048×1024 overflow pages).
+ * Designs dedupe by key and the allocator politely refuses when every page is full.
+ */
+export class Atlas {
   readonly designs: SignDesign[] = [];
   private readonly map = new Map<string, number>();
+  private readonly rects: AtlasRect[] = [];
+  private readonly pages: AtlasPage[] = [];
 
   add(key: string, d: SignDesign): number {
     const hit = this.map.get(key);
     if (hit !== undefined) return hit;
-    if (this.designs.length >= ATLAS_MAX) return -1;
+    const w = Math.min(ATLAS_SIZE, d.cw ?? CELL_W), h = Math.min(256, d.ch ?? CELL_H);
+    const bucket = ATLAS_BUCKETS.find((b) => b >= h) ?? 256;
+    const tryPlace = (pg: AtlasPage, page: number): AtlasRect | null => {
+      let sh = pg.shelves.get(bucket);
+      if (sh && sh.x + w + ATLAS_PAD > pg.w) sh = undefined; // this shelf is full
+      if (!sh) {
+        if (pg.nextY + bucket + ATLAS_PAD > pg.h) return null;
+        sh = { x: 0, y: pg.nextY, h: bucket };
+        pg.shelves.set(bucket, sh);
+        pg.nextY += bucket + ATLAS_PAD;
+      }
+      const r: AtlasRect = { page, x: sh.x, y: sh.y, w, h };
+      sh.x += w + ATLAS_PAD;
+      return r;
+    };
+    for (let pi = 0; pi < this.pages.length; pi++) {
+      const r = tryPlace(this.pages[pi], pi);
+      if (r) return this.commit(key, d, r);
+    }
+    if (this.pages.length >= ATLAS_MAX_PAGES) return -1;
+    const pg: AtlasPage = { w: ATLAS_SIZE, h: this.pages.length === 0 ? ATLAS_SIZE : ATLAS_SIZE / 2, nextY: 0, shelves: new Map() };
+    this.pages.push(pg);
+    const r = tryPlace(pg, this.pages.length - 1);
+    return r ? this.commit(key, d, r) : -1;
+  }
+
+  private commit(key: string, d: SignDesign, r: AtlasRect): number {
     const idx = this.designs.length;
     this.designs.push(d);
+    this.rects.push(r);
     this.map.set(key, idx);
     return idx;
   }
+
   get count(): number { return this.designs.length; }
-  rect(cell: number): { u0: number; u1: number; vBot: number; vTop: number } {
-    const col = cell % ATLAS_COLS, row = Math.floor(cell / ATLAS_COLS);
-    const iu = 1 / ATLAS_SIZE, iv = 1 / ATLAS_SIZE;
+  get pageCount(): number { return this.pages.length; }
+  pageSize(page: number): { w: number; h: number } {
+    const pg = this.pages[Math.max(0, Math.min(this.pages.length - 1, page))];
+    return pg ? { w: pg.w, h: pg.h } : { w: ATLAS_SIZE, h: ATLAS_SIZE };
+  }
+
+  rect(cell: number): { page: number; u0: number; u1: number; vBot: number; vTop: number } {
+    const r = this.rects[cell];
+    const pg = this.pages[r.page];
+    const iu = 1.2 / pg.w, iv = 1.2 / pg.h;
     return {
-      u0: (col * CELL_W) / ATLAS_SIZE + iu,
-      u1: ((col + 1) * CELL_W) / ATLAS_SIZE - iu,
-      vTop: 1 - (row * CELL_H) / ATLAS_SIZE - iv,
-      vBot: 1 - ((row + 1) * CELL_H) / ATLAS_SIZE + iv,
+      page: r.page,
+      u0: r.x / pg.w + iu,
+      u1: (r.x + r.w) / pg.w - iu,
+      vTop: 1 - r.y / pg.h - iv,
+      vBot: 1 - (r.y + r.h) / pg.h + iv,
     };
   }
-  buildTexture(): THREE.CanvasTexture | null {
-    if (!this.designs.length || typeof document === 'undefined') return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = ATLAS_SIZE; canvas.height = ATLAS_SIZE;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.fillStyle = '#14171a'; ctx.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
-    for (let i = 0; i < this.designs.length; i++) {
-      const col = i % ATLAS_COLS, row = Math.floor(i / ATLAS_COLS);
-      ctx.save();
-      ctx.translate(col * CELL_W, row * CELL_H);
-      ctx.beginPath(); ctx.rect(0, 0, CELL_W, CELL_H); ctx.clip();
-      try { paintCell(ctx, this.designs[i]); } catch { /* keep atlas robust even if a font call fails */ }
-      ctx.restore();
+
+  /** One canvas texture per page (empty array when nothing was registered or there is no DOM). */
+  buildTextures(): (THREE.CanvasTexture | null)[] {
+    if (!this.designs.length || typeof document === 'undefined') return [];
+    const out: (THREE.CanvasTexture | null)[] = [];
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    let paint = 0;
+    for (let pi = 0; pi < this.pages.length; pi++) {
+      const pg = this.pages[pi];
+      const canvas = document.createElement('canvas');
+      canvas.width = pg.w; canvas.height = pg.h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { out.push(null); continue; }
+      // Left transparent: sign cells with `art` painters cut their own outline (round / octagonal / triangular plates).
+      const p0 = typeof performance !== 'undefined' ? performance.now() : 0;
+      for (let i = 0; i < this.designs.length; i++) {
+        const r = this.rects[i];
+        if (r.page !== pi) continue;
+        // No clip: per-cell save/clip/restore costs ~0.3 ms each in Chrome's canvas and the
+        // painters already stay inside their rect (text is width-fitted, plates are inset).
+        const c0 = typeof performance !== 'undefined' ? performance.now() : 0;
+        ctx.save();
+        ctx.translate(r.x, r.y);
+        try { paintCell(ctx, this.designs[i], r.w, r.h); } catch { /* keep atlas robust even if a font call fails */ }
+        ctx.restore();
+        if (typeof performance !== 'undefined') this.slow.push([+(performance.now() - c0).toFixed(2), this.designs[i].text || 'art', r.w, r.h]);
+      }
+      paint += (typeof performance !== 'undefined' ? performance.now() : 0) - p0;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = 8;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+      tex.name = `street-furniture-atlas-${pi}`;
+      out.push(tex);
     }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.anisotropy = 8;
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.generateMipmaps = true;
-    tex.needsUpdate = true;
-    return tex;
+    this.paintMs = paint;
+    this.totalMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+    return out;
   }
+
+  paintMs = 0;
+  totalMs = 0;
+  slow: [number, string, number, number][] = [];
 }
 
 /* ================================================================ Geo: buckets + sign quads + pose ================================================================ */
 
 interface SignBuf { pos: number[]; nrm: number[]; uv: number[]; }
+type SignKind = 'sign' | 'lit' | 'decal';
 
-class Geo {
+export class Geo {
   readonly atlas: Atlas;
   readonly metal = new FB();
   readonly matte = new FB();
   readonly glow = new FB();
   readonly steam = new FB();
-  readonly signs: SignBuf = { pos: [], nrm: [], uv: [] };
-  readonly signsLit: SignBuf = { pos: [], nrm: [], uv: [] };
+  /** Sign quads per atlas page (lit signs and ground decals get their own buffers). */
+  readonly signs: SignBuf[] = [];
+  readonly signsLit: SignBuf[] = [];
+  readonly decals: SignBuf[] = [];
   private px = 0; private py = 0; private pz = 0; private pyaw = 0; private pc = 1; private ps = 0;
 
   constructor(atlas: Atlas) { this.atlas = atlas; }
+
+  private buf(kind: SignKind, page: number): SignBuf {
+    const arr = kind === 'lit' ? this.signsLit : kind === 'decal' ? this.decals : this.signs;
+    let b = arr[page];
+    if (!b) { b = { pos: [], nrm: [], uv: [] }; arr[page] = b; }
+    return b;
+  }
 
   /** Set the local frame used by both primitive buckets and sign quads. */
   setPose(x: number, y: number, z: number, yaw: number): void {
@@ -520,6 +630,8 @@ class Geo {
     const wx = this.px + lx * this.pc + lz * this.ps, wy = this.py + ly, wz = this.pz - lx * this.ps + lz * this.pc;
     this.setPose(wx, wy, wz, this.pyaw + rot);
   }
+  /** Current pose as world position + yaw. */
+  pose(): { x: number; y: number; z: number; yaw: number } { return { x: this.px, y: this.py, z: this.pz, yaw: this.pyaw }; }
 
   /** Box-backed double-sided sign panel: quads sit just proud of both faces of a `thick` slab. */
   signPanel(cell: number, lit: boolean, lx: number, ly: number, lz: number, w: number, h: number, thick: number, lnx: number, lnz: number, vertical = false): void {
@@ -533,8 +645,8 @@ class Geo {
   /** World-space atlas quad facing horizontal normal (nx, nz). */
   signWorld(cell: number, lit: boolean, cx: number, cy: number, cz: number, w: number, h: number, nx: number, nz: number, vertical = false): void {
     if (cell < 0) return;
-    const sb = lit ? this.signsLit : this.signs;
     const r = this.atlas.rect(cell);
+    const sb = this.buf(lit ? 'lit' : 'sign', r.page);
     const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
     const rx = nz, rz = -nx, hw = w / 2, hh = h / 2;
     const A: V3 = [cx - rx * hw, cy - hh, cz - rz * hw];
@@ -568,9 +680,25 @@ class Geo {
     this.sign(cell, lit, lx, ly, lz, w, h, -lnx, -lnz, vertical);
   }
 
+  /** Flat atlas decal lying on the ground: w along local X, d along local Z, texture top toward local +Z. */
+  decal(cell: number, cx: number, cz: number, w: number, d: number, yaw: number, y: number): void {
+    if (cell < 0) return;
+    const r = this.atlas.rect(cell);
+    const sb = this.buf('decal', r.page);
+    const c = Math.cos(yaw), s = Math.sin(yaw), hw = w / 2, hd = d / 2;
+    const P = (lx: number, lz: number): V3 => [cx + lx * c + lz * s, y, cz - lx * s + lz * c];
+    const A = P(-hw, -hd), B = P(hw, -hd), Cc = P(hw, hd), D = P(-hw, hd);
+    const push = (p: V3, u: number, v: number) => {
+      sb.pos.push(p[0], p[1], p[2]); sb.nrm.push(0, 1, 0); sb.uv.push(u, v);
+    };
+    push(A, r.u0, r.vBot); push(D, r.u0, r.vTop); push(Cc, r.u1, r.vTop);
+    push(A, r.u0, r.vBot); push(Cc, r.u1, r.vTop); push(B, r.u1, r.vBot);
+  }
+
   get tris(): number {
-    return this.metal.tris + this.matte.tris + this.glow.tris + this.steam.tris
-      + this.signs.pos.length / 9 + this.signsLit.pos.length / 9;
+    let n = this.metal.tris + this.matte.tris + this.glow.tris + this.steam.tris;
+    for (const arr of [this.signs, this.signsLit, this.decals]) for (const b of arr) if (b) n += b.pos.length / 9;
+    return n;
   }
 }
 
@@ -599,16 +727,19 @@ const POLE_COLORS: Record<string, string> = {
   generic: '#2c3033',
 };
 
+/** Cities that drive on the left (mirrors CityWorld.buildParkedCars). */
+export const LEFT_HAND_CITIES = new Set(['london', 'tokyo', 'sydney', 'singapore', 'cape-town']);
+
 const BLADE_ASPECT = 1.7 / 0.34;
 
-function bladeCell(atlas: Atlas, cityId: string, name: string): number {
+export function bladeCell(atlas: Atlas, cityId: string, name: string): number {
   const clean = name.replace(/\s+/g, ' ').trim();
   if (!clean) return -1;
   const st = BLADE_STYLES[cityId] || BLADE_STYLES.generic;
   const isJP = /[\u3000-\u9fff\uff00-\uffef]/.test(clean);
   return atlas.add(`blade|${cityId}|${clean}`, {
     text: clean, bg: st.bg, fg: st.fg, border: st.border, accent: st.accent,
-    aspect: BLADE_ASPECT, jp: isJP, weight: 800,
+    aspect: BLADE_ASPECT, jp: isJP, weight: 800, cw: 192, ch: 64,
   });
 }
 
@@ -622,7 +753,7 @@ interface Seg {
   ux: number; uz: number; len: number;
 }
 
-interface CrossCand {
+export interface CrossCand {
   x: number; z: number;
   ax: number; az: number; nx: number; nz: number;
   sinT: number; cosT: number;
@@ -639,31 +770,79 @@ interface CornerPlan {
   centerDx: number; centerDz: number;
 }
 
-interface PlannedPole extends CornerPlan {
-  active: 'red' | 'green';
-  pedWalk: boolean;
-  pedT: number;
+export interface PlannedPole extends CornerPlan {
+  /** 1 = alternate housing colour (e.g. NYC yellow heads), 0 = standard. */
+  headVariant: number;
+  /** Extra repeater head mounted on the pole itself. */
+  poleHead: boolean;
   bladeA: number; bladeB: number;
   ax: number; az: number; bx: number; bz: number;
 }
 
-interface PlannedInter {
+export interface PlannedInter {
   cand: CrossCand;
   poles: PlannedPole[];
+  cycle: number; offset: number;
+  gA: number; gB: number; amber: number; allRed: number;
 }
 
-function normName(s: string): string {
+/* ------------------------------ Signal hardware per city ------------------------------ */
+
+export interface SignalStyle {
+  housing: string; housingAlt: string; altChance: number;
+  /** '' = no backplate. */
+  backplate: string; backplateBorder: string;
+  lensR: number; headW: number; headH: number; headD: number;
+  /** Vertical spacing between lens centres (horizontal heads: lateral spacing). */
+  section: number;
+  horizontal: boolean;
+  armY: number; armMin: number; armMax: number;
+  /** Chance of an extra repeater head on the pole. */
+  poleHead: number;
+  pedWalk: string; pedStop: string;
+  pedW: number; pedH: number; pedY: number; pedLensR: number;
+  amber: number; allRed: number;
+}
+
+const SIGNAL_STYLES: Record<string, Partial<SignalStyle>> = {
+  // US: 300 mm lenses, 3-section heads with black backplates; yellow housings on a good share of approaches.
+  'new-york': { housing: '#1b1f21', housingAlt: '#d3a01f', altChance: 0.42, backplate: '#0c0e0f', lensR: 0.15, headW: 0.38, headH: 1.12, headD: 0.26, section: 0.36, armY: 5.0, armMax: 7.2, poleHead: 0.4, pedWalk: '#f2f6ff', pedStop: '#ff5a1e', pedW: 0.38, pedH: 0.42, pedY: 2.4, pedLensR: 0.115, amber: 3.6 },
+  paris: { housing: '#23282b', housingAlt: '#2c3a33', altChance: 0.3, backplate: '', lensR: 0.1, headW: 0.28, headH: 0.9, headD: 0.22, section: 0.29, armY: 4.6, armMax: 5.4, armMin: 2.6, poleHead: 0.8, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
+  london: { housing: '#141618', backplate: '#0f1113', backplateBorder: '#e8e8e2', lensR: 0.1, headW: 0.3, headH: 0.92, headD: 0.22, section: 0.3, armY: 4.7, armMax: 5.8, armMin: 2.8, poleHead: 0.7, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
+  // Japan: horizontal 3-lamp heads on long arms; "green" is a blue-green.
+  tokyo: { housing: '#6f7376', housingAlt: '#d7d2c4', altChance: 0.3, backplate: '', lensR: 0.125, headW: 0.34, headH: 0.34, headD: 0.22, section: 0.32, horizontal: true, armY: 5.3, armMax: 7.2, armMin: 3.2, poleHead: 0.35, pedWalk: '#19e6b4', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.25, pedLensR: 0.1, amber: 3.0 },
+  sydney: { housing: '#17191b', backplate: '', lensR: 0.1, headW: 0.3, headH: 0.92, headD: 0.22, section: 0.3, armY: 4.8, armMax: 6.2, armMin: 2.8, poleHead: 0.5, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
+  rio: { housing: '#1a1d1f', housingAlt: '#d3a01f', altChance: 0.2, backplate: '#0f1113', lensR: 0.1, headW: 0.3, headH: 0.92, headD: 0.22, section: 0.3, armY: 4.8, armMax: 6.2, armMin: 2.8, poleHead: 0.4, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
+  reykjavik: { housing: '#d3a01f', housingAlt: '#1b1f21', altChance: 0.5, backplate: '#0f1113', lensR: 0.1, headW: 0.3, headH: 0.92, headD: 0.22, section: 0.3, armY: 4.7, armMax: 6.0, armMin: 2.8, poleHead: 0.6, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
+  'cape-town': { housing: '#17191b', backplate: '#0f1113', lensR: 0.1, headW: 0.3, headH: 0.92, headD: 0.22, section: 0.3, armY: 4.7, armMax: 6.0, armMin: 2.8, poleHead: 0.5, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
+  rome: { housing: '#22262a', housingAlt: '#37473c', altChance: 0.25, backplate: '', lensR: 0.1, headW: 0.28, headH: 0.9, headD: 0.22, section: 0.29, armY: 4.6, armMax: 5.4, armMin: 2.6, poleHead: 0.8, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
+  singapore: { housing: '#17191b', backplate: '#0f1113', lensR: 0.1, headW: 0.3, headH: 0.92, headD: 0.22, section: 0.3, armY: 4.8, armMax: 6.2, armMin: 2.8, poleHead: 0.5, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
+};
+
+const SIGNAL_STYLE_DEFAULT: SignalStyle = {
+  housing: '#1b1f21', housingAlt: '#d3a01f', altChance: 0, backplate: '#0c0e0f', backplateBorder: '',
+  lensR: 0.12, headW: 0.33, headH: 1.0, headD: 0.24, section: 0.33, horizontal: false,
+  armY: 4.8, armMin: 3.0, armMax: 6.6, poleHead: 0.5,
+  pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.32, pedH: 0.5, pedY: 2.25, pedLensR: 0.1,
+  amber: 3.2, allRed: 1.6,
+};
+
+function signalStyleFor(cityId: string): SignalStyle {
+  return { ...SIGNAL_STYLE_DEFAULT, ...(SIGNAL_STYLES[cityId] || {}) };
+}
+
+export function normName(s: string): string {
   return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+/g, ' ').trim();
 }
 
 /** Arm length so the hanging head ends up over the carriageway of the road it spans. */
-function armLenFor(roadW: number, sb: number): number {
+function armLenFor(roadW: number, sb: number, st: SignalStyle): number {
   const r = clamp(roadW * 0.28, 1.0, 4.6);
-  return clamp(roadW * 0.5 + sb - r, 3.0, 7.2);
+  return clamp(roadW * 0.5 + sb - r, st.armMin, st.armMax);
 }
 
 /** Find real geometric road crossings (roads rarely share graph nodes in the clipped OSM data). */
-function findCrossCandidates(world: CityWorld): CrossCand[] {
+export function findCrossCandidates(world: CityWorld): CrossCand[] {
   const segs: Seg[] = [];
   for (let ri = 0; ri < world.roads.length; ri++) {
     const r = world.roads[ri];
@@ -763,7 +942,7 @@ function findCrossCandidates(world: CityWorld): CrossCand[] {
   return cands;
 }
 
-function tryCorner(world: CityWorld, cand: CrossCand, sideA: 1 | -1, sideB: 1 | -1, sb: number, occ: Occupancy): CornerPlan | null {
+function tryCorner(world: CityWorld, cand: CrossCand, sideA: 1 | -1, sideB: 1 | -1, sb: number, occ: Occupancy, st: SignalStyle): CornerPlan | null {
   const { x: ox, z: oz, ax, az, nx, nz, sinT, cosT, wA, wB } = cand;
   const yOff = sideA * (wA * 0.5 + sb);
   const xOff = (yOff * cosT - sideB * (wB * 0.5 + sb)) / sinT;
@@ -780,12 +959,12 @@ function tryCorner(world: CityWorld, cand: CrossCand, sideA: 1 | -1, sideB: 1 | 
   let armDx: number, armDz: number, armLen: number, headNx: number, headNz: number;
   if (axis === 'A') {
     armDx = -sideA * nx; armDz = -sideA * nz;
-    armLen = armLenFor(wA, sb);
+    armLen = armLenFor(wA, sb, st);
     headNx = -sideU * ax; headNz = -sideU * az;
   } else {
     const mx = -sinT * ax + cosT * nx, mz = -sinT * az + cosT * nz; // normal to road B pointing to +sideB
     armDx = -sideB * mx; armDz = -sideB * mz;
-    armLen = armLenFor(wB, sb);
+    armLen = armLenFor(wB, sb, st);
     const bx = cosT * ax + sinT * nx, bz = cosT * az + sinT * nz;
     headNx = -sideB * bx; headNz = -sideB * bz;
   }
@@ -801,8 +980,7 @@ function tryCorner(world: CityWorld, cand: CrossCand, sideA: 1 | -1, sideB: 1 | 
  * Pick signalised intersections (greedy by importance, spaced out) and plan 2-4 corner pole
  * assemblies on each. Street-name cells are reserved in the atlas in the same priority order.
  */
-function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: number, rnd: () => number, occ: Occupancy): PlannedInter[] {
-  const cands = findCrossCandidates(world);
+function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: number, rnd: () => number, occ: Occupancy, st: SignalStyle, cands: CrossCand[]): PlannedInter[] {
   const selected: PlannedInter[] = [];
   let polesUsed = 0, fourUsed = 0;
   const fourCap = Math.floor(maxPoles * 0.5);
@@ -823,7 +1001,7 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
     const order: [1 | -1, 1 | -1][] = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
     for (const [sa, sb] of order) {
       let plan: CornerPlan | null = null;
-      for (const off of [1.75, 2.2, 1.4, 2.65]) { plan = tryCorner(world, cand, sa, sb, off, occ); if (plan) break; }
+      for (const off of [1.75, 2.2, 1.4, 2.65]) { plan = tryCorner(world, cand, sa, sb, off, occ, st); if (plan) break; }
       if (plan) plans.push(plan);
     }
     if (plans.length < 2) continue;
@@ -845,44 +1023,151 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
     const cellA = cand.nameA ? bladeCell(atlas, cityId, cand.nameA) : -1;
     const cellB = cand.nameB ? bladeCell(atlas, cityId, cand.nameB) : -1;
 
-    // Deterministic signal phase: one axis green, the other red; the wider road is green a little more often.
-    const greenA = rnd() < (cand.wA >= cand.wB * 1.2 ? 0.62 : 0.5);
+    // Deterministic phase plan: 30–60 s cycle, the wider road gets the longer green.
+    const cycle = 30 + Math.floor(rnd() * 31);
+    const amber = st.amber, allRed = st.allRed;
+    const share = cand.wA >= cand.wB * 1.25 ? 0.58 : cand.wB >= cand.wA * 1.25 ? 0.42 : 0.5;
+    const green = cycle - 2 * (amber + allRed);
+    const gA = Math.max(6, green * share), gB = Math.max(6, green - gA);
+    const total = gA + gB + 2 * (amber + allRed);
+
     // Road B direction (oriented so dot(b, n) > 0).
     const bx = cand.cosT * cand.ax + cand.sinT * cand.nx, bz = cand.cosT * cand.az + cand.sinT * cand.nz;
 
     const poles: PlannedPole[] = take.map((p) => ({
       ...p,
-      active: p.axis === 'A' ? (greenA ? 'green' : 'red') : (greenA ? 'red' : 'green'),
-      pedWalk: rnd() < 0.46,
-      pedT: rnd(),
+      headVariant: rnd() < st.altChance ? 1 : 0,
+      poleHead: rnd() < st.poleHead,
       bladeA: cellA, bladeB: cellB,
       ax: cand.ax, az: cand.az, bx, bz,
     }));
-    selected.push({ cand, poles });
+    selected.push({ cand, poles, cycle: total, offset: rnd() * total, gA, gB, amber, allRed });
     polesUsed += poles.length;
     for (const p of poles) occ.add(p.x, p.z, 0.45);
   }
   return selected;
 }
 
-const SIGNAL_ARM_Y = 4.5;      // absolute height of mast-arm centreline
-const SIGNAL_HEAD_DY = 0.68;   // head centre sits this far below the arm
-const LENS_COLS = { red: '#ff3b2f', amber: '#ffb02e', green: '#3dff8a' };
-const LENS_DARK = { red: '#3a1714', amber: '#3a2a13', green: '#12301f' };
+/* ------------------------------ Dynamic lenses ------------------------------ */
 
-/** Emit one planned intersection: poles, mast arms, signal heads + lenses, ped boxes and street blades. */
-function emitSignalIntersection(g: Geo, inter: PlannedInter, poleCol: string): void {
-  const metal = g.metal, glow = g.glow;
-  const housing = '#1c2022', backplate = '#0e1012', visor = '#262b2e';
-  const armY = SIGNAL_ARM_Y, headY = armY - SIGNAL_HEAD_DY;
+/** Per-instance data for the two instanced meshes that carry every live lamp (lens + soft additive halo). */
+export class LensBuf {
+  readonly pos: number[] = [];
+  readonly yaw: number[] = [];
+  readonly rad: number[] = [];
+  readonly col: number[] = [];
+  readonly glow: number[] = [];
+  get count(): number { return this.pos.length / 3; }
+  add(x: number, y: number, z: number, yaw: number, r: number, col: RGB, glow: RGB): number {
+    const i = this.pos.length / 3;
+    this.pos.push(x, y, z); this.yaw.push(yaw); this.rad.push(r);
+    this.col.push(col[0], col[1], col[2]); this.glow.push(glow[0], glow[1], glow[2]);
+    return i;
+  }
+}
+
+interface HeadRef { r: number; a: number; g: number; axis: 0 | 1; }
+interface PedRef { stop: number; walk: number; axis: 0 | 1; }
+
+export interface SigInter {
+  x: number; z: number;
+  ax: number; az: number; bx: number; bz: number;
+  hwA: number; hwB: number;
+  cycle: number; offset: number;
+  /** Phase boundaries: [0, gA, +amber, +allRed, +gB, +amber, +allRed] (last entry = cycle). */
+  cum: number[];
+  heads: HeadRef[]; peds: PedRef[];
+  pedOn: [RGB, RGB]; pedOff: [RGB, RGB];
+  phase: number; flash: boolean;
+  stA: SignalState; stB: SignalState;
+}
+
+const LENS_ON: Record<'red' | 'amber' | 'green', RGB> = {
+  red: C('#ff2416', 1.85), amber: C('#ffa614', 1.7), green: C('#12f070', 1.65),
+};
+const LENS_OFF: Record<'red' | 'amber' | 'green', RGB> = {
+  red: C('#2b1210'), amber: C('#2c200f'), green: C('#0f2b1d'),
+};
+const LENS_GLOW: Record<'red' | 'amber' | 'green', RGB> = {
+  red: C('#ff2416', 0.22), amber: C('#ffa614', 0.2), green: C('#12f070', 0.18),
+};
+const BLACK: RGB = [0, 0, 0];
+/** Seconds before the end of a green phase during which the pedestrian "don't walk" lamp flashes. */
+const PED_FLASH_T = 4;
+
+export function localToWorld(px: number, pz: number, yaw: number, lx: number, lz: number): [number, number] {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return [px + lx * c + lz * s, pz - lx * s + lz * c];
+}
+
+/** One signal head (housing + backplate + visors) with its three live lenses registered in the lens buffer. */
+function emitSignalHead(g: Geo, L: LensBuf, si: SigInter, axis: 0 | 1, hx: number, hz: number, yaw: number, headY: number, st: SignalStyle, housing: string): void {
+  const metal = g.metal;
+  const visor = '#22272a';
+  const hw = st.headW, hh = st.headH, hd = st.headD;
+  const lensZ = hd / 2 + 0.008;
+  g.setPose(hx, 0, hz, yaw);
+  const idx: Record<'red' | 'amber' | 'green', number> = { red: 0, amber: 0, green: 0 };
+  if (st.horizontal) {
+    const W = st.section * 3 + 0.06;
+    if (st.backplate) metal.box(st.backplate, 0, headY - hh / 2 - 0.09, -hd / 2 - 0.03, W + 0.18, hh + 0.18, 0.03);
+    metal.box(housing, 0, headY - hh / 2, 0, W, hh, hd);
+    const names: ('red' | 'amber' | 'green')[] = ['green', 'amber', 'red']; // left → right as the driver sees it
+    for (let i = 0; i < 3; i++) {
+      const lx = (i - 1) * st.section;
+      const [wx, wz] = localToWorld(hx, hz, yaw, lx, lensZ);
+      idx[names[i]] = L.add(wx, headY, wz, yaw, st.lensR, LENS_OFF[names[i]], BLACK);
+      metal.box(visor, lx, headY + st.lensR + 0.012, hd / 2 + 0.075, st.lensR * 2.3, 0.026, 0.16);
+    }
+  } else {
+    if (st.backplate) {
+      metal.box(st.backplate, 0, headY - hh / 2 - 0.1, -hd / 2 - 0.03, hw + 0.26, hh + 0.2, 0.03);
+      if (st.backplateBorder) {
+        // Thin reflective border frame (London style): four slim boxes just proud of the backplate.
+        const bw = hw + 0.26, bh = hh + 0.2, t = 0.035, y0 = headY - bh / 2, z = -hd / 2 - 0.012;
+        metal.box(st.backplateBorder, 0, y0, z, bw, t, 0.012);
+        metal.box(st.backplateBorder, 0, y0 + bh - t, z, bw, t, 0.012);
+        metal.box(st.backplateBorder, -bw / 2 + t / 2, y0, z, t, bh, 0.012);
+        metal.box(st.backplateBorder, bw / 2 - t / 2, y0, z, t, bh, 0.012);
+      }
+    }
+    metal.box(housing, 0, headY - hh / 2, 0, hw, hh, hd);
+    const names: ('red' | 'amber' | 'green')[] = ['red', 'amber', 'green']; // top → bottom
+    for (let i = 0; i < 3; i++) {
+      const ly = headY + (1 - i) * st.section;
+      const [wx, wz] = localToWorld(hx, hz, yaw, 0, lensZ);
+      idx[names[i]] = L.add(wx, ly, wz, yaw, st.lensR, LENS_OFF[names[i]], BLACK);
+      metal.box(visor, 0, ly + st.lensR + 0.012, hd / 2 + 0.075, st.lensR * 2.3, 0.026, 0.16);
+    }
+  }
+  si.heads.push({ r: idx.red, a: idx.amber, g: idx.green, axis });
+}
+
+/** Emit one planned intersection: poles, mast arms, signal heads + live lenses, ped boxes and street blades. */
+function emitSignalIntersection(g: Geo, inter: PlannedInter, st: SignalStyle, poleCol: string, L: LensBuf, sigs: SigInter[]): void {
+  const metal = g.metal;
+  const armY = st.armY;
+  const headY = armY - st.headH / 2 - 0.2;
+  const c = inter.cand;
+  const cum = [0, inter.gA, inter.gA + inter.amber, inter.gA + inter.amber + inter.allRed];
+  cum.push(cum[3] + inter.gB, cum[4] + inter.amber, cum[5] + inter.allRed);
+  const si: SigInter = {
+    x: c.x, z: c.z, ax: c.ax, az: c.az, bx: inter.poles[0].bx, bz: inter.poles[0].bz,
+    hwA: c.wA / 2, hwB: c.wB / 2, cycle: inter.cycle, offset: inter.offset, cum,
+    heads: [], peds: [],
+    pedOn: [C(st.pedStop, 1.9), C(st.pedWalk, 1.7)],
+    pedOff: [C(st.pedStop, 0.085), C(st.pedWalk, 0.07)],
+    phase: -1, flash: false, stA: 'red', stB: 'red',
+  };
 
   for (const p of inter.poles) {
+    const axis: 0 | 1 = p.axis === 'A' ? 0 : 1;
+    const housing = p.headVariant ? st.housingAlt : st.housing;
     /* ---- pole ---- */
     g.world();
-    metal.cyl(poleCol, p.x, p.z, 0.2, 0.16, SIDEWALK_Y, 0.26, 8);
-    metal.cyl(poleCol, p.x, p.z, 0.135, 0.095, SIDEWALK_Y + 0.2, 4.56, 8);
-    // small cap
-    metal.cyl(poleCol, p.x, p.z, 0.115, 0.06, SIDEWALK_Y + 4.74, 0.09, 8);
+    metal.cyl(poleCol, p.x, p.z, 0.2, 0.16, SIDEWALK_Y, 0.26, 6);
+    metal.cyl(poleCol, p.x, p.z, 0.135, 0.095, SIDEWALK_Y + 0.2, armY - SIDEWALK_Y - 0.1, 6, false);
+    metal.cyl(poleCol, p.x, p.z, 0.115, 0.06, armY + 0.08, 0.09, 6);
 
     /* ---- mast arm toward the junction ---- */
     const armRot = Math.atan2(p.armDx, p.armDz);
@@ -893,34 +1178,31 @@ function emitSignalIntersection(g: Geo, inter: PlannedInter, poleCol: string): v
     const gx = p.x + p.armDx * 0.32, gz = p.z + p.armDz * 0.32;
     metal.box(poleCol, gx, armY + 0.045, gz, 0.06, 0.06, 0.62, armRot);
     // hanger down to the head
-    metal.box(poleCol, p.headX, headY + 0.5, p.headZ, 0.075, 0.16, 0.075, Math.atan2(p.headNx, p.headNz));
+    const hangerTop = armY - 0.045, hangerH = Math.max(0.05, hangerTop - (headY + st.headH / 2));
+    metal.box(poleCol, p.headX, headY + st.headH / 2, p.headZ, 0.075, hangerH, 0.075, Math.atan2(p.headNx, p.headNz));
 
-    /* ---- signal head (local +Z = head normal) ---- */
-    g.setPose(p.headX, 0, p.headZ, Math.atan2(p.headNx, p.headNz));
-    metal.box(backplate, 0, headY - 0.64, -0.165, 0.62, 1.28, 0.035);
-    metal.box(housing, 0, headY - 0.54, 0, 0.36, 1.08, 0.28);
-    const lensY = [headY + 0.34, headY, headY - 0.34];
-    const names: ('red' | 'amber' | 'green')[] = ['red', 'amber', 'green'];
-    for (let i = 0; i < 3; i++) {
-      const isLit = names[i] === p.active;
-      const ly = lensY[i];
-      if (isLit) {
-        const gain = names[i] === 'green' ? 1.9 : 2.15;
-        glow.disc(C(LENS_COLS[names[i]], gain), 0, ly, 0.147, 0.118, 0, 1, 8);
-        // thin bright halo ring baked flat behind the lens (reads as a lit LED edge)
-        glow.disc(C(LENS_COLS[names[i]], gain * 0.55), 0, ly, 0.142, 0.142, 0, 1, 8);
-      } else {
-        metal.disc(LENS_DARK[names[i]], 0, ly, 0.147, 0.118, 0, 1, 8);
-      }
-      // visor hood above each lens
-      metal.box(visor, 0, ly + 0.112, 0.205, 0.27, 0.028, 0.15);
+    /* ---- signal head hanging from the arm ---- */
+    emitSignalHead(g, L, si, axis, p.headX, p.headZ, Math.atan2(p.headNx, p.headNz), headY, st, housing);
+
+    /* ---- optional repeater head on the pole itself ---- */
+    if (p.poleHead) {
+      const py = Math.min(3.15, headY - st.headH / 2 - 0.35);
+      const ox = p.headNx * 0.26, oz = p.headNz * 0.26;
+      g.world();
+      metal.box(poleCol, p.x + ox * 0.5, py - 0.03, p.z + oz * 0.5, 0.06, 0.06, 0.3, Math.atan2(p.headNx, p.headNz));
+      emitSignalHead(g, L, si, axis, p.x + ox, p.z + oz, Math.atan2(p.headNx, p.headNz), py, st, housing);
     }
 
     /* ---- pedestrian signal on the pole, facing the junction ---- */
-    g.setPose(p.x, 0, p.z, Math.atan2(p.centerDx, p.centerDz));
-    metal.box(housing, 0, 2.36, 0.16, 0.36, 0.38, 0.14);
-    metal.box(visor, 0, 2.74, 0.23, 0.4, 0.03, 0.18);
-    glow.vquad(p.pedWalk ? C('#fff3dc', 1.5) : C('#ff5a2a', 1.95), 0, 2.46, 0.236, 0.2, 0.2, 0, 1);
+    const pedYaw = Math.atan2(p.centerDx, p.centerDz);
+    g.setPose(p.x, 0, p.z, pedYaw);
+    const pw = st.pedW, ph = st.pedH;
+    metal.box(st.housing, 0, st.pedY - ph / 2, 0.17, pw, ph, 0.15);
+    metal.box('#22272a', 0, st.pedY + ph / 2, 0.24, pw + 0.05, 0.03, 0.2);
+    const [sx, sz] = localToWorld(p.x, p.z, pedYaw, 0, 0.251);
+    const stop = L.add(sx, st.pedY + ph * 0.24, sz, pedYaw, st.pedLensR, si.pedOff[0], BLACK);
+    const walk = L.add(sx, st.pedY - ph * 0.24, sz, pedYaw, st.pedLensR, si.pedOff[1], BLACK);
+    si.peds.push({ stop, walk, axis });
 
     /* ---- street-name blades on top of the pole ---- */
     g.world();
@@ -939,12 +1221,148 @@ function emitSignalIntersection(g: Geo, inter: PlannedInter, poleCol: string): v
       g.signWorld(bl.cell, false, p.x - nx * 0.025, bl.y, p.z - nz * 0.025, 1.68, 0.32, -nx, -nz, false);
     }
   }
+  sigs.push(si);
 }
+
+/* ------------------------------ Signal controller ------------------------------ */
+
+const SIG_GRID = 64;
+
+class SignalControllerImpl implements SignalController {
+  readonly count: number;
+  private readonly inters: SigInter[];
+  private readonly grid = new Map<number, number[]>();
+  private readonly lens: THREE.InstancedMesh | null;
+  private readonly halo: THREE.InstancedMesh | null;
+  private readonly lensCol: Float32Array | null;
+  private readonly haloCol: Float32Array | null;
+  private lastTime = -1;
+
+  constructor(inters: SigInter[], lens: THREE.InstancedMesh | null, halo: THREE.InstancedMesh | null) {
+    this.inters = inters;
+    this.count = inters.length;
+    this.lens = lens; this.halo = halo;
+    this.lensCol = lens ? (lens.instanceColor!.array as Float32Array) : null;
+    this.haloCol = halo ? (halo.instanceColor!.array as Float32Array) : null;
+    for (let i = 0; i < inters.length; i++) {
+      const it = inters[i];
+      const k = this.key(Math.floor(it.x / SIG_GRID), Math.floor(it.z / SIG_GRID));
+      let arr = this.grid.get(k);
+      if (!arr) { arr = []; this.grid.set(k, arr); }
+      arr.push(i);
+    }
+  }
+
+  private key(cx: number, cz: number): number { return (cx + 4096) * 8192 + (cz + 4096); }
+
+  private phaseAt(it: SigInter, t: number): number {
+    const c = it.cum;
+    for (let p = 0; p < 5; p++) if (t < c[p + 1]) return p;
+    return 5;
+  }
+
+  update(time: number): void {
+    if (time === this.lastTime || !this.lensCol || !this.haloCol) return;
+    this.lastTime = time;
+    const lc = this.lensCol, hc = this.haloCol;
+    let dirty = false;
+    for (let i = 0; i < this.inters.length; i++) {
+      const it = this.inters[i];
+      const cyc = it.cycle;
+      let t = (time + it.offset) % cyc;
+      if (t < 0) t += cyc;
+      const p = this.phaseAt(it, t);
+      const c = it.cum;
+      // Pedestrian flashing window: the last few seconds of the *other* axis's green.
+      const flash = (p === 0 && t >= c[1] - PED_FLASH_T) || (p === 3 && t >= c[4] - PED_FLASH_T);
+      if (p === it.phase && flash === it.flash) continue;
+      it.phase = p; it.flash = flash;
+      dirty = true;
+      const stA: SignalState = p === 0 ? 'green' : p === 1 ? 'amber' : 'red';
+      const stB: SignalState = p === 3 ? 'green' : p === 4 ? 'amber' : 'red';
+      it.stA = stA; it.stB = stB;
+      const on = (k: 'red' | 'amber' | 'green') => (k === 'red' ? stA === 'red' : k === 'amber' ? stA === 'amber' : stA === 'green');
+      const onB = (k: 'red' | 'amber' | 'green') => (k === 'red' ? stB === 'red' : k === 'amber' ? stB === 'amber' : stB === 'green');
+      for (const h of it.heads) {
+        const f = h.axis === 0 ? on : onB;
+        this.paint(lc, hc, h.r, f('red'), 'red');
+        this.paint(lc, hc, h.a, f('amber'), 'amber');
+        this.paint(lc, hc, h.g, f('green'), 'green');
+      }
+      // Pedestrian head on a pole whose arm spans road X shows WALK while X is red (i.e. the other road runs).
+      const blink = flash && Math.floor((t - (p === 0 ? c[1] : c[4]) + PED_FLASH_T) * 2) % 2 === 0;
+      for (const pd of it.peds) {
+        const otherGreen = pd.axis === 0 ? p === 3 : p === 0;
+        const walking = otherGreen && !flash;
+        const stopped = !otherGreen || blink;
+        this.paintPed(lc, hc, pd.stop, stopped, it.pedOn[0], it.pedOff[0]);
+        this.paintPed(lc, hc, pd.walk, walking, it.pedOn[1], it.pedOff[1]);
+      }
+    }
+    if (dirty) {
+      this.lens!.instanceColor!.needsUpdate = true;
+      this.halo!.instanceColor!.needsUpdate = true;
+    }
+  }
+
+  private paint(lc: Float32Array, hc: Float32Array, i: number, lit: boolean, k: 'red' | 'amber' | 'green'): void {
+    const c = lit ? LENS_ON[k] : LENS_OFF[k], g = lit ? LENS_GLOW[k] : BLACK;
+    const o = i * 3;
+    lc[o] = c[0]; lc[o + 1] = c[1]; lc[o + 2] = c[2];
+    hc[o] = g[0]; hc[o + 1] = g[1]; hc[o + 2] = g[2];
+  }
+
+  private paintPed(lc: Float32Array, hc: Float32Array, i: number, lit: boolean, on: RGB, off: RGB): void {
+    const c = lit ? on : off;
+    const o = i * 3;
+    lc[o] = c[0]; lc[o + 1] = c[1]; lc[o + 2] = c[2];
+    const gl = lit ? 0.2 : 0;
+    hc[o] = c[0] * gl; hc[o + 1] = c[1] * gl; hc[o + 2] = c[2] * gl;
+  }
+
+  stateFor(x: number, z: number, heading: number, range = 60): SignalState | null {
+    if (!this.inters.length) return null;
+    const hx = Math.cos(heading), hz = Math.sin(heading);
+    let best: SigInter | null = null;
+    let bestScore = Infinity;
+    let bestAxis: 0 | 1 = 0;
+    const consider = (it: SigInter) => {
+      const dx = it.x - x, dz = it.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d > range || d < 0.5) return;
+      // Must be heading toward the junction.
+      if (dx * hx + dz * hz <= 0.15 * d) return;
+      // Lateral distance from each road's centreline, normalised by its half width.
+      const latA = Math.abs(dx * it.az - dz * it.ax), latB = Math.abs(dx * it.bz - dz * it.bx);
+      const alA = Math.abs(hx * it.ax + hz * it.az), alB = Math.abs(hx * it.bx + hz * it.bz);
+      const sA = alA > 0.6 ? latA / (it.hwA + 2.2) : Infinity;
+      const sB = alB > 0.6 ? latB / (it.hwB + 2.2) : Infinity;
+      const s = Math.min(sA, sB);
+      if (s > 1) return;
+      if (s < bestScore) { bestScore = s; best = it; bestAxis = sA <= sB ? 0 : 1; }
+    };
+    const cx = Math.floor(x / SIG_GRID), cz = Math.floor(z / SIG_GRID);
+    const reach = Math.ceil(range / SIG_GRID);
+    if (reach <= 2) {
+      for (let ox = -reach; ox <= reach; ox++) for (let oz = -reach; oz <= reach; oz++) {
+        const arr = this.grid.get(this.key(cx + ox, cz + oz));
+        if (arr) for (const i of arr) consider(this.inters[i]);
+      }
+    } else {
+      for (const it of this.inters) consider(it);
+    }
+    if (!best) return null;
+    return bestAxis === 0 ? (best as SigInter).stA : (best as SigInter).stB;
+  }
+}
+
+/** Controller returned when signals are disabled or unavailable. */
+const NULL_SIGNALS: SignalController = { count: 0, update() { /* no-op */ }, stateFor() { return null; } };
 
 /* ================================================================ Sidewalk placement helpers ================================================================ */
 
 /** Spatial hash of occupied discs so props never overlap each other or signal poles. */
-class Occupancy {
+export class Occupancy {
   private readonly cell = 14;
   private readonly grid = new Map<number, { x: number; z: number; r: number }[]>();
   private key(cx: number, cz: number): number { return (cx + 4096) * 8192 + (cz + 4096); }
@@ -970,34 +1388,176 @@ class Occupancy {
   }
 }
 
-function sidewalkWidthFor(cls: number): number {
+export function sidewalkWidthFor(cls: number): number {
   return cls <= 2 ? 3.8 : cls <= 4 ? 3.15 : cls === 7 ? 2.0 : 2.55;
+}
+
+/** Top of the raised pavement belonging to `road` (CityScene staggers it per road to avoid z-fighting). */
+export function sidewalkYFor(r: Road): number {
+  return 0.16 + (r.idx % 89) * 0.00032;
+}
+/** Carriageway surface height for a road class (mirrors CityScene.roadY). */
+export function roadSurfaceY(cls: number): number {
+  return 0.04 + (8 - clamp(cls, 0, 8)) * 0.0008;
+}
+
+/**
+ * Reserve the street-lamp posts CityScene places along every road (same deterministic walk) so props never
+ * end up standing inside a lamp column.
+ */
+function reserveLamps(world: CityWorld, occ: Occupancy): void {
+  const pts: { x: number; y: number }[] = [];
+  for (const r of world.roads) {
+    if (r.cls <= 1 || r.length < 16) continue;
+    const spacing = r.cls <= 4 ? 35 : r.cls <= 5 ? 33 : 41;
+    let acc = spacing * 0.42;
+    let side = 1;
+    for (let i = 0; i + 3 < r.pts.length; i += 2) {
+      const x1 = r.pts[i], y1 = r.pts[i + 1], x2 = r.pts[i + 2], y2 = r.pts[i + 3];
+      const dx = x2 - x1, dy = y2 - y1;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen < 0.01) continue;
+      while (acc <= segLen) {
+        const t = acc / segLen;
+        const px = x1 + dx * t, py = y1 + dy * t;
+        const ang = Math.atan2(dy, dx);
+        const off = r.width / 2 + 1.15;
+        const nx = -Math.sin(ang), ny = Math.cos(ang);
+        const lx = px + nx * off * side, ly = py + ny * off * side;
+        if (!world.isPointBlocked(lx, ly, 0.12)) pts.push({ x: lx, y: ly });
+        else {
+          const rx = px - nx * off * side, ry = py - ny * off * side;
+          if (!world.isPointBlocked(rx, ry, 0.12)) pts.push({ x: rx, y: ry });
+        }
+        side = -side;
+        acc += spacing;
+      }
+      acc -= segLen;
+    }
+  }
+  const cap = 2600;
+  let chosen = pts;
+  if (pts.length > cap) {
+    const step = pts.length / cap;
+    chosen = Array.from({ length: cap }, (_, i) => pts[Math.floor(i * step)]);
+  }
+  for (const p of chosen) occ.add(p.x, p.y, 0.34);
+}
+
+/** A point on the pavement at the kerb line; props pick their own depth behind it. */
+export interface Station {
+  kx: number; kz: number;         // kerb point (carriageway edge)
+  tx: number; tz: number;         // road tangent
+  nx: number; nz: number;         // facing normal, pointing toward the carriageway
+  yaw: number;
+  road: Road;
+  sw: number;                     // pavement width of this road
+  dist: number;                   // distance from the focus point
+  side: 1 | -1;
+  /** No other road corridor within ~3.5 m, so props here can skip the (expensive) road-overlap tests. */
+  clear: boolean;
+}
+
+export interface StationOptions {
+  r?: number;
+  step?: number;
+  /** Coarser step beyond `farAt` metres from the focus point (keeps the far city cheap). */
+  stepFar?: number;
+  farAt?: number;
+  minWidth?: number;
+  maxCls?: number;
+  maxCount?: number;
+  require?: (r: Road) => boolean;
+  prefer?: (r: Road) => number;
+}
+
+/** Walk the pavements once and collect candidate stations (kerb points) — far cheaper than one pass per prop type. */
+export function collectStations(world: CityWorld, rnd: () => number, o: StationOptions = {}): Station[] {
+  const fx = world.spawnX, fz = world.spawnY;
+  const maxR = Math.min(o.r ?? world.contentRadius - 20, world.contentRadius - 12);
+  const stepNear = o.step ?? 7;
+  const stepFar = o.stepFar ?? stepNear;
+  const farAt = o.farAt ?? Infinity;
+  const minW = o.minWidth ?? 6.5, maxCls = o.maxCls ?? 5;
+  const maxCount = o.maxCount ?? 9000;
+
+  interface RoadCand { r: Road; pri: number; }
+  const roads: RoadCand[] = [];
+  for (const r of world.roads) {
+    if (r.cls > maxCls || r.cls === 0 || r.cls === 7 || r.cls === 9) continue;
+    if (r.width < minW || r.length < 16) continue;
+    if (o.require && !o.require(r)) continue;
+    let best = Infinity;
+    for (let i = 0; i + 1 < r.pts.length; i += 2) {
+      const d = Math.hypot(r.pts[i] - fx, r.pts[i + 1] - fz);
+      if (d < best) best = d;
+    }
+    if (best > maxR) continue;
+    const pri = (o.prefer ? o.prefer(r) : 0) + (r.cls <= 2 ? 11 : r.cls <= 4 ? 7 : 3) + Math.min(r.width, 18) * 0.55 - best * 0.012;
+    roads.push({ r, pri });
+  }
+  roads.sort((a, b) => b.pri - a.pri || a.r.idx - b.r.idx);
+
+  const out: Station[] = [];
+  for (const { r } of roads) {
+    if (out.length >= maxCount) break;
+    const sw = sidewalkWidthFor(r.cls);
+    const pts = r.pts;
+    for (let i = 0; i + 3 < pts.length && out.length < maxCount; i += 2) {
+      const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      if (len < 6) continue;
+      const ux = dx / len, uz = dz / len;
+      const lx = -uz, lz = ux; // left normal
+      let along = Math.min(len * 0.5, 3 + rnd() * stepNear);
+      let side: 1 | -1 = rnd() < 0.5 ? 1 : -1;
+      let step = stepNear;
+      for (; along < len - 2.5; along += step * (0.7 + rnd() * 0.6)) {
+        const px = x1 + ux * along, pz = z1 + uz * along;
+        const kx = px + lx * side * r.width * 0.5, kz = pz + lz * side * r.width * 0.5;
+        // Reference point a little way into the pavement: must be pavement, not road or building.
+        const rx = px + lx * side * (r.width * 0.5 + 0.55), rz = pz + lz * side * (r.width * 0.5 + 0.55);
+        const dist = Math.hypot(rx - fx, rz - fz);
+        step = dist < farAt ? stepNear : stepFar;
+        if (dist > maxR) { side = side === 1 ? -1 : 1; continue; }
+        if (!world.isPointBlocked(rx, rz, 0.2) && !world.isInsideAnyRoad(rx, rz, 0.1, r.idx)) {
+          const nx = -lx * side, nz = -lz * side;
+          out.push({ kx, kz, tx: ux, tz: uz, nx, nz, yaw: Math.atan2(nx, nz), road: r, sw, dist, side, clear: !world.isInsideAnyRoad(rx, rz, 3.6, r.idx) });
+        }
+        side = side === 1 ? -1 : 1;
+      }
+    }
+  }
+  return out;
 }
 
 /**
  * True when an oriented rectangle (half extents halfW along the local X / road tangent, halfD along the
  * local Z / facing normal) clears buildings, carriageways and water. Sample centre, corners and edge mids.
  */
-function canPlaceShape(world: CityWorld, x: number, z: number, nx: number, nz: number, halfW: number, halfD: number, clear = 0.14): boolean {
+export function canPlaceShape(world: CityWorld, x: number, z: number, nx: number, nz: number, halfW: number, halfD: number, clear = 0.14, skipRoad = false): boolean {
   const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
   // local +Z = (nx, nz), local +X = (nz, -nx)
   const tx = nz, tz = -nx;
   const maxR = world.contentRadius - 8;
-  const pts: [number, number][] = [
-    [0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1],
-  ];
+  // Small props: the centre and four corners are enough (nine samples for anything with a real footprint).
+  const small = Math.max(halfW, halfD) < 0.5;
+  const pts: [number, number][] = small
+    ? [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+    : [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
   for (const [a, b] of pts) {
     const px = x + tx * halfW * a + nx * halfD * b;
     const pz = z + tz * halfW * a + nz * halfD * b;
     if (px * px + pz * pz > maxR * maxR) return false;
     if (world.isPointBlocked(px, pz, clear)) return false;
+    if (skipRoad) continue;
     if (world.isInsideAnyRoad(px, pz, 0.16)) return false;
-    if (world.isWaterAt(px, pz)) return false;
+    if (!small && world.isWaterAt(px, pz)) return false;
   }
   return true;
 }
 
-interface SideSpot {
+export interface SideSpot {
   x: number; z: number;
   tx: number; tz: number;       // road tangent
   nx: number; nz: number;       // facing normal, pointing toward the carriageway
@@ -1006,7 +1566,7 @@ interface SideSpot {
   lateral: number;              // centre distance from carriageway edge
 }
 
-interface SpotOptions {
+export interface SpotOptions {
   count: number;
   halfW: number; halfD: number;
   offMin: number; offMax?: number;
@@ -1023,7 +1583,7 @@ interface SpotOptions {
 }
 
 /** Sample pavement spots along the main roads nearest the focus point (spawn), widest & most important first. */
-function placeSpots(world: CityWorld, occ: Occupancy, rnd: () => number, o: SpotOptions): SideSpot[] {
+export function placeSpots(world: CityWorld, occ: Occupancy, rnd: () => number, o: SpotOptions): SideSpot[] {
   const fx = o.focus?.x ?? world.spawnX, fz = o.focus?.z ?? world.spawnY;
   const fr = o.focus?.r ?? 760;
   const focus = { x: fx, z: fz, r: fr };
@@ -1110,7 +1670,7 @@ function placeSpots(world: CityWorld, occ: Occupancy, rnd: () => number, o: Spot
 
 /* ================================================================ Shared prop builders ================================================================ */
 
-interface PropCtx {
+export interface PropCtx {
   occ: Occupancy;
   rnd: () => number;
   focus: { x: number; z: number; r: number };
@@ -1120,22 +1680,22 @@ interface PropCtx {
   place(label: string, o: SpotOptions): SideSpot[];
 }
 
-function hCell(atlas: Atlas, cityId: string, key: string, text: string, bg: string, fg: string, aspect: number, extra: Partial<SignDesign> = {}): number {
+export function hCell(atlas: Atlas, cityId: string, key: string, text: string, bg: string, fg: string, aspect: number, extra: Partial<SignDesign> = {}): number {
   return atlas.add(`${cityId}|h|${key}`, { text, bg, fg, aspect, ...extra });
 }
-function vCell(atlas: Atlas, cityId: string, key: string, text: string, bg: string, fg: string, extra: Partial<SignDesign> = {}): number {
+export function vCell(atlas: Atlas, cityId: string, key: string, text: string, bg: string, fg: string, extra: Partial<SignDesign> = {}): number {
   return atlas.add(`${cityId}|v|${key}`, { text, bg, fg, mode: 'v', jp: /[\u3000-\u9fff\uff00-\uffef]/.test(text), ...extra });
 }
 
 /** Cylindrical cast-iron / painted street bollard with base ring and domed cap. */
-function roundBollard(g: Geo, b: FB, col: Col, r: number, h: number, seg = 6, capCol?: Col): void {
+export function roundBollard(g: Geo, b: FB, col: Col, r: number, h: number, seg = 6, capCol?: Col): void {
   b.cyl(col, 0, 0, r * 1.28, r * 1.12, 0, h * 0.13, seg);
   b.cyl(col, 0, 0, r, r * 0.9, h * 0.13, h * 0.79, seg);
   b.dome(capCol ?? col, 0, 0, r * 0.92, h * 0.92, r * 0.85, seg, 2);
 }
 
 /** Open-topped cylindrical mesh litter bin. */
-function trashRound(g: Geo, col: Col, rimCol: Col): void {
+export function trashRound(g: Geo, col: Col, rimCol: Col): void {
   const m = g.metal;
   m.cyl(col, 0, 0, 0.22, 0.27, 0, 0.06, 8);
   m.cyl(col, 0, 0, 0.28, 0.3, 0.06, 0.76, 8, false);
@@ -1144,7 +1704,7 @@ function trashRound(g: Geo, col: Col, rimCol: Col): void {
 }
 
 /** Square street litter bin with lid and optional recycling colour band. */
-function trashBox(g: Geo, col: Col, lidCol: Col, bandCol?: Col): void {
+export function trashBox(g: Geo, col: Col, lidCol: Col, bandCol?: Col): void {
   const m = g.metal;
   m.box(col, 0, 0.06, 0, 0.56, 0.86, 0.56);
   m.box(lidCol, 0, 0.92, 0, 0.62, 0.08, 0.62);
@@ -1153,7 +1713,7 @@ function trashBox(g: Geo, col: Col, lidCol: Col, bandCol?: Col): void {
 }
 
 /** Slatted wooden park bench; faces local +Z. */
-function benchWood(g: Geo, woodCol: Col, legCol: Col, w = 1.7): void {
+export function benchWood(g: Geo, woodCol: Col, legCol: Col, w = 1.7): void {
   const m = g.metal, t = g.matte;
   for (const sx of [-1, 1]) {
     m.box(legCol, sx * (w / 2 - 0.2), 0, 0, 0.08, 0.43, 0.5);
@@ -1167,7 +1727,7 @@ function benchWood(g: Geo, woodCol: Col, legCol: Col, w = 1.7): void {
 }
 
 /** Striped parasol: centre pole at (lx, lz) and a faceted canopy. */
-function umbrella(g: Geo, lx: number, lz: number, r: number, poleH: number, canopyH: number, cols: Col[], segs = 8, poleCol = '#34383c'): void {
+export function umbrella(g: Geo, lx: number, lz: number, r: number, poleH: number, canopyH: number, cols: Col[], segs = 8, poleCol = '#34383c'): void {
   g.metal.cyl(poleCol, lx, lz, 0.032, 0.026, 0, poleH, 6);
   g.metal.cyl(poleCol, lx, lz, 0.055, 0.02, poleH, 0.13, 6);
   const rimY = poleH - canopyH;
@@ -1181,7 +1741,7 @@ function umbrella(g: Geo, lx: number, lz: number, r: number, poleH: number, cano
 }
 
 /** Bistro chair facing local +Z. */
-function seatChair(g: Geo, col: Col, frameCol: Col = '#2b3034'): void {
+export function seatChair(g: Geo, col: Col, frameCol: Col = '#2b3034'): void {
   g.metal.box(frameCol, -0.2, 0, 0.01, 0.035, 0.43, 0.4);
   g.metal.box(frameCol, 0.2, 0, 0.01, 0.035, 0.43, 0.4);
   g.matte.box(col, 0, 0.43, 0.01, 0.43, 0.045, 0.42);
@@ -1191,14 +1751,14 @@ function seatChair(g: Geo, col: Col, frameCol: Col = '#2b3034'): void {
 }
 
 /** Round bistro table centred on the local origin. */
-function cafeTable(g: Geo, topCol: Col, frameCol: Col = '#2b3034'): void {
+export function cafeTable(g: Geo, topCol: Col, frameCol: Col = '#2b3034'): void {
   g.metal.cyl(frameCol, 0, 0, 0.25, 0.2, 0, 0.035, 8);
   g.metal.cyl(frameCol, 0, 0, 0.035, 0.03, 0.035, 0.68, 6);
   g.matte.cyl(topCol, 0, 0, 0.42, 0.42, 0.715, 0.035, 10);
 }
 
 /** Café terrace: two parasols, two bistro tables and five chairs within a ~3.3 × 2.2 m footprint. */
-function cafeCluster(g: Geo, s: SideSpot, rnd: () => number, par1: Col[], par2: Col[], tableTop: Col, chairCols: Col[], frameCol: Col = '#2b3034'): void {
+export function cafeCluster(g: Geo, s: SideSpot, rnd: () => number, par1: Col[], par2: Col[], tableTop: Col, chairCols: Col[], frameCol: Col = '#2b3034'): void {
   const base = () => g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
   const flip = rnd() < 0.5 ? 1 : -1;
   base();
@@ -1224,7 +1784,7 @@ function cafeCluster(g: Geo, s: SideSpot, rnd: () => number, par1: Col[], par2: 
 }
 
 /** Trapezoid traffic cone with reflective white band. */
-function trafficCone(g: Geo, orange: Col = '#f0641f', band: Col = '#f1ede4'): void {
+export function trafficCone(g: Geo, orange: Col = '#f0641f', band: Col = '#f1ede4'): void {
   const m = g.matte;
   m.box(tint('#d8481f', 0.82), 0, 0, 0, 0.36, 0.035, 0.36);
   m.cyl(orange, 0, 0, 0.155, 0.11, 0.035, 0.3, 7, false);
@@ -1233,7 +1793,7 @@ function trafficCone(g: Geo, orange: Col = '#f0641f', band: Col = '#f1ede4'): vo
 }
 
 /** Classic US collection mailbox (rounded top, blue) with atlas label plate. */
-function buildMailbox(g: Geo, cell: number): void {
+export function buildMailbox(g: Geo, cell: number): void {
   const blue = '#1d55a8', dark = '#163f80';
   g.metal.box(dark, 0, 0, 0, 0.5, 0.24, 0.46);
   g.metal.box(blue, 0, 0.24, 0, 0.64, 0.72, 0.56);
@@ -1244,7 +1804,7 @@ function buildMailbox(g: Geo, cell: number): void {
 }
 
 /** Fire hydrant: flanged base, barrel, bonnet and capped hose nozzles. */
-function buildHydrant(g: Geo, body: Col = '#b23a2b', cap: Col = '#c9c4b8'): void {
+export function buildHydrant(g: Geo, body: Col = '#b23a2b', cap: Col = '#c9c4b8'): void {
   const m = g.metal;
   m.cyl(body, 0, 0, 0.17, 0.14, 0, 0.1, 8);
   m.cyl(body, 0, 0, 0.11, 0.105, 0.1, 0.42, 8, false);
@@ -1259,7 +1819,7 @@ function buildHydrant(g: Geo, body: Col = '#b23a2b', cap: Col = '#c9c4b8'): void
 }
 
 /** Sidewalk newsstand kiosk with awning, magazine rows and an atlas fascia sign. */
-function buildNewsstand(g: Geo, cell: number, bodyCol: Col, awningCol: Col, trimCol: Col, rnd: () => number): void {
+export function buildNewsstand(g: Geo, cell: number, bodyCol: Col, awningCol: Col, trimCol: Col, rnd: () => number): void {
   g.matte.box(bodyCol, 0, 0, 0, 2.2, 2.08, 1.25);
   g.matte.box(tint(typeof bodyCol === 'string' ? bodyCol : '#3d4a3c', 0.84), 0, 2.08, 0, 2.32, 0.14, 1.36);
   g.matte.box(awningCol, 0, 2.2, 0.82, 2.36, 0.07, 0.62);
@@ -1276,7 +1836,7 @@ function buildNewsstand(g: Geo, cell: number, bodyCol: Col, awningCol: Col, trim
 }
 
 /** Glass-and-steel bus shelter with bench and atlas flag sign. */
-function buildBusShelter(g: Geo, cell: number, frameCol: Col, roofCol: Col, glassCol: Col, flagCol: Col, benchCol: Col): void {
+export function buildBusShelter(g: Geo, cell: number, frameCol: Col, roofCol: Col, glassCol: Col, flagCol: Col, benchCol: Col): void {
   const m = g.metal, t = g.matte;
   // posts
   for (const sx of [-1, 1]) {
@@ -1304,7 +1864,7 @@ function buildBusShelter(g: Geo, cell: number, frameCol: Col, roofCol: Col, glas
 }
 
 /** Pole-mounted parking sign facing along the road (±X) so approaching drivers read it. */
-function buildParkingSign(g: Geo, cell: number, poleCol: Col, frameCol: Col): void {
+export function buildParkingSign(g: Geo, cell: number, poleCol: Col, frameCol: Col): void {
   g.metal.cyl(poleCol, 0, 0, 0.04, 0.032, 0, 2.66, 6);
   g.metal.ball(poleCol, 0, 2.68, 0, 0.05, 0.05, 0.05, 6, 3);
   g.metal.box(frameCol, 0, 2.24, 0, 0.05, 0.38, 0.64);
@@ -1312,7 +1872,7 @@ function buildParkingSign(g: Geo, cell: number, poleCol: Col, frameCol: Col): vo
 }
 
 /** Round planter with a small palm. */
-function buildPalmPlanter(g: Geo, rnd: () => number, planterCol: Col, trunkCol: Col): void {
+export function buildPalmPlanter(g: Geo, rnd: () => number, planterCol: Col, trunkCol: Col): void {
   g.matte.cyl(planterCol, 0, 0, 0.56, 0.64, 0, 0.5, 8);
   g.matte.cyl(tint('#b8ad9c', 1.06), 0, 0, 0.68, 0.68, 0.5, 0.08, 8);
   g.matte.cyl('#3a3026', 0, 0, 0.55, 0.55, 0.575, 0.025, 8);
@@ -1991,11 +2551,11 @@ function buildCityProps(g: Geo, world: CityWorld, cityId: string, occ: Occupancy
 /* ================================================================ Finalize ================================================================ */
 
 function makeMesh(name: string, buf: FB, mat: THREE.Material, cast: boolean, receive: boolean): THREE.Mesh | null {
-  if (!buf.pos.length) return null;
+  if (!buf.n) return null;
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.nrm, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(buf.col, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(buf.pos.subarray(0, buf.n), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(buf.nrm.subarray(0, buf.n), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(buf.col.subarray(0, buf.n), 3));
   geo.computeBoundingSphere();
   geo.computeBoundingBox();
   const mesh = new THREE.Mesh(geo, mat);
@@ -2005,8 +2565,8 @@ function makeMesh(name: string, buf: FB, mat: THREE.Material, cast: boolean, rec
   return mesh;
 }
 
-function makeSignMesh(name: string, buf: SignBuf, mat: THREE.Material): THREE.Mesh | null {
-  if (!buf.pos.length) return null;
+function makeSignMesh(name: string, buf: SignBuf | undefined, mat: THREE.Material): THREE.Mesh | null {
+  if (!buf || !buf.pos.length) return null;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.nrm, 3));
@@ -2020,6 +2580,60 @@ function makeSignMesh(name: string, buf: SignBuf, mat: THREE.Material): THREE.Me
   return mesh;
 }
 
+/** Soft radial falloff used by the additive lamp halos. */
+function makeHaloTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const S = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = S; canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const grad = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.22, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.14)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.name = 'street-furniture-halo';
+  return tex;
+}
+
+/** Instanced disc (lens) or quad (halo) mesh carrying every live lamp of the city. */
+function makeLampMesh(name: string, L: LensBuf, quad: boolean, scale: number, mat: THREE.Material): THREE.InstancedMesh | null {
+  const n = L.count;
+  if (!n) return null;
+  const geo = quad ? new THREE.PlaneGeometry(2, 2) : new THREE.CircleGeometry(1, 6);
+  const mesh = new THREE.InstancedMesh(geo, mat, n);
+  mesh.name = name;
+  const m = mesh.instanceMatrix.array as Float32Array;
+  const col = new Float32Array(n * 3);
+  const glow = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const c = Math.cos(L.yaw[i]), s = Math.sin(L.yaw[i]);
+    const r = L.rad[i] * scale;
+    const o = i * 16;
+    m[o] = c * r; m[o + 1] = 0; m[o + 2] = -s * r; m[o + 3] = 0;
+    m[o + 4] = 0; m[o + 5] = r; m[o + 6] = 0; m[o + 7] = 0;
+    m[o + 8] = s * r; m[o + 9] = 0; m[o + 10] = c * r; m[o + 11] = 0;
+    // Halos sit a hair in front of the lens so they never z-fight with it.
+    const hz = quad ? 0.012 : 0;
+    m[o + 12] = L.pos[i * 3] + hz * s; m[o + 13] = L.pos[i * 3 + 1]; m[o + 14] = L.pos[i * 3 + 2] + hz * c; m[o + 15] = 1;
+    col[i * 3] = L.col[i * 3]; col[i * 3 + 1] = L.col[i * 3 + 1]; col[i * 3 + 2] = L.col[i * 3 + 2];
+    glow[i * 3] = L.glow[i * 3]; glow[i * 3 + 1] = L.glow[i * 3 + 1]; glow[i * 3 + 2] = L.glow[i * 3 + 2];
+  }
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(quad ? glow : col, 3);
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.frustumCulled = false;
+  mesh.castShadow = false; mesh.receiveShadow = false;
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
+
 /** Dispose every geometry, material and atlas texture owned by a street-furniture group. */
 export function disposeStreetFurniture(group: THREE.Object3D): void {
   const geos = new Set<THREE.BufferGeometry>();
@@ -2028,6 +2642,8 @@ export function disposeStreetFurniture(group: THREE.Object3D): void {
   group.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.geometry) geos.add(mesh.geometry);
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh) inst.dispose();
     const m = mesh.material as THREE.Material | THREE.Material[] | undefined;
     const list = Array.isArray(m) ? m : m ? [m] : [];
     for (const mat of list) {
@@ -2042,11 +2658,63 @@ export function disposeStreetFurniture(group: THREE.Object3D): void {
   for (const t of texs) t.dispose();
 }
 
+/** Everything the second prop module needs, handed over as values so the two files never import each other at runtime. */
+export interface PropKit {
+  cityId: string;
+  world: CityWorld;
+  g: Geo;
+  occ: Occupancy;
+  atlas: Atlas;
+  rnd: () => number;
+  lens: LensBuf;
+  sigs: SigInter[];
+  inters: PlannedInter[];
+  cands: CrossCand[];
+  focus: { x: number; z: number; r: number };
+  counts: Record<string, number>;
+  sites: PropCtx['sites'];
+  density: number;
+  decals: boolean;
+  leftHand: boolean;
+  poleCol: string;
+  SIDEWALK_Y: number;
+  C: typeof C;
+  tint: typeof tint;
+  clamp: typeof clamp;
+  normName: typeof normName;
+  hCell: typeof hCell;
+  vCell: typeof vCell;
+  bladeCell: typeof bladeCell;
+  sidewalkWidthFor: typeof sidewalkWidthFor;
+  sidewalkYFor: typeof sidewalkYFor;
+  roadSurfaceY: typeof roadSurfaceY;
+  canPlaceShape: typeof canPlaceShape;
+  placeSpots: typeof placeSpots;
+  collectStations: typeof collectStations;
+  localToWorld: typeof localToWorld;
+  roundBollard: typeof roundBollard;
+  trashRound: typeof trashRound;
+  trashBox: typeof trashBox;
+  benchWood: typeof benchWood;
+  umbrella: typeof umbrella;
+  seatChair: typeof seatChair;
+  cafeTable: typeof cafeTable;
+  cafeCluster: typeof cafeCluster;
+  trafficCone: typeof trafficCone;
+  buildMailbox: typeof buildMailbox;
+  buildHydrant: typeof buildHydrant;
+  buildNewsstand: typeof buildNewsstand;
+  buildBusShelter: typeof buildBusShelter;
+  buildParkingSign: typeof buildParkingSign;
+  buildPalmPlanter: typeof buildPalmPlanter;
+}
+
 /**
- * Build the merged street-furniture layer for a city (traffic signals, street-name blades and
- * city-specific pavement props). Deterministic for a given city + seed; costs ~6 draw calls.
+ * Build the merged street-furniture layer for a city: live traffic signals, street-name blades and a dense
+ * city-specific prop layer. Deterministic for a given city + seed; ~9 draw calls.
  */
-export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts: StreetFurnitureOptions = {}): THREE.Group {
+export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts: StreetFurnitureOptions = {}): { group: THREE.Group; signals: SignalController } {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const cityId = world.raw.id || 'generic';
   const shadows = opts.shadows !== false;
   const seed = (opts.seed ?? hashStr(cityId || 'worlddrive')) >>> 0;
@@ -2054,30 +2722,66 @@ export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts
   const maxPoles = Math.max(0, Math.min(340, Math.floor(opts.maxSignals ?? 260)));
   // Signal pole tint: known city palette, else follow the city's lamp character (classic cast iron / modern grey / cobra).
   const poleCol = POLE_COLORS[cityId] || (arch.lamp === 'classic' ? '#2c3330' : arch.lamp === 'modern' ? '#474d51' : POLE_COLORS.generic);
+  const style = signalStyleFor(cityId);
 
   const atlas = new Atlas();
   const occ = new Occupancy();
+  const timings: Record<string, number> = {};
+  const mark = (k: string) => { timings[k] = Math.round((typeof performance !== 'undefined' ? performance.now() : 0) - t0); };
   // Reserve existing street-tree trunks so pavement props and signal poles keep clear of them.
   for (let i = 0; i + 1 < world.trees.length; i += 2) {
     const tx = world.trees[i], tz = world.trees[i + 1];
     if (Number.isFinite(tx) && Number.isFinite(tz) && tx * tx + tz * tz < (world.contentRadius - 8) ** 2) occ.add(tx, tz, 0.42);
   }
+  if (opts.props !== false) reserveLamps(world, occ);
+
   /* 1 — signals & street blades (also reserves blade cells in the atlas first). */
+  const L = new LensBuf();
+  const sigs: SigInter[] = [];
   let inters: PlannedInter[] = [];
+  let cands: CrossCand[] = [];
+  mark('reserved');
   if (opts.signals !== false && maxPoles >= 2) {
-    inters = planSignals(world, atlas, cityId, maxPoles, rnd, occ);
+    cands = findCrossCandidates(world);
+    mark('candidates');
+    inters = planSignals(world, atlas, cityId, maxPoles, rnd, occ, style, cands);
+    mark('planned');
   }
 
   /* 2 — city-specific props: register their sign cells, then emit geometry. */
   const g = new Geo(atlas);
   g.world();
-  for (const it of inters) emitSignalIntersection(g, it, poleCol);
+  for (const it of inters) emitSignalIntersection(g, it, style, poleCol, L, sigs);
+  mark('signals');
   const propCounts: Record<string, number> = {};
   const propSites: PropCtx['sites'] = {};
+  const focus = { x: world.spawnX, z: world.spawnY, r: 800 };
   if (opts.props !== false) buildCityProps(g, world, cityId, occ, rnd, propCounts, propSites);
+  mark('heroProps');
 
-  /* 3 — atlas texture + merged meshes. */
-  const tex = atlas.buildTexture();
+  /* 2b — dense filler props, junction signage and ground decals. */
+  if (opts.props !== false) {
+    const kit: PropKit = {
+      cityId, world, g, occ, atlas, rnd, lens: L, sigs, inters, cands, focus,
+      counts: propCounts, sites: propSites,
+      density: opts.density ?? 1, decals: opts.decals !== false,
+      leftHand: LEFT_HAND_CITIES.has(cityId), poleCol, SIDEWALK_Y,
+      C, tint, clamp, normName, hCell, vCell, bladeCell,
+      sidewalkWidthFor, sidewalkYFor, roadSurfaceY, canPlaceShape, placeSpots, collectStations, localToWorld,
+      roundBollard, trashRound, trashBox, benchWood, umbrella, seatChair, cafeTable, cafeCluster, trafficCone,
+      buildMailbox, buildHydrant, buildNewsstand, buildBusShelter, buildParkingSign, buildPalmPlanter,
+    };
+    buildStreetProps2(kit);
+    Object.assign(timings, (kit as unknown as { timings?: Record<string, number> }).timings || {});
+    mark('props2');
+  }
+
+  /* 3 — atlas textures + merged meshes. */
+  const textures = atlas.buildTextures();
+  mark('atlas');
+  timings.atlasPaint = Math.round(atlas.paintMs);
+  timings.atlasTotal = Math.round(atlas.totalMs);
+  (timings as unknown as { slow?: unknown }).slow = atlas.slow.sort((a, b) => b[0] - a[0]).slice(0, 12);
   const group = new THREE.Group();
   group.name = 'street-furniture';
 
@@ -2085,44 +2789,85 @@ export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts
   const matteMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.87, metalness: 0.0, envMapIntensity: 0.4, side: THREE.DoubleSide });
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: true });
   const steamMat = new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true, transparent: true, opacity: 0.27, depthWrite: false, side: THREE.DoubleSide, fog: true });
-  const signMat = new THREE.MeshStandardMaterial({
-    map: tex, roughness: 0.58, metalness: 0.04, envMapIntensity: 0.45,
-    emissive: new THREE.Color(tex ? '#ffffff' : '#000000'), emissiveMap: tex, emissiveIntensity: 0.26,
-  });
-  const signLitMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.22, 1.22, 1.22), fog: true, toneMapped: false });
 
   const meshes: (THREE.Mesh | null)[] = [
     makeMesh('furniture-metal', g.metal, metalMat, shadows, true),
     makeMesh('furniture-matte', g.matte, matteMat, shadows, true),
     makeMesh('furniture-glow', g.glow, glowMat, false, false),
-    makeSignMesh('furniture-signs', g.signs, signMat),
-    makeSignMesh('furniture-signs-lit', g.signsLit, signLitMat),
     makeMesh('furniture-steam', g.steam, steamMat, false, false),
   ];
-  if (tex) tex.name = 'street-furniture-atlas';
-  // Dispose materials/textures that ended up unused (e.g. no atlas page or empty bucket).
+  const pageMats: THREE.Material[] = [];
+  const pageTexs: THREE.Texture[] = [];
+  for (let p = 0; p < textures.length; p++) {
+    const tex = textures[p];
+    if (!tex) continue;
+    const signMat = new THREE.MeshStandardMaterial({
+      map: tex, roughness: 0.58, metalness: 0.04, envMapIntensity: 0.45, alphaTest: 0.4,
+      emissive: new THREE.Color('#ffffff'), emissiveMap: tex, emissiveIntensity: 0.26,
+    });
+    const signLitMat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.22, 1.22, 1.22), fog: true, toneMapped: false, alphaTest: 0.4 });
+    const decalMat = new THREE.MeshStandardMaterial({
+      map: tex, roughness: 0.78, metalness: 0.05, envMapIntensity: 0.3, alphaTest: 0.4,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    });
+    pageMats.push(signMat, signLitMat, decalMat);
+    pageTexs.push(tex);
+    meshes.push(makeSignMesh(`furniture-signs${p ? p + 1 : ''}`, g.signs[p], signMat));
+    meshes.push(makeSignMesh(`furniture-signs-lit${p ? p + 1 : ''}`, g.signsLit[p], signLitMat));
+    meshes.push(makeSignMesh(`furniture-decals${p ? p + 1 : ''}`, g.decals[p], decalMat));
+  }
+
+  // Live lamps: instanced discs for the lenses, additive quads for the glow.
+  const lensMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: true });
+  const haloTex = makeHaloTexture();
+  const haloMat = new THREE.MeshBasicMaterial({
+    map: haloTex, toneMapped: false, fog: false, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const lensMesh = makeLampMesh('furniture-lenses', L, false, 1, lensMat);
+  const haloMesh = haloTex ? makeLampMesh('furniture-lamp-glow', L, true, 2.7, haloMat) : null;
+
   const used = new Set<THREE.Material>();
-  for (const m of meshes) {
-    if (!m) continue;
+  const addMesh = (m: THREE.Mesh | null, order = 0) => {
+    if (!m) return;
     m.updateMatrix();
     m.matrixAutoUpdate = false;
-    if (m.name === 'furniture-steam') m.renderOrder = 1;
-    if (m.name === 'furniture-glow' || m.name === 'furniture-signs-lit') m.renderOrder = 0;
+    m.renderOrder = order;
     group.add(m);
     used.add(m.material as THREE.Material);
-  }
-  for (const mat of [metalMat, matteMat, glowMat, steamMat, signMat, signLitMat]) {
+  };
+  for (const m of meshes) addMesh(m, m && m.name === 'furniture-steam' ? 1 : 0);
+  addMesh(lensMesh, 0);
+  addMesh(haloMesh, 2);
+
+  for (const mat of [metalMat, matteMat, glowMat, steamMat, lensMat, haloMat, ...pageMats]) {
     if (!used.has(mat)) mat.dispose();
   }
-  if (!used.has(signMat) && !used.has(signLitMat) && tex) tex.dispose();
+  if (!haloTex || !used.has(haloMat)) haloTex?.dispose();
+  const texUsed = new Set<THREE.Texture>();
+  for (const mat of used) {
+    const mm = mat as THREE.MeshStandardMaterial;
+    if (mm.map) texUsed.add(mm.map);
+    if (mm.emissiveMap) texUsed.add(mm.emissiveMap);
+  }
+  for (const t of [...pageTexs, ...(haloTex ? [haloTex] : [])]) if (!texUsed.has(t)) t.dispose();
+
+  const signals: SignalController = sigs.length
+    ? new SignalControllerImpl(sigs, lensMesh, haloMesh)
+    : NULL_SIGNALS;
+  signals.update(0);
 
   group.userData.dispose = () => disposeStreetFurniture(group);
-  group.userData.stats = {
-    intersections: inters.length,
+  group.userData.signalController = signals;
+  group.userData.stats = {    intersections: inters.length,
     signals: inters.reduce((n, it) => n + it.poles.length, 0),
     drawCalls: group.children.length,
-    triangles: g.tris,
+    triangles: g.tris + (lensMesh ? L.count * 6 : 0) + (haloMesh ? L.count * 2 : 0),
     atlasCells: atlas.count,
+    atlasPages: textures.length,
+    lenses: L.count,
+    buildMs: Math.round((typeof performance !== 'undefined' ? performance.now() : 0) - t0),
+    timings,
     props: propCounts,
     propSites,
     signalSites: inters.map((it) => ({
@@ -2130,5 +2875,10 @@ export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts
       a: it.cand.nameA, b: it.cand.nameB, poles: it.poles.length,
     })),
   };
-  return group;
+  // The returned object *is* the group (so legacy `group.add(furniture)` call sites keep working) and also
+  // destructures as `{ group, signals }` for the new API.
+  const out = group as unknown as { group: THREE.Group; signals: SignalController };
+  out.group = group;
+  out.signals = signals;
+  return out;
 }

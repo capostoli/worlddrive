@@ -296,7 +296,7 @@ function makeAsphaltDetail(W: number): THREE.DataTexture {
       const macro = fbm(u, v, 4, 811, 5);
       const c1 = Math.abs(fbm(u, v, 5, 823, 4) - 0.5);
       const c2 = Math.abs(fbm(u, v, 12, 829, 3) - 0.5);
-      const gate = smooth(0.44, 0.6, fbm(u, v, 3, 837, 3));
+      const gate = smooth(0.5, 0.64, fbm(u, v, 3, 837, 3));
       let crack = Math.max((1 - smooth(0.0, 0.008, c1)) * gate, (1 - smooth(0.0, 0.014, c2)) * gate * 0.6);
       const gx = Math.floor(u * G), gy = Math.floor(v * G), k = gy * G + gx;
       let patch = 0;
