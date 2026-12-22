@@ -1,0 +1,5448 @@
+{
+ "summary": {
+  "city": "sydney",
+  "seconds": 75,
+  "topKmh": 66,
+  "avgKmh": 17,
+  "gameTime": 75.12090000000244,
+  "delivered": 0,
+  "resets": 0,
+  "style": 900,
+  "travelled": 240.9737984707998,
+  "frame": {
+   "calls": 166,
+   "triangles": 2987191,
+   "geometries": 113,
+   "textures": 56,
+   "programs": 104
+  },
+  "consoleErrors": 0
+ },
+ "log": [
+  {
+   "t": 0,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 0.1,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 0.2,
+   "kmh": 5,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 0.3,
+   "kmh": 9,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 0.4,
+   "kmh": 14,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 0.5,
+   "kmh": 18,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 0.6,
+   "kmh": 22,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 0.7,
+   "kmh": 26,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 0.8,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1,
+   "kmh": 34,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1,
+   "kmh": 38,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.1,
+   "kmh": 41,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.2,
+   "kmh": 45,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.3,
+   "kmh": 48,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.4,
+   "kmh": 51,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.5,
+   "kmh": 55,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.6,
+   "kmh": 58,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.7,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.8,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 1.9,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2.2,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2.3,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2.4,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2.5,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2.6,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2.7,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2.8,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 2.9,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.1,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.2,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.3,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.4,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.5,
+   "kmh": 59,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.6,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.7,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.7,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.8,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 3.9,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.1,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.2,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.3,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.4,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.5,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.6,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.7,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.8,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 4.9,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5,
+   "kmh": 59,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.1,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.2,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.3,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.4,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.5,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.6,
+   "kmh": 59,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.7,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.8,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 5.9,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6.2,
+   "kmh": 66,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6.3,
+   "kmh": 65,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6.4,
+   "kmh": 64,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6.5,
+   "kmh": 64,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6.6,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6.7,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6.8,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 6.9,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.1,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.2,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.3,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.4,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.5,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.6,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.7,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.8,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 7.9,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.1,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.2,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.3,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.4,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.4,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.5,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.6,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.7,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.8,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 8.9,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.1,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.2,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.3,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.4,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.5,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.6,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.7,
+   "kmh": 59,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.8,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 9.9,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.1,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.2,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.3,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.4,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.5,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.6,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.7,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.8,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 10.9,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11.1,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11.3,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11.4,
+   "kmh": 59,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11.5,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11.6,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11.7,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11.8,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 11.9,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.1,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.2,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.2,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.3,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.4,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.5,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.6,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.7,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.8,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 12.9,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.1,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.2,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.3,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.4,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.5,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.6,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.7,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.8,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 13.9,
+   "kmh": 59,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.1,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.2,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.3,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.4,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.5,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.6,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.7,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.8,
+   "kmh": 59,
+   "onRoad": false,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 14.9,
+   "kmh": 58,
+   "onRoad": false,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15,
+   "kmh": 57,
+   "onRoad": false,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.1,
+   "kmh": 57,
+   "onRoad": false,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.2,
+   "kmh": 56,
+   "onRoad": false,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.3,
+   "kmh": 56,
+   "onRoad": false,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.3,
+   "kmh": 56,
+   "onRoad": false,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.4,
+   "kmh": 57,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.5,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.6,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.7,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.8,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 15.9,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.1,
+   "kmh": 60,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.2,
+   "kmh": 63,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.3,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.4,
+   "kmh": 62,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.5,
+   "kmh": 61,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.6,
+   "kmh": 52,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.7,
+   "kmh": 51,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.8,
+   "kmh": 42,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 16.9,
+   "kmh": 42,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17,
+   "kmh": 41,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.1,
+   "kmh": 41,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.3,
+   "kmh": 40,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.4,
+   "kmh": 39,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.4,
+   "kmh": 39,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.5,
+   "kmh": 38,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.6,
+   "kmh": 38,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.7,
+   "kmh": 37,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.8,
+   "kmh": 37,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 17.9,
+   "kmh": 36,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18,
+   "kmh": 36,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.1,
+   "kmh": 35,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.2,
+   "kmh": 35,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.3,
+   "kmh": 34,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.4,
+   "kmh": 34,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.5,
+   "kmh": 33,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.6,
+   "kmh": 33,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.7,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.8,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.9,
+   "kmh": 23,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 18.9,
+   "kmh": 27,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19,
+   "kmh": 26,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.1,
+   "kmh": 26,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.2,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.4,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.4,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.5,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.6,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.7,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.8,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 19.9,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.1,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.2,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.3,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.4,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.5,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.6,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.7,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.8,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.8,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 20.9,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.1,
+   "kmh": 33,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.2,
+   "kmh": 33,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.3,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.4,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.5,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.6,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.7,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.8,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 21.9,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.1,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.2,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.3,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.4,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.5,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.6,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.6,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.7,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.8,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 22.9,
+   "kmh": 33,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.1,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.2,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.4,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.5,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.6,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.7,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.8,
+   "kmh": 29,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.8,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 23.9,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24.2,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24.3,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24.4,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24.5,
+   "kmh": 33,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24.6,
+   "kmh": 33,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24.7,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24.8,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 24.9,
+   "kmh": 32,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.1,
+   "kmh": 31,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.1,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.2,
+   "kmh": 30,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.3,
+   "kmh": 21,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.4,
+   "kmh": 25,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.5,
+   "kmh": 25,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.6,
+   "kmh": 24,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.7,
+   "kmh": 16,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.8,
+   "kmh": 19,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 25.9,
+   "kmh": 19,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26,
+   "kmh": 19,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.1,
+   "kmh": 11,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.2,
+   "kmh": 15,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.3,
+   "kmh": 14,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.4,
+   "kmh": 14,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.5,
+   "kmh": 14,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.6,
+   "kmh": 5,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.7,
+   "kmh": 9,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.8,
+   "kmh": 9,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 26.9,
+   "kmh": 9,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27,
+   "kmh": 8,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.1,
+   "kmh": 8,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.2,
+   "kmh": 8,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.2,
+   "kmh": 7,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.3,
+   "kmh": 7,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.5,
+   "kmh": 5,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.6,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.7,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.8,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 27.9,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.1,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.2,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.3,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.4,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.5,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 28.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 29.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 30.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.3,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.4,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.5,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.6,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.7,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.8,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.9,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 31.9,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.1,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 32.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 33.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 34.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 35.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 36.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 37.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38,
+   "kmh": 9,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 38.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.1,
+   "kmh": 5,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.2,
+   "kmh": 5,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.3,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.4,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.5,
+   "kmh": 4,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 39.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 40.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 41.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 42.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 43.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 44.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 45.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 46.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 47.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 48.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 49.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 50.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 51.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 52.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 53.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 54.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 55.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 56.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 57.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 58.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 59.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 60.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 61.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 62.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 63.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 64.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 65.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.1,
+   "kmh": 8,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.2,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.2,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.3,
+   "kmh": 3,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.4,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.5,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.6,
+   "kmh": 2,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 66.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 67.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 68.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 69.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.5,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.6,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 70.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.3,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.4,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 71.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.2,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.8,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 72.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.1,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.7,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 73.9,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.1,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.2,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.3,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.4,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.5,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.6,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.7,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.8,
+   "kmh": 1,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 74.9,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  },
+  {
+   "t": 75,
+   "kmh": 0,
+   "onRoad": true,
+   "delivered": 0,
+   "resets": 0
+  }
+ ]
+}

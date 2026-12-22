@@ -144,6 +144,8 @@ export class TrafficSystem {
   private readonly mix: number[];
   /** Optional live traffic-signal controller (set by the game once the street furniture exists). */
   signalQuery: SignalQuery | null = null;
+  private prevPx: number | null = null;
+  private prevPy = 0;
 
   constructor(world: CityWorld, meta: CityMeta, count = TRAFFIC_COUNT, variantCount = TRAFFIC_VARIANT_COUNT) {
     this.world = world;
@@ -204,8 +206,9 @@ export class TrafficSystem {
 
   /** True when a car may travel along `idx` in direction `dir`. */
   private allowed(idx: number, dir: 1 | -1): boolean {
-    const o = this.edges[idx].oneway;
-    return o === 0 || o === dir;
+    const e = this.edges[idx];
+    if (e.w < 6.6) return dir === 1; // too narrow for two lanes: treat as one-way so cars never meet head-on
+    return e.oneway === 0 || e.oneway === dir;
   }
 
   /** Try to place a car on a random drivable edge in an annulus around (px, py). */
@@ -386,6 +389,8 @@ export class TrafficSystem {
   /** Advance every ambient car. Call once per driving frame. */
   update(dt: number, player: { x: number; y: number }): void {
     if (!this.active) return;
+    const playerMoving = this.prevPx !== null && Math.hypot(player.x - this.prevPx, player.y - this.prevPy) / Math.max(dt, 1e-3) > 1.0;
+    this.prevPx = player.x; this.prevPy = player.y;
     // Targets are evaluated before motion so spacing checks use the previous frame's poses (stable and cheap).
     for (const c of this.cars) {
       c.nearMissCooldown = Math.max(0, c.nearMissCooldown - dt);
@@ -452,7 +457,8 @@ export class TrafficSystem {
       }
       if (yielding) {
         c.blocked += dt;
-        if (c.blocked > 1.9) { target = 2.4; yielding = false; }
+        // Creep past a player who is merely dawdling, but never shove a car that is standing still.
+        if (c.blocked > 1.9 && playerMoving) { target = 2.4; yielding = false; }
       } else if (pDist > 8 || pLat > 2.2) {
         c.blocked = 0;
       }
@@ -463,7 +469,9 @@ export class TrafficSystem {
         const dx = o.x - c.x, dy = o.y - c.y;
         const ahead = dx * fx + dy * fy;
         const lat = Math.abs(dx * rx + dy * ry);
-        if (ahead > 1.2 && ahead < 10.5 && lat < 1.9) {
+        // Only follow traffic going the same way; oncoming cars in the next lane must never deadlock us.
+        const sameWay = fx * Math.cos(o.heading) + fy * Math.sin(o.heading) > -0.3;
+        if (sameWay && ahead > 1.2 && ahead < 10.5 && lat < 1.9) {
           target = Math.min(target, Math.max(0, (ahead - 5.6) * 0.95));
           break;
         }

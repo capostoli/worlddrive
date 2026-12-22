@@ -1,0 +1,192 @@
+[
+ {
+  "city": "new-york",
+  "loadS": 14.4,
+  "landmarks": 5,
+  "parked": 8391,
+  "streetTrees": 3024,
+  "traffic": 34,
+  "signals": 98,
+  "frame": {
+   "calls": 167,
+   "triangles": 6352604,
+   "geometries": 115,
+   "textures": 57,
+   "programs": 71
+  },
+  "target": "Times Square",
+  "hudCity": "New York",
+  "errors": 0
+ },
+ {
+  "city": "paris",
+  "loadS": 5.4,
+  "landmarks": 5,
+  "parked": 5319,
+  "streetTrees": 2935,
+  "traffic": 34,
+  "signals": 108,
+  "frame": {
+   "calls": 160,
+   "triangles": 5879056,
+   "geometries": 107,
+   "textures": 60,
+   "programs": 69
+  },
+  "target": "Notre-Dame Cathedral",
+  "hudCity": "Paris",
+  "errors": 0
+ },
+ {
+  "city": "london",
+  "loadS": 5.8,
+  "landmarks": 5,
+  "parked": 2865,
+  "streetTrees": 2004,
+  "traffic": 34,
+  "signals": 106,
+  "frame": {
+   "calls": 175,
+   "triangles": 5453385,
+   "geometries": 114,
+   "textures": 60,
+   "programs": 69
+  },
+  "target": "Big Ben",
+  "hudCity": "London",
+  "errors": 0
+ },
+ {
+  "city": "tokyo",
+  "loadS": 6.8,
+  "landmarks": 5,
+  "parked": 4868,
+  "streetTrees": 2062,
+  "traffic": 34,
+  "signals": 102,
+  "frame": {
+   "calls": 159,
+   "triangles": 4234940,
+   "geometries": 108,
+   "textures": 57,
+   "programs": 70
+  },
+  "target": "Tokyo Station",
+  "hudCity": "Tokyo",
+  "errors": 0
+ },
+ {
+  "city": "sydney",
+  "loadS": 4.5,
+  "landmarks": 5,
+  "parked": 1272,
+  "streetTrees": 756,
+  "traffic": 34,
+  "signals": 95,
+  "frame": {
+   "calls": 157,
+   "triangles": 2983529,
+   "geometries": 106,
+   "textures": 57,
+   "programs": 69
+  },
+  "target": "Sydney Opera House",
+  "hudCity": "Sydney",
+  "errors": 0
+ },
+ {
+  "city": "rio",
+  "loadS": 4.6,
+  "landmarks": 5,
+  "parked": 2041,
+  "streetTrees": 1315,
+  "traffic": 34,
+  "signals": 100,
+  "frame": {
+   "calls": 154,
+   "triangles": 3262009,
+   "geometries": 100,
+   "textures": 58,
+   "programs": 69
+  },
+  "target": "Copacabana Palace",
+  "hudCity": "Rio de Janeiro",
+  "errors": 0
+ },
+ {
+  "city": "reykjavik",
+  "loadS": 5,
+  "landmarks": 5,
+  "parked": 889,
+  "streetTrees": 528,
+  "traffic": 34,
+  "signals": 128,
+  "frame": {
+   "calls": 175,
+   "triangles": 3203121,
+   "geometries": 115,
+   "textures": 60,
+   "programs": 71
+  },
+  "target": "Harpa Concert Hall",
+  "hudCity": "Reykjavík",
+  "errors": 0
+ },
+ {
+  "city": "cape-town",
+  "loadS": 6,
+  "landmarks": 5,
+  "parked": 3507,
+  "streetTrees": 2096,
+  "traffic": 34,
+  "signals": 103,
+  "frame": {
+   "calls": 183,
+   "triangles": 4652902,
+   "geometries": 122,
+   "textures": 60,
+   "programs": 69
+  },
+  "target": "Bo-Kaap",
+  "hudCity": "Cape Town",
+  "errors": 0
+ },
+ {
+  "city": "rome",
+  "loadS": 5.1,
+  "landmarks": 5,
+  "parked": 2722,
+  "streetTrees": 941,
+  "traffic": 34,
+  "signals": 108,
+  "frame": {
+   "calls": 166,
+   "triangles": 4300003,
+   "geometries": 107,
+   "textures": 57,
+   "programs": 69
+  },
+  "target": "Colosseum",
+  "hudCity": "Rome",
+  "errors": 0
+ },
+ {
+  "city": "singapore",
+  "loadS": 10.4,
+  "landmarks": 5,
+  "parked": 2561,
+  "streetTrees": 2835,
+  "traffic": 34,
+  "signals": 101,
+  "frame": {
+   "calls": 161,
+   "triangles": 3725354,
+   "geometries": 105,
+   "textures": 53,
+   "programs": 102
+  },
+  "target": "Chinatown",
+  "hudCity": "Singapore",
+  "errors": 0
+ }
+]

@@ -158,6 +158,7 @@ export class Game {
   private lastSafeTimer = 0;
   private hudTimer = 0;
   private ambTimer = 0;
+  private hornTimer = 0;
   /** Ambient cars whose pass-by has already been voiced (reset once they are out of earshot). */
   private readonly heardPasses = new Set<unknown>();
   private lastCountdownLabel: string | null = null;
@@ -463,6 +464,16 @@ export class Game {
       this.audio.setAmbience({ city: 1, rain, wind: w ? Math.min(1, (w.windKmh || 8) / 60) : 0.15, night: !this.isEffectiveDay(), indoor: this.cameraMode === 'hood' });
     }
     if (active) {
+      // A driver stuck behind the player's car leans on the horn.
+      this.hornTimer -= dt;
+      if (this.hornTimer <= 0) {
+        let worst: { blocked: number; x: number; y: number; variant: number } | null = null;
+        for (const t of this.traffic.cars) if (t.blocked > 1.6 && (!worst || t.blocked > worst.blocked)) worst = t;
+        if (worst) {
+          this.audio.horn(Math.hypot(worst.x - this.car.x, worst.y - this.car.y), worst.variant === 5 ? 'bus' : worst.variant === 6 ? 'truck' : 'car', 0);
+          this.hornTimer = 2.5 + Math.random() * 3;
+        }
+      }
       const sh = Math.sin(this.car.heading), ch = Math.cos(this.car.heading);
       for (const t of this.traffic.cars) {
         const dx = t.x - this.car.x, dy = t.y - this.car.y;

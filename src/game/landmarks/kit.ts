@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getProcTextures } from '../procTextures';
 
 /* ================================================================
  *  Landmark kit — a tiny merged-geometry scene builder.
@@ -569,12 +570,34 @@ export class LandmarkBatch {
   build(parent: THREE.Group, opts: { shadows?: boolean } = {}): THREE.Object3D[] {
     const meshes: THREE.Object3D[] = [];
     const shadows = opts.shadows !== false;
-    const stdMat = (roughness: number, metalness: number, env: number) => new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness, metalness, envMapIntensity: env,
-    });
+    const stdMat = (roughness: number, metalness: number, env: number, stone = false) => {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness, envMapIntensity: env });
+      if (stone) {
+        const P = getProcTextures();
+        m.onBeforeCompile = (shader) => {
+          shader.uniforms.uStone = { value: P.walkSlabs.map };
+          shader.uniforms.uStain = { value: P.concrete.map };
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vLmW;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vLmW;\nuniform sampler2D uStone;\nuniform sampler2D uStain;')
+            .replace('#include <color_fragment>', `#include <color_fragment>
+  // Weathered masonry in world space: coursed stone blocks plus broad staining, so large walls are never flat plastic.
+  vec3 lmN = abs(normalize(cross(dFdx(vLmW), dFdy(vLmW))));
+  vec2 lmUv = lmN.y > 0.6 ? vLmW.xz : (lmN.x > lmN.z ? vLmW.zy : vLmW.xy);
+  vec3 lmA = texture2D(uStone, lmUv / 4.2).rgb;
+  vec3 lmB = texture2D(uStain, lmUv * 0.11 + 0.37).rgb;
+  vec3 lmC = texture2D(uStain, lmUv * 0.021 + 0.11).rgb;
+  diffuseColor.rgb *= (0.52 + 1.05 * lmA) * (0.8 + 0.45 * lmB) * (0.84 + 0.36 * lmC);`);
+        };
+        m.customProgramCacheKey = () => 'worlddrive-landmark-stone-v1';
+      }
+      return m;
+    };
     const mats: Record<Exclude<Mat, 'emissive'>, THREE.Material> = {
-      matte: stdMat(0.84, 0.0, 0.45),
-      gloss: stdMat(0.32, 0.22, 0.95),
+      matte: stdMat(0.84, 0.0, 0.45, true),
+      gloss: stdMat(0.32, 0.22, 0.95, true),
       metal: stdMat(0.3, 0.82, 1.15),
       glass: stdMat(0.07, 0.88, 1.45),
     };
