@@ -330,6 +330,8 @@ function buildTimesSquare(b: LandmarkBatch): void {
     const xe = tx + tw / 2;
     billboard(b, 'BROADWAY\nLIVE', xe + 0.06, 31, tz, 7.4, 4.15, Math.PI / 2, S_BWAY, DARK);
     billboard(b, 'NASDAQ', xe + 0.06, 41, tz, 7.4, 2.6, Math.PI / 2, S_NDQ, DARK);
+    // One Times Square is wrapped in screens from the marquee up, not only around its crown.
+    b.ledWall(tx, zs, 0, tw - 0.4, 27.5, 2); b.ledWall(xe, tz, Math.PI / 2, td - 0.4, 28, 4);
     // NYE ball pole and glowing ball
     b.cyl('metal', '#c9ced4', tx, tz, 0.42, 0.22, th + 0.6, 13.5, 6);
     b.box('metal', '#9aa1a9', tx, th + 2.2, tz, 2.4, 0.25, 0.25);
@@ -364,24 +366,6 @@ function buildTimesSquare(b: LandmarkBatch): void {
     billboard(b, 'NEW YORK\nCITY', cx, 21.5, bz - 0.05, 5.3, 2.3, Math.PI, S_NYC, DARK);
     billboard(b, 'HAMILTON', cx, 18.0, bz - 0.05, 5.3, 1.16, Math.PI, S_HAM, DARK);
     billboard(b, 'THE LION\nKING', cx, 13.0, bz - 0.05, 5.3, 2.95, Math.PI, S_LION, DARK);
-  }
-
-  /* --- TIMES SQUARE gateway at the south entrance to the plaza pocket --- */
-  {
-    const gz = 12.4, px1 = 4.1, px2 = 31.3;
-    for (const px of [px1, px2]) {
-      b.box('gloss', '#1a1e25', px, 0, gz, 1.25, 20.0, 1.25);
-      b.box('metal', '#5d646d', px, 19.9, gz, 1.6, 0.5, 1.6);
-      b.box('metal', '#5d646d', px, 0, gz, 1.7, 0.9, 1.7);
-    }
-    b.box('gloss', '#191d24', 17.7, 17.5, gz, px2 - px1 - 1.2, 2.3, 1.5);
-    b.box('gloss', '#151920', 17.7, 12.9, gz, 10.9, 5.0, 1.5);
-    // side lattice beams
-    b.box('metal', '#4a515a', 11.0, 15.6, gz, 5.2, 0.5, 0.5);
-    b.box('metal', '#4a515a', 24.4, 15.6, gz, 5.2, 0.5, 0.5);
-    b.sign('TIMES\nSQUARE', 17.7, 15.4, gz - 0.82, 9.8, 4.5, Math.PI, S_TSQ);
-    b.sign('TIMES\nSQUARE', 17.7, 15.4, gz + 0.82, 9.8, 4.5, 0, S_TSQ);
-    b.sphere('emissive', '#ffe6a8', 17.7, 20.3, gz, 0.42, 0.42, 0.42, 6, 4);
   }
 }
 
@@ -1030,8 +1014,9 @@ function buildNotreDame(b: LandmarkBatch): void {
   }
 
   /* --- central west front between the towers --- */
-  b.box('matte', ST, 0, 0, 1.0, 12.6, 45.0, 18.4); // z -8.2..10.2
-  const zC = 10.2;
+  // The west front is one flush plane: the centre bay lines up with the tower faces.
+  b.box('matte', ST, 0, 0, 1.85, 12.8, 45.0, 20.1);
+  const zC = 11.9;
   fpoly(b, 'matte', ST_L, 0, 45.0, zC + 0.05, 0, [[-6.4, 0], [6.4, 0], [4.4, 3.6], [0, 7.0], [-4.4, 3.6]]);
   disc(b, 'glass', '#283340', 0, 48.6, zC + 0.1, 0, 1.1, 12);
   // gable crockets / cross
@@ -1054,7 +1039,7 @@ function buildNotreDame(b: LandmarkBatch): void {
 
   /* --- three pointed portals (layered orders, tympanum, doors) --- */
   const portal = (cx: number, w: number, h: number): void => {
-    const zp = zC + 0.06;
+    const zp = zF + 0.12;
     fpoly(b, 'matte', ST_L, cx, 0, zp, 0, archPts(w, h, true, 10), 0);
     fpoly(b, 'matte', ST_D, cx, 0, zp, 0, archPts(w * 0.86, h * 0.94, true, 10), 0.05);
     fpoly(b, 'gloss', '#2f2b26', cx, 0.05, zp, 0, archPts(w * 0.72, h * 0.87, true, 10), 0.1);
@@ -1069,13 +1054,29 @@ function buildNotreDame(b: LandmarkBatch): void {
     // gable over the portal
     fpoly(b, 'matte', ST_L, cx, h * 0.96, zp - 0.02, 0, [[-w * 0.52, 0], [w * 0.52, 0], [0, w * 0.36]]);
   };
-  portal(0, 8.6, 13.0);
-  portal(-10.4, 5.6, 10.6);
-  portal(10.4, 5.6, 10.6);
+  portal(0, 9.6, 13.0);
+  portal(-14.2, 7.8, 11.6);
+  portal(14.2, 7.8, 11.6);
 
-  /* --- rose window & name plaque --- */
-  roseWin(b, 0, 29.5, zC + 0.08, 0, 5.0, ST_L, '#2b448e', 0.06, 'emissive');
-  billboard(b, 'NOTRE-\nDAME', 0, 21.2, zC + 0.1, 8.6, 4.75, 0, { bg: '#bfb298', bg2: '#b3a68c', fg: '#3d3020', accent: '#8a7a5c', pattern: 'glow', font: 'serif', border: true }, '#8f8269');
+  /* --- rose window --- */
+  roseWin(b, 0, 29.4, zC + 0.12, 0, 5.9, ST_L, '#26314a', 0.06, 'glass');
+  b.box('matte', ST_L, 0, 19.6, zF + 0.2, 13.4, 0.9, 0.9);
+  b.box('matte', ST_L, 0, 37.6, zF + 0.2, 13.4, 1.0, 1.0);
+  // Open colonnade linking the towers above the rose, and the balustrade over it.
+  for (let i = 0; i < 27; i++) {
+    const u = -21.0 + i * 1.615;
+    b.cyl('matte', ST_L, u, zF + 0.75, 0.19, 0.17, 39.2, 5.4, 6);
+    b.box('matte', ST_D, u, 38.7, zF + 0.75, 0.6, 0.5, 0.6);
+    fpoly(b, 'matte', ST_D, u + 0.8, 44.0, zF + 0.95, 0, [[-0.8, 0], [0.8, 0], [0.8, 1.3], [-0.8, 1.3]]);
+  }
+  b.box('matte', ST_L, 0, 45.2, zF + 0.6, 45.4, 0.7, 1.5);
+  for (let i = 0; i < 38; i++) b.box('matte', ST_L, -22 + i * 1.19, 45.9, zF + 1.1, 0.24, 1.0, 0.24);
+  b.box('matte', ST_L, 0, 46.9, zF + 1.1, 45.4, 0.28, 0.42);
+  // Four stepped buttresses divide the portals.
+  for (const bx of [-22.0, -7.4, 7.4, 22.0]) {
+    b.box('matte', ST_L, bx, 0, zF + 0.9, 2.3, 19.4, 2.6);
+    b.box('matte', ST_L, bx, 19.4, zF + 0.6, 1.9, 18.0, 1.8);
+  }
 
   /* --- nave: central vessel, aisles, lead roofs --- */
   b.box('matte', ST, 0, 0, -40, 17, 22, 76);
@@ -1674,11 +1675,6 @@ function buildPompidou(b: LandmarkBatch): void {
   b.box('gloss', YEL, -44, 47.6, 2, 17, 0.7, 0.7);
 
   /* --- sign fascia + signs --- */
-  // big white sign panel raised over the roof centre
-  b.box('gloss', WHITE, 0, 40.3, 26.7, 22.4, 8.2, 1.2);
-  b.box('metal', '#9aa1a8', 0, 40.3, 27.0, 23.2, 0.35, 1.5);
-  b.box('metal', '#9aa1a8', 0, 48.15, 27.0, 23.2, 0.35, 1.5);
-  b.sign('CENTRE\nPOMPIDOU', 0, 44.3, 27.36, 19.6, 8.3, 0, { bg: '#f1f3f5', bg2: '#dfe3e8', fg: '#16191d', accent: '#c8102e', pattern: 'glow', font: 'sans', weight: 800, border: false });
   // blue BEAUBOURG banner on the right edge of the facade
   billboard(b, 'BEAUBOURG', 69.6, 22.4, 28.0, 11.4, 2.1, 0, { bg: '#0b4fc4', bg2: '#0a3a8f', fg: '#ffffff', accent: '#8fc0ff', pattern: 'grid', font: 'sans', border: true }, '#082a66');
 
@@ -2399,19 +2395,6 @@ function buildTrafalgar(b: LandmarkBatch): void {
     }
   }
 
-  /* --- gateway sign on the south edge --- */
-  const gz = 35.4;
-  for (const s of [-1, 1]) {
-    b.box('matte', STN_L, s * 5.9, 0.07, gz, 1.15, 6.9, 1.15);
-    b.box('matte', STN_D, s * 5.9, 0.07, gz, 1.6, 0.9, 1.6);
-    b.box('matte', STN_D, s * 5.9, 6.97, gz, 1.45, 0.4, 1.45);
-    b.smoothSphere('metal', GOLD, s * 5.9, 7.75, gz, 0.45, 0.5, 0.45, 7, 4);
-  }
-  b.box('gloss', '#15202b', 0, 3.95, gz + 0.15, 10.8, 5.0, 0.42);
-  b.box('metal', GOLD, 0, 8.95, gz + 0.15, 11.2, 0.26, 0.55);
-  b.box('metal', GOLD, 0, 3.8, gz + 0.15, 11.2, 0.3, 0.55);
-  b.sign('TRAFALGAR\nSQUARE', 0, 6.45, gz + 0.38, 10.0, 4.8, 0, S_TS);
-  b.sign('TRAFALGAR\nSQUARE', 0, 6.45, gz - 0.08, 10.0, 4.8, Math.PI, S_TS);
 }
 
 /* ================================================================
@@ -2753,12 +2736,6 @@ function buildTjornin(b: LandmarkBatch): void {
     b.box('gloss', '#7c5c3c', rx, 2.06, zc, 0.24, 0.1, len);
     for (let z = z0 + 1; z <= z1; z += 12.45) b.box('metal', '#565c63', rx, 1.04, z, 0.12, 1.02, 0.12);
   }
-  // TJÖRNIN sign at the north bridge entrance
-  b.box('metal', '#3d4247', bx - 2.7, 0, -144.4, 0.22, 4.4, 0.22);
-  b.box('metal', '#3d4247', bx + 2.7, 0, -144.4, 0.22, 4.4, 0.22);
-  b.box('matte', '#1b2a22', bx, 1.25, -144.4, 6.4, 3.0, 0.24);
-  b.sign('TJÖRNIN', bx, 2.75, -144.56, 5.8, 2.75, Math.PI, S_TJ);
-  b.sign('TJÖRNIN', bx, 2.75, -144.24, 5.8, 2.75, 0, S_TJ);
 
   /* --- small viewing deck off the bridge at mid-lake --- */
   b.box('matte', '#a8845c', bx + 5.6, 0.87, 30, 11.2, 0.17, 6.4);
@@ -3116,28 +3093,6 @@ function buildBoKaap(b: LandmarkBatch): void {
     });
   }
 
-  /* --- BO-KAAP gateway arches at both ends of the lane --- */
-  for (const dir of [-1, 1]) {
-    const gz = dir * 33.4;
-    for (const px of [-4.3, 4.3]) {
-      b.box('gloss', TRIM, px, 0, gz, 0.65, 5.7, 0.65);
-      b.box('matte', PAL[(px > 0 ? 1 : 6)], px, 0, gz, 0.82, 0.6, 0.82);
-      b.box('matte', PAL[2], px, 5.7, gz, 0.85, 0.25, 0.85);
-      b.sphere('matte', PAL[8], px, 6.18, gz, 0.26, 0.28, 0.26, 6, 4);
-    }
-    // white arch + beam
-    b.tube('gloss', TRIM, [-4.0, 5.62, gz], [0, 6.75, gz], 0.17, 4);
-    b.tube('gloss', TRIM, [0, 6.75, gz], [4.0, 5.62, gz], 0.17, 4);
-    b.box('gloss', TRIM, 0, 5.6, gz, 8.6, 0.25, 0.3);
-    // sign housing + sign facing outward
-    b.box('matte', '#16283c', 0, 4.05, gz + dir * 0.05, 6.9, 2.85, 0.3);
-    b.sign('BO-KAAP', 0, 5.47, gz + dir * 0.24, 6.4, 2.7, dir > 0 ? 0 : Math.PI, S_BK);
-    // small colourful bunting flags
-    for (let k = 0; k < 9; k++) {
-      const bx = -3.6 + k * 0.9, by = 6.45 - Math.abs(bx) * 0.2;
-      fpoly(b, 'gloss', PAL[k % PAL.length], bx, by, gz + dir * 0.12, dir > 0 ? 0 : Math.PI, [[-0.3, 0], [0.3, 0], [0, -0.6]]);
-    }
-  }
 
   /* --- small mosque with green dome & white minaret behind the west row --- */
   b.box('matte', '#f2eee6', -20.5, 0, -21.5, 12.5, 5.6, 9.5);
@@ -3605,20 +3560,6 @@ function buildCompanyGarden(b: LandmarkBatch): void {
     b.cone('metal', IRON, lx, lz, 0.34, 4.3, 0.34, 4);
   }
 
-  /* --- COMPANY'S GARDENS entrance gateway at (54, -172) --- */
-  {
-    const gz = -171.5, gx = 54;
-    for (const s of [-1, 1]) {
-      b.box('matte', '#e6e0d2', gx + s * 5.15, 0.05, gz, 0.85, 6.0, 0.85);
-      b.box('matte', '#c9c2b2', gx + s * 5.15, 0.05, gz, 1.15, 0.8, 1.15);
-      b.box('matte', '#c9c2b2', gx + s * 5.15, 6.05, gz, 1.05, 0.32, 1.05);
-      b.smoothSphere('metal', '#d8b05a', gx + s * 5.15, 6.78, gz, 0.32, 0.36, 0.32, 7, 4);
-    }
-    b.box('gloss', '#1a2a22', gx, 1.3, gz, 9.8, 4.6, 0.34);
-    b.box('metal', '#d8b05a', gx, 5.9, gz, 10.2, 0.24, 0.5);
-    b.sign("COMPANY'S\nGARDENS", gx, 3.6, gz + 0.2, 9.4, 4.4, 0, S_CG);
-    b.sign("COMPANY'S\nGARDENS", gx, 3.6, gz - 0.2, 9.4, 4.4, Math.PI, S_CG);
-  }
 }
 
 /* ------------------------------ Cape Town City Hall ------------------------------ */

@@ -777,16 +777,18 @@ function cityPaving(P: ProcTextureSet, id: string): { set: PBRSet; repeat: numbe
 }
 
 /** Lawn and meadow shading: blade-scale tile broken up by world-space growth, wear and clover patches. */
-function hookTurf(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, base: string, byKind: boolean): void {
+function hookTurf(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, base: string, byKind: boolean, paving: { set: PBRSet; repeat: number }): void {
   const tint = { value: new THREE.Color(base) };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uDetail = { value: detail };
     shader.uniforms.uTurf = tint;
+    shader.uniforms.uPaving = { value: paving.set.map };
+    shader.uniforms.uPavingRep = { value: paving.repeat };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWPosT;\nvarying float vTurf;${byKind ? '\nattribute float aKind;' : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWPosT = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTurf = ${byKind ? '(abs(aKind - 5.0) < 0.5 || abs(aKind - 7.0) < 0.5) ? 0.0 : 1.0' : '1.0'};`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWPosT = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTurf = ${byKind ? 'abs(aKind - 5.0) < 0.5 ? -1.0 : abs(aKind - 7.0) < 0.5 ? 0.0 : 1.0' : '1.0'};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPosT;\nvarying float vTurf;\nuniform sampler2D uDetail;\nuniform vec3 uTurf;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPosT;\nvarying float vTurf;\nuniform sampler2D uDetail;\nuniform sampler2D uPaving;\nuniform float uPavingRep;\nuniform vec3 uTurf;')
       .replace('#include <map_fragment>', /* glsl */`
   vec2 wdP = vWPosT.xz;
   float wdA = texture2D(uDetail, wdP / 43.0).r, wdB = texture2D(uDetail, wdP.yx / 11.0 + 0.3).r, wdC = texture2D(uDetail, wdP / 3.1).r;
@@ -794,11 +796,16 @@ function hookTurf(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, base: 
   vec3 wdLawn = wdTile * uTurf * (0.72 + 0.56 * wdA) * (0.80 + 0.40 * wdC);
   // Dry, sunny patches lean yellow; damp hollows stay deep green.
   wdLawn *= mix(vec3(0.90, 1.0, 0.88), vec3(1.22, 1.03, 0.92), smoothstep(0.36, 0.68, wdB * 0.6 + wdA * 0.4));
-  vec3 wdBare = vec3(0.62) * (0.8 + 0.4 * wdC) * (0.9 + 0.2 * texture2D(uDetail, wdP / 0.9).a);
-  diffuseColor.rgb *= mix(wdBare, wdLawn, vTurf);`)
-      .replace('#include <normal_fragment_maps>', `vec3 wdFlat = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(wdFlat, normal, vTurf));`);
+  vec3 wdBare = texture2D(uPaving, wdP / 4.2 * uPavingRep).rgb * 2.1 * (0.86 + 0.28 * wdB);
+  if (vTurf < -0.5) {
+    // Sand: wind ripples, trodden hollows and grain.
+    float wdRip = sin(dot(wdP, vec2(5.1, 2.3)) + 5.0 * wdB + 9.0 * wdC);
+    wdBare = vec3(0.70) * (0.80 + 0.30 * wdC + 0.16 * wdA) * (1.0 + 0.035 * wdRip) * (0.95 + 0.10 * texture2D(uDetail, wdP / 0.7).a);
+  }
+  diffuseColor.rgb *= mix(wdBare, wdLawn, max(vTurf, 0.0));`)
+      .replace('#include <normal_fragment_maps>', `vec3 wdFlat = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(wdFlat, normal, max(vTurf, 0.0)));`);
   };
-  mat.customProgramCacheKey = () => `worlddrive-turf-${byKind}`;
+  mat.customProgramCacheKey = () => `worlddrive-turf2-${byKind}`;
 }
 
 const ROAD_FRAG_COLOR = /* glsl */`
@@ -1094,7 +1101,7 @@ export class CityScene {
         for (const t of [turf.map, turf.normalMap, turf.roughnessMap]) t.repeat.set(205 / 1.5, 205 / 1.5);
         Object.assign(this.parkMat, turf);
         this.parkMat.normalScale.set(0.7, 0.7);
-        hookTurf(this.parkMat, P.asphaltDetail, '#697d48', false);
+        hookTurf(this.parkMat, P.asphaltDetail, '#697d48', false, cityPaving(P, this.arch.id));
       }
       {
         const pos: number[] = [], uv: number[] = [], norm: number[] = [];
@@ -1235,7 +1242,7 @@ export class CityScene {
         vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.25,
       });
       this.areaMat.normalScale.set(0.7, 0.7);
-      if (lawn !== P.grass) hookTurf(this.areaMat, P.asphaltDetail, '#ffffff', true);
+      if (lawn !== P.grass) hookTurf(this.areaMat, P.asphaltDetail, '#ffffff', true, cityPaving(P, this.arch.id));
       const areaGeo = makeColoredGeo(areaPos, null, areaCol, areaUv, { aKind: { array: areaKinds, size: 1 } });
       this.areaMesh = new THREE.Mesh(areaGeo, this.areaMat);
       this.areaMesh.name = 'areas';
@@ -2304,6 +2311,12 @@ export class CityScene {
     const near = this.detail === 'high' ? 85 : this.detail === 'medium' ? 48 : 0;
     const mat4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler();
     const pos = new THREE.Vector3(), scl = new THREE.Vector3(), white = new THREE.Color('#ffffff');
+    const planted = this.landmarkBatch?.palms ?? [];
+    if (planted.length) {
+      const list = byKind.get('palmA') ?? [];
+      planted.forEach((_, k) => list.push(-1 - k));
+      byKind.set('palmA', list);
+    }
     for (const [kind, list] of byKind) {
       const isPalm = kind === 'palmA' || kind === 'palmB';
       for (const part of ['bark', 'leaf', 'barkFar', 'leafFar'] as const) {
@@ -2315,9 +2328,10 @@ export class CityScene {
         mesh.name = `trees-${kind}-${part}`;
         mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
         list.forEach((i, k) => {
-          const [x, z] = treeXZ(i);
+          const own = i < 0 ? planted[-1 - i] : null;
+          const [x, z] = own ?? treeXZ(i);
           const street = i >= realCount && i < realCount + streetCount, belt = i >= realCount + streetCount;
-          const s = (0.74 + rand(i * 23 + 5) * 0.42) * (belt ? 1.25 : street ? 0.98 : 1);
+          const s = own ? own[2] / 8.2 : (0.74 + rand(i * 23 + 5) * 0.42) * (belt ? 1.25 : street ? 0.98 : 1);
           eul.set((rand(i * 41 + 7) - 0.5) * 0.05, rand(i * 37 + 3) * Math.PI * 2, (rand(i * 43 + 9) - 0.5) * 0.05);
           const w = s * (0.92 + rand(i * 29 + 11) * 0.18);
           mesh.setMatrixAt(k, mat4.compose(pos.set(x, 0, z), q.setFromEuler(eul), scl.set(w, s, w)));

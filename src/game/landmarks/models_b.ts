@@ -151,33 +151,10 @@ function column(b: LandmarkBatch, x: number, z: number, r: number, y0: number, h
 }
 
 /** Coconut / date palm: curved trunk of 3 tubes + 8 two-tone fronds (double-sided tips). */
-function palm(b: LandmarkBatch, x: number, z: number, h: number, leanX = 0.3, leanZ = 0.08, size = 1, trunkCol = '#7d5c3c'): void {
-  const r0 = 0.2 * size + h * 0.006;
-  const p1: V3 = [x + leanX * h * 0.12, h * 0.38, z + leanZ * h * 0.12];
-  const p2: V3 = [x + leanX * h * 0.3, h * 0.72, z + leanZ * h * 0.3];
-  const top: V3 = [x + leanX * h * 0.52, h, z + leanZ * h * 0.52];
-  b.tube('matte', trunkCol, [x, 0, z], p1, r0, 4, r0 * 0.86);
-  b.tube('matte', trunkCol, p1, p2, r0 * 0.86, 4, r0 * 0.72);
-  b.tube('matte', trunkCol, p2, top, r0 * 0.72, 4, r0 * 0.56);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU + 0.35 + (i % 2) * 0.22;
-    const L = (3.1 + (i % 3) * 0.35) * size;
-    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
-    const up = i % 2 === 0 ? 0.65 : 0.25;
-    const drop = i % 2 === 0 ? -0.85 : -1.3;
-    const P: V3 = [top[0], top[1] + 0.12, top[2]];
-    const M: V3 = [top[0] + dx * L * 0.55, top[1] + up * size, top[2] + dz * L * 0.55];
-    const T: V3 = [top[0] + dx * L, top[1] + drop * size, top[2] + dz * L];
-    const w0 = 0.26 * size, w1 = 0.52 * size;
-    const c = i % 2 ? '#3f7f3d' : '#2f6a34', c2 = i % 2 ? '#2c5e30' : '#25522b';
-    const hint: V3 = [dx * 0.15, 1, dz * 0.15];
-    const A: V3 = [P[0] - px * w0, P[1], P[2] - pz * w0], B: V3 = [P[0] + px * w0, P[1], P[2] + pz * w0];
-    const C: V3 = [M[0] + px * w1, M[1], M[2] + pz * w1], D: V3 = [M[0] - px * w1, M[1], M[2] - pz * w1];
-    b.quad('matte', c, A, B, C, D, hint);
-    b.quad('matte', c2, D, C, B, A, [-hint[0], -hint[1], -hint[2]]);
-    b.tri('matte', c, D, C, T, hint);
-    b.tri('matte', c2, C, D, T, [-hint[0], -hint[1], -hint[2]]);
-  }
+function palm(b: LandmarkBatch, x: number, z: number, h: number, leanX = 0.3, leanZ = 0.08, size = 1): void {
+  // Planted later with the city's own tree meshes, so landmark palms match the ones along the street.
+  void leanX; void leanZ; void size;
+  b.palmAt(x, z, h);
 }
 
 /** Dark Japanese/umbrella pine: trunk + layered flat canopy pads. */
@@ -954,7 +931,7 @@ const MODELS_SYDNEY: LandmarkModelMap = {
   'opera-house': {
     // registry yaw -PI/2: local +X = world +Z (south, forecourt side), local +Z = world -X (west)
     build(b) {
-      const granite = '#9b6451', graniteL = '#b59a88', white = '#f6f3ec', cream = '#efe6d2', glass = '#2b3f52', bronze = '#4a3f34';
+      const granite = '#9b6451', graniteL = '#b59a88', white = '#f1eee6', cream = '#e9e3d5', glass = '#2b3f52', bronze = '#4a3f34';
       const PED = 9.2;
       // podium (rounded rectangle 112 x 76 x 9.2)
       b.extrude('matte', granite, roundedPts(112, 76, 9, 3), 0, PED);
@@ -996,10 +973,10 @@ const MODELS_SYDNEY: LandmarkModelMap = {
           for (let i = 0; i < n; i++) {
             const hint: V3 = [0.35, 0.55, sgn * 0.55];
             const uh: V3 = [-0.35, -0.55, -sgn * 0.55];
-            b.quad('matte', cream, R[i], R[i + 1], M[i + 1], M[i], hint);
-            b.quad('matte', '#d5cebe', R[i], R[i + 1], M[i + 1], M[i], uh);
-            b.quad('matte', white, M[i], M[i + 1], E[i + 1], E[i], hint);
-            b.quad('matte', '#e0dacb', M[i], M[i + 1], E[i + 1], E[i], uh);
+            b.quad('shell', cream, R[i], R[i + 1], M[i + 1], M[i], hint);
+            b.quad('shell', '#d5cebe', R[i], R[i + 1], M[i + 1], M[i], uh);
+            b.quad('shell', white, M[i], M[i + 1], E[i + 1], E[i], hint);
+            b.quad('shell', '#e0dacb', M[i], M[i + 1], E[i + 1], E[i], uh);
           }
         }
         // raised crisp ridge spine following the crest
@@ -1011,8 +988,8 @@ const MODELS_SYDNEY: LandmarkModelMap = {
           SR.push([R[i][0] - lift, R[i][1] + 0.22, R[i][2] + w]);
         }
         for (let i = 0; i < n; i++) {
-          b.quad('matte', '#fcfaf4', SL[i], SL[i + 1], SR[i + 1], SR[i], [0.3, 1, 0]);
-          b.quad('matte', '#ddd6c8', SL[i], SL[i + 1], SR[i + 1], SR[i], [-0.3, -1, 0]);
+          b.quad('shell', '#fcfaf4', SL[i], SL[i + 1], SR[i + 1], SR[i], [0.3, 1, 0]);
+          b.quad('shell', '#ddd6c8', SL[i], SL[i + 1], SR[i + 1], SR[i], [-0.3, -1, 0]);
         }
       };
 
@@ -1051,15 +1028,6 @@ const MODELS_SYDNEY: LandmarkModelMap = {
       b.box('matte', bronze, 22, PED, 32.5, 18, 1.8, 9.5);
       vquad(b, 'emissive', '#ffd490', 12.6, PED + 2.8, 32.5, 9, 1.5, -HPI, 0);
 
-      // podium signs: south forecourt face (facing local +X) and west waterfront face (local +Z)
-      b.box('matte', '#1f2b33', 56.15, 5.4, 0, 0.25, 3.6, 27);
-      b.sign('SYDNEY OPERA HOUSE', 56.32, 7.2, 0, 25.5, 3.1, HPI, {
-        bg: '#18242c', bg2: '#0d161c', fg: '#f7f3ea', accent: '#d9a53a', font: 'serif', sub: 'BENNELONG POINT', border: true,
-      });
-      b.box('matte', '#1f2b33', -4, 5.5, 38.15, 27, 3.6, 0.25);
-      b.sign('SYDNEY OPERA HOUSE', -4, 7.3, 38.32, 25.5, 3.1, 0, {
-        bg: '#18242c', bg2: '#0d161c', fg: '#f7f3ea', accent: '#d9a53a', font: 'serif', sub: 'BENNELONG POINT', border: true,
-      });
       // forecourt palms + flagpoles
       palm(b, 66, 14, 10, 0.25, 0.1, 1.05); palm(b, 66, -14, 9.2, 0.2, -0.12, 1.0);
       for (const z of [-4, 0, 4]) {
@@ -1146,18 +1114,6 @@ const MODELS_SYDNEY: LandmarkModelMap = {
       };
       pylon(-28, -308, -1); pylon(28, -308, 1);
       pylon(-28, 166, -1, 'au'); pylon(28, 166, 1, 'au');
-      // entrance gantry with sign across the southern approach
-      for (const s of [-1, 1]) b.box('metal', steel, OX + s * 21.6, 0, OZ + 206, 1.1, 11.8, 1.1);
-      b.box('metal', steelD, OX, 11.4, OZ + 206, 44.6, 0.9, 1.1);
-      b.box('matte', '#1a2a35', OX, 7.2, OZ + 206.25, 27.5, 4.4, 0.3);
-      b.sign('SYDNEY HARBOUR BRIDGE', OX, 9.4, OZ + 206.45, 26.5, 4.0, 0, {
-        bg: '#12212c', bg2: '#0b151c', fg: '#f4f1e8', accent: '#e0b34a', font: 'display', sub: 'SYDNEY · AUSTRALIA', pattern: 'stripes', border: true,
-      });
-      // small pylon plaque sign facing south on the south-east pylon
-      b.box('matte', '#1a2a35', OX + 28, 36.5, OZ + 166 + 5.62, 8.6, 3.4, 0.25);
-      b.sign('SYDNEY HARBOUR BRIDGE', OX + 28, 38.2, OZ + 166 + 5.8, 8.2, 2.9, 0, {
-        bg: '#12212c', bg2: '#0b151c', fg: '#f4f1e8', accent: '#e0b34a', font: 'display', sub: 'SYDNEY · AUSTRALIA', pattern: 'stripes', border: true,
-      });
     },
   },
 
@@ -1741,12 +1697,6 @@ const MODELS_RIO: LandmarkModelMap = {
       b.box('matte', ivoryD, OX + 20, 31.0, OZ - 2.0, 25, 0.45, 9.2);
       b.box('matte', '#cfc9bb', OX + 38, 27.6, OZ - 1.0, 5, 2.2, 5, 0.2);
 
-      // rooftop sign
-      for (const cu of [-13.5, -4.5, 4.5, 13.5]) b.box('metal', '#343a40', OX + cu, 28.3, OZ + 7.3, 0.42, 7.2, 0.42);
-      b.box('matte', '#152739', OX, 36.4, OZ + 7.35, 33.4, 4.7, 0.32);
-      b.sign('COPACABANA PALACE', OX, 36.4, OZ + 7.56, 32.2, 4.2, 0, {
-        bg: '#14263b', bg2: '#0c1826', fg: '#ffffff', accent: '#64b6e8', font: 'serif', sub: 'RIO DE JANEIRO', border: true, pattern: 'glow',
-      });
       // flagpoles with Brazilian flags
       flag(b, 'br', OX - 34, OZ + 7.2, 28.3, 11.5, 5.2, 3.2, 0);
       flag(b, 'br', OX + 34, OZ + 7.2, 28.3, 11.5, 5.2, 3.2, 0);
@@ -1988,12 +1938,6 @@ const MODELS_RIO: LandmarkModelMap = {
         [34, 22, 1.3], [-28, 20, 1.2], [48, 16, 1.3], [19, -1, 1.25], [-25, -4, 1.2], [40, -10, 1.35],
       ];
       tufts.forEach(([tx, tz, ts], i) => grassTuft(b, tx, tz, ts, i % 3 === 0 ? '#6a8745' : (i % 3 === 1 ? '#527540' : '#42663b'), i + 2));
-      // sign at the head of the deck steps facing +Z
-      for (const x of [-5.2, 1.2]) b.box('matte', timB, x + 1.8, 0, 20.6, 0.22, 3.6, 0.22);
-      b.box('matte', '#14303b', 0, 3.1, 20.6, 9.8, 2.5, 0.2);
-      b.sign('ARPOADOR', 0, 4.35, 20.74, 9.0, 2.1, 0, {
-        bg: '#14303b', bg2: '#0c2029', fg: '#f6f1e2', accent: '#f2b13c', font: 'display', sub: 'PEDRA DO ARPOADOR · RIO', pattern: 'waves', border: true,
-      });
     },
   },
 
@@ -2037,12 +1981,6 @@ const MODELS_RIO: LandmarkModelMap = {
       hquad(b, 'matte', '#f4f1e8', (vx0 + vx1) / 2, 0.056, vz - 4.2, vx1 - vx0, 0.14);
       hquad(b, 'matte', '#f4f1e8', vx0, 0.056, vz, 0.14, 8.4);
       hquad(b, 'matte', '#f4f1e8', vx1, 0.056, vz, 0.14, 8.4);
-      // COPACABANA sign on timber posts along the promenade
-      for (const z of [30.6, 39.4]) b.box('matte', wood, -17, 0, z, 0.26, 4.4, 0.26);
-      b.box('matte', '#13242f', -17, 3.9, 35, 12.6, 2.9, 0.22);
-      b.sign('COPACABANA', -17, 5.3, 35.16, 12.0, 2.5, 0, {
-        bg: '#13242f', bg2: '#0c3a46', fg: '#f7f2e4', accent: '#f0b93a', font: 'display', sub: 'RIO DE JANEIRO', pattern: 'waves', border: true,
-      });
       // boardwalk shower post + bins for a lived-in promenade
       for (const z of [-36, 44]) {
         b.tube('metal', '#9aa0a4', [-11.3, 0.05, z], [-11.3, 2.4, z], 0.07, 4);
@@ -2130,19 +2068,6 @@ const MODELS_RIO: LandmarkModelMap = {
       b.tube('metal', '#9aa0a4', [sx, 0.05, sz], [sx, 2.65, sz], 0.08, 4);
       b.box('metal', '#c9ccd0', sx + 0.24, 2.65, sz, 0.46, 0.1, 0.34);
       b.cyl('gloss', '#3f97b0', sx, sz, 0.42, 0.42, 0.16, 0.04, 8);
-      // signs: promenade boardwalk sign + kiosk sign
-      const [g1x, g1z] = P(-7, 31.5);
-      for (const dv of [-5.2, 5.2]) b.box('matte', wood, g1x, 0.04, g1z + dv, 0.26, 4.4, 0.26);
-      b.box('matte', '#f0e4cc', g1x, 4.0, g1z, 0.22, 2.9, 11.6);
-      b.sign('GAROTA DE IPANEMA', g1x + 0.16, 5.45, g1z, 11.0, 2.5, HPI, {
-        bg: '#f3ead8', bg2: '#e4d5b8', fg: '#1b2a38', accent: '#2f7fd0', font: 'serif', italic: true, weight: 800, sub: 'IPANEMA · RIO DE JANEIRO', pattern: 'waves', border: true,
-      });
-      const [g2x, g2z] = P(-7.3, -30);
-      for (const dv of [-3.4, 3.4]) b.box('matte', wood, g2x, 0.04, g2z + dv, 0.24, 3.6, 0.24);
-      b.box('matte', '#1c3a5a', g2x, 3.1, g2z, 0.2, 2.0, 8.0);
-      b.sign('IPANEMA', g2x + 0.15, 4.1, g2z, 7.6, 1.8, HPI, {
-        bg: '#1c3a5a', bg2: '#10263e', fg: '#f7f3ea', accent: '#f2a33c', font: 'display', sub: 'RIO DE JANEIRO', border: true,
-      });
       void cream;
     },
   },
@@ -2266,14 +2191,6 @@ const MODELS_ROME: LandmarkModelMap = {
         b.box('matte', '#b29a78', px, 0.3, pz, 17, hh, 1.7, -a + PI / 2 - 0.28);
       }
       // ground plinth ring (travertine base slabs) — subtle, flat ring of thin boxes skipped; entrance sign instead
-      // COLOSSEUM sign on a modest board near the north-west entrance
-      b.box('matte', '#b3a184', -3.4, 0, -85.2, 1.1, 3.6, 1.1);
-      b.box('matte', '#b3a184', 3.4, 0, -85.2, 1.1, 3.6, 1.1);
-      b.box('matte', '#8f7c60', 0, 3.4, -85.1, 9.0, 0.7, 1.3);
-      b.box('matte', '#241d16', 0, 4.0, -85.2, 8.0, 2.7, 0.35);
-      b.sign('COLOSSEUM', 0, 5.35, -85.45, 7.4, 2.3, PI, {
-        bg: '#241d16', bg2: '#15100b', fg: '#f3e7cf', accent: '#c9a55a', font: 'serif', sub: 'AMPHITHEATRUM FLAVIUM · ROMA', border: true,
-      });
     },
   },
 
@@ -2794,9 +2711,6 @@ const MODELS_ROME: LandmarkModelMap = {
       }
       // main sign on the attic frieze
       b.box('matte', '#cfc8b9', 0, 51.7, 13.56, 46, 4.0, 0.3);
-      b.sign('VITTORIANO\nALTARE DELLA PATRIA', 0, 53.7, 13.82, 44, 3.7, 0, {
-        bg: '#e3ded2', bg2: '#d8d2c4', fg: '#3f3a30', accent: '#8f8776', font: 'serif', weight: 800, border: false, pattern: undefined,
-      });
 
       // propylaea (left & right columned gateways, top at 60) with bronze quadrigae (top ~72)
       for (const s of [-1, 1]) {
@@ -3221,12 +3135,6 @@ const MODELS_SINGAPORE: LandmarkModelMap = {
         b.tube('matte', '#2e3236', [lx, 0.54, -1.0], [lx, 4.0, -1.0], 0.08, 4);
         b.sphere('emissive', '#ffe0a0', lx, 4.18, -1.0, 0.24, 0.3, 0.24, 6, 3);
       }
-      // MERLION PARK sign board on the deck
-      for (const lx of [-9.4, -2.4]) b.box('matte', '#3b3f45', lx, 0.54, -1.15, 0.18, 2.8, 0.18);
-      b.box('matte', '#0f2c3c', -5.9, 3.0, -1.15, 8.2, 2.1, 0.2);
-      b.sign('MERLION PARK', -5.9, 4.05, -1.0, 7.6, 1.75, 0, {
-        bg: '#0f2c3c', bg2: '#0a1e2a', fg: '#f7f2e6', accent: '#f0b93f', font: 'display', sub: 'SINGAPORE', pattern: 'waves', border: true,
-      });
     },
   },
 
@@ -3402,17 +3310,6 @@ const MODELS_SINGAPORE: LandmarkModelMap = {
       hdisc(b, 'emissive', '#59b8c6', -92, 0.065, 72, 7.5, 10, 1, 0.6);
       roundTree(b, -66, 68, 8.5, 3.2, '#3f7a48'); roundTree(b, -70, 82, 7.2, 2.6, '#356e42');
       roundTree(b, 92, -112, 7.5, 2.8, '#3f7a48'); roundTree(b, 56, 78, 8.0, 3.0, '#356e42');
-      // signs: GARDENS BY THE BAY (grove entrance) + SUPERTREE GROVE
-      for (const sx of [-38, -22]) b.box('matte', '#2c2f33', sx, 0, 92, 0.35, 4.0, 0.35);
-      b.box('matte', '#0e2c27', -30, 4.0, 92, 19.2, 3.5, 0.3);
-      b.sign('GARDENS BY THE BAY', -30, 5.75, 92.2, 18.4, 3.1, 0, {
-        bg: '#0e2c27', bg2: '#08201c', fg: '#f2f6e8', accent: '#e94f9a', font: 'display', sub: 'SUPERTREE GROVE · SINGAPORE', pattern: 'dots', border: true,
-      });
-      for (const sx of [6, 14]) b.box('matte', '#2c2f33', sx, 0, 84, 0.25, 3.0, 0.25);
-      b.box('matte', '#113a47', 10, 2.9, 84, 12.2, 2.2, 0.22);
-      b.sign('SUPERTREE GROVE', 10, 4.0, 84.14, 11.6, 1.9, 0, {
-        bg: '#113a47', bg2: '#0a2830', fg: '#f5f2e6', accent: '#7fe0c4', font: 'display', border: true,
-      });
     },
   },
 

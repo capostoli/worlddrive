@@ -149,7 +149,10 @@ float pNoise(vec3 x) {
     vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
     vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
     float det = dot(dpx, r1);
-    normal = normalize(abs(det) * normal - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+    // Edge-on triangles give a zero determinant; normalising that would emit NaN and black out the bloom chain.
+    vec3 bent = abs(det) * normal - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+    float bl = dot(bent, bent);
+    if (bl > 1e-20) normal = bent * inversesqrt(bl);
   }
 }`)
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vPal;');

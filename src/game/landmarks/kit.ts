@@ -13,7 +13,7 @@ import { hookFacadeShader, lampLightChunk, LAMP_FRAG_PARS, type FacadeUniformSet
  *  city instead of 200+.
  * ================================================================ */
 
-export type Mat = 'matte' | 'metal' | 'gloss' | 'glass' | 'emissive';
+export type Mat = 'matte' | 'metal' | 'gloss' | 'glass' | 'shell' | 'emissive';
 export type ColorIn = string | [number, number, number] | THREE.Color;
 export type V3 = [number, number, number];
 export type V2 = [number, number];
@@ -72,7 +72,7 @@ function rng(seed: number): () => number {
 interface BucketBuf { pos: number[]; nrm: number[]; col: number[]; }
 interface SignQuad { led?: number; corners: V3[]; key: string; }
 
-const BUCKET_SCALE: Record<Mat, number> = { matte: 1, metal: 1, gloss: 1, glass: 1, emissive: 2.6 };
+const BUCKET_SCALE: Record<Mat, number> = { matte: 1, metal: 1, gloss: 1, glass: 1, shell: 1, emissive: 2.6 };
 const MAX_SIGN_CELLS = 64;
 const ATLAS_GRID = 8;
 const ATLAS_SIZE = 2048;
@@ -91,8 +91,12 @@ export class LandmarkBatch {
     metal: { pos: [], nrm: [], col: [] },
     gloss: { pos: [], nrm: [], col: [] },
     glass: { pos: [], nrm: [], col: [] },
+    /** Smooth glazed ceramic (Opera House shells): no masonry texture. */
+    shell: { pos: [], nrm: [], col: [] },
     emissive: { pos: [], nrm: [], col: [] },
   };
+  /** Palms requested by the models, in world metres: x, z, height. */
+  readonly palms: [number, number, number][] = [];
   private readonly signQuads: SignQuad[] = [];
   private readonly signDesigns = new Map<string, { text: string; style: SignStyle }>();
   private triCount = 0;
@@ -116,6 +120,11 @@ export class LandmarkBatch {
   /** Reserve an elliptical area of generic OSM buildings to hide under this bespoke model. */
   clear(x: number, y: number, rx: number, ry = rx): void {
     this.zones.push({ x, y, rx, ry });
+  }
+
+  palmAt(x: number, z: number, h: number): void {
+    const [wx, , wz] = this.toWorld(x, 0, z);
+    this.palms.push([wx, wz, h]);
   }
 
   /* ----------------------------- transforms ----------------------------- */
@@ -723,8 +732,9 @@ export class LandmarkBatch {
       gloss: stdMat(0.32, 0.22, 0.95, true),
       metal: stdMat(0.3, 0.82, 1.15),
       glass: stdMat(0.07, 0.88, 1.45),
+      shell: stdMat(0.3, 0.0, 0.8),
     };
-    for (const key of ['matte', 'gloss', 'metal', 'glass', 'emissive'] as Mat[]) {
+    for (const key of ['matte', 'gloss', 'metal', 'glass', 'shell', 'emissive'] as Mat[]) {
       const buf = this.bufs[key];
       if (!buf.pos.length) continue;
       const geo = new THREE.BufferGeometry();

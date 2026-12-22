@@ -642,7 +642,9 @@ void main() {
     col += uSunScatter * fogAmt * (pow(s, 5.0) * 0.9 + pow(s, 48.0) * 1.8);
   }
   col += texture2D(tShafts, vUv).r * uShaftColor * shaftWeight;
-  gl_FragColor = vec4(col, src.a);
+  // One non-finite pixel would spread over the whole frame in the blur passes that follow.
+  if (!(dot(col, vec3(1.0)) < 1e6)) col = vec3(0.0);
+  gl_FragColor = vec4(max(col, 0.0), src.a);
 }`;
 
 class AtmospherePass extends Pass {
@@ -1339,7 +1341,7 @@ export class Renderer {
           const tag = (m: THREE.Material, hero: boolean) => {
             if (tagged.has(m) || m.transparent) return;
             tagged.add(m);
-            tagSurface(m, m instanceof THREE.MeshPhysicalMaterial ? 'mix(.33,.16,smoothstep(.08,.3,roughness))' : '0.', hero);
+            tagSurface(m, m instanceof THREE.MeshPhysicalMaterial ? 'roughness < .05 ? 0. : mix(.33,.16,smoothstep(.08,.3,roughness))' : '0.', hero);
           };
           this.playerCar.root.traverse(o => {
             if (o instanceof THREE.Mesh) tag(o.material, true);

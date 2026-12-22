@@ -178,8 +178,9 @@ export function buildCarModel(paintIdx: number, opts: { plateText?: string; head
     color: p.roof, metalness: 0.24, roughness: 0.36, clearcoat: 0.85, clearcoatRoughness: 0.06, envMapIntensity: 1.0,
   });
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: '#070b10', metalness: 0.0, roughness: 0.02, clearcoat: 1.0, clearcoatRoughness: 0.02,
-    envMapIntensity: 3.2, ior: 1.5, transparent: true, opacity: 0.62, depthWrite: false,
+    // Privacy glass: opaque and depth-writing, so screen-space reflections never march through the cabin behind it.
+    color: '#0a0f13', metalness: 0.0, roughness: 0.035, clearcoat: 1.0, clearcoatRoughness: 0.02,
+    envMapIntensity: 1.5, ior: 1.5,
   });
   const trimMat = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, metalness: 0.92, roughness: 0.17, envMapIntensity: 1.25 });
   const darkMat = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, metalness: 0.06, roughness: 0.82 });
