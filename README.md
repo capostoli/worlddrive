@@ -9,7 +9,7 @@ No API keys. No install. No fake maps.
 
 ![WorldDrive world atlas](docs/atlas.jpg)
 
-| Reykjavík, clear day, drone camera | New York, live night |
+| Reykjavík, clear day | New York, rainy night |
 | --- | --- |
 | ![Reykjavik in daylight](docs/reykjavik-clear.jpg) | ![New York at night](docs/nyc-night.jpg) |
 
