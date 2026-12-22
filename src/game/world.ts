@@ -923,8 +923,12 @@ export class CityWorld {
     return this.nearestNode(x, y, true);
   }
 
-  /** A* over the real road graph. Returns null if unreachable. */
-  findRoute(from: number, to: number): Route | null {
+  /**
+   * A* over the real road graph. Returns null if unreachable.
+   * One-way streets are respected (edges that run against them are skipped) unless `allowWrongWay` is set,
+   * which callers use as a fallback so a clipped map can never leave a destination unreachable.
+   */
+  findRoute(from: number, to: number, allowWrongWay = false): Route | null {
     if (from < 0 || to < 0) return null;
     if (from === to) {
       return { nodes: [from], pts: [this.nodeX[from], this.nodeY[from]], length: 0, cost: 0 };
@@ -946,6 +950,7 @@ export class CityWorld {
       if (u === to) break;
       for (const e of this.adj[u]) {
         if (closed[e.to]) continue;
+        if (!allowWrongWay && e.oneway < 0) continue;
         const ng = g[u] + e.cost;
         if (ng < g[e.to]) {
           g[e.to] = ng;

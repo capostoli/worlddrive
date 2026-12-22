@@ -783,7 +783,7 @@ export class Game {
     const target = this.currentTarget();
     if (!target) { this.route = null; return; }
     const from = fromNode ?? this.world.nearestReachableNode(this.car.x, this.car.y);
-    this.route = this.world.findRoute(from, target.node);
+    this.route = this.world.findRoute(from, target.node) ?? this.world.findRoute(from, target.node, true);
     this.routeCooldown = 1.15;
     this.offRouteTimer = 0;
     if (this.route) {
