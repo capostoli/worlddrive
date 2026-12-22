@@ -1,10 +1,28 @@
 # WorldDrive realism audit 3
 
-**All ten cities loaded with zero console errors. Performance remains unverified against the original target.** The 50 matched views now require two camera retreats, down from seven. One of the two is new. [Before poses](compare/before3/index.json) and [current poses](compare/game2/index.json) record distances. The full image index below includes the reference for each view.
+**All ten cities loaded with zero console errors.** Of 50 comparison views, only Ginza Wako still needs a camera retreat, down from seven. [Before poses](compare/before3/index.json) and [current poses](compare/game2/index.json) record distances. New York still falls short of the original 148 FPS floor.
 
 ## Performance and play
 
-Chrome headless, ANGLE D3D11, RTX 4060, 1440 × 900, fixed high quality, frame limiter and vsync disabled. For the two repeat runs, hold W in New York for three seconds and sample 240 animation frame timestamps. Draw and triangle counts are single frame snapshots. The car reaches a different position in each run.
+Chrome headless, ANGLE D3D11, RTX 4060, 1440 × 900, fixed high quality, frame limiter and vsync disabled. Hold W for three seconds, then keep driving for 240 animation frame timestamps. Draw and triangle counts are single frame snapshots. Traffic, final position and background GPU load vary between runs.
+
+| City | 0d36d17 FPS | Current FPS | Calls before → after | M triangles before → after |
+|---|---:|---:|---:|---:|
+| New York | 137.4 | 141.5 | 167 → 156 | 7.27 → 4.53 |
+| Paris | 180.2 | 202.0 | 167 → 157 | 6.32 → 3.86 |
+| Tokyo | 224.8 | 222.2 | 156 → 154 | 4.72 → 2.98 |
+
+The original range was 148–214 FPS, 154–183 calls and 3.0–6.8 M triangles. All three driving samples stayed below the upper geometry and draw budgets. New York missed the FPS floor in both builds. Tokyo was 2.6 FPS slower than the local baseline. These single runs cannot establish a consistent speedup.
+
+To isolate tree culling, pause after each drive and alternate between the cached visible set and the entire tree population in the order visible, all, all, visible. Allow 45 warm-up frames and measure 360 intervals per sample. Nearby shadow casters stay in the visible set. The table shows both FPS readings and the first triangle count per mode. New York drifted by six submitted instances between visible samples.
+
+| City | All trees FPS | Visible FPS | M triangles all → visible | Calls in both modes |
+|---|---:|---:|---:|---:|
+| New York | 168.8 / 147.6 | 150.9 / 162.1 | 5.97 → 4.52 | 156 |
+| Paris | 188.5 / 193.1 | 245.9 / 194.3 | 5.23 → 3.84 | 156 |
+| Tokyo | 221.5 / 221.0 | 299.6 / 228.9 | 4.20 → 2.98 | 153 |
+
+### Earlier test under heavy GPU load
 
 | New York run | FPS | Mean ms | p95 ms | Calls | Triangles |
 |---|---:|---:|---:|---:|---:|
@@ -12,11 +30,15 @@ Chrome headless, ANGLE D3D11, RTX 4060, 1440 × 900, fixed high quality, frame l
 | 0d36d17 rebuilt locally | 9.2 | 108.48 | 461.3 | 158 | 7,144,148 |
 | Pass 3 with traffic culling | 7.5 | 133.84 | 879.6 | 165 | 5,957,501 |
 
-The new run was slower. With QA Chrome closed, NVIDIA reported 99% GPU load and 7,586 of 8,188 MiB in use. A Windows GPU counter attributed 95% to a separate local inference process. That workload remained running. These samples cannot isolate the rendering cost of this pass. Repeat on an idle GPU before accepting the frame budget.
+With QA Chrome closed, NVIDIA reported 99% GPU load and 7,586 of 8,188 MiB in use. A Windows GPU counter attributed 95% to a separate local inference process. These early measurements predate tree culling and cannot isolate the rendering cost of this pass.
+
+### Functional checks
+
+* **Follow-up drives** — The final [Paris keyboard run](compare/details3/paris-drive.jpg) ended 311.9 m from spawn after 35 seconds and reached 61 km/h. New York ended 32.3 m from spawn after 45 seconds and reached 48 km/h before getting stuck in traffic. Both recorded zero resets, console errors and deliveries. These tests cover movement and braking. Delivery completion remains unverified.
 
 * **Keyboard** — Chrome dispatched W/A/S/D events according to route and traffic. The [New York night run](compare/details3/drive.jpg) lasted 40 wall seconds, 8.84 game seconds, reached 41 km/h and ended 49.4 m from spawn with zero resets, zero deliveries and zero console errors. This was a short drive. The initial daytime test reached 66 km/h and also recorded zero resets.
-* **Tiers** — New York in rain at night, 1120 × 700. A second frame sample after a one-second wait recorded high 155 calls / 5.68 M triangles, medium 154 / 4.93 M, low 118 / 2.76 M. All three had zero console errors. City startup can cost more. The 900 × 600 capture run sampled 153–213 calls across the ten starts, including Rio at 213 and Singapore at 202, above the prior 183 ceiling.
-* **Build** — typecheck, data validation for ten snapshots and production build passed. JS grew from the supplied 1,562 kB / 491 kB gzip to 1,644.67 kB / 520.72 kB gzip. Vite warns about the 1,600 kB chunk threshold.
+* **Tiers** — Before tree culling, New York in rain at night, 1120 × 700, recorded high 155 calls / 5.68 M triangles, medium 154 / 4.93 M, low 118 / 2.76 M after a one-second wait. All three had zero console errors. The 900 × 600 capture run sampled 135–180 calls across ten starts. A separate Paris startup after the final duct changes reached 219, above the prior 183 ceiling.
+* **Build** — typecheck, data validation for ten snapshots and production build passed. JS grew from the supplied 1,562 kB / 491 kB gzip to 1,647.92 kB / 522.19 kB gzip. Vite warns about the 1,600 kB chunk threshold.
 
 ## What changed on the road
 
@@ -39,13 +61,15 @@ Each primary shot uses the supplied heading and pitch at 900 × 600, 67.7° vert
 | Ginza Wako | 24 → 12 m | Model and mapped point. The repositioned corner still contains the mapped eye. The primary image grazes the wall. [Street view of curved entrance](compare/game2/tokyo__ginza-wako--extra.jpg) |
 | Forte de Copacabana | 8 → 0 m | Model. The realigned museum and open forecourt clear the approach. |
 | Trevi | 52 → 0 m | Camera. The mapped point is in the fountain and still gives a poor close-up. The [piazza view](compare/game2/rome__trevi--extra.jpg) shows the basin. |
-| Queen Victoria Building | 0 → 12 m | Newly detected model overlap. The old view saw through the arcade. The new test clears the roof but the framing is too close. |
+| Queen Victoria Building | 0 → 0 m | The stricter roof test initially required a 12 m retreat. Aligning the arcade to the mapped footprint moved the entrance clear of the eye. |
 
 ## Visual review
 
-The Louvre now shows open paving before the pyramid and windows on the west pavilions. A small isolated shape above the roofline remains unexplained. Empire State and Chrysler show tighter window grids, though both bases still lack street detail. Times Square screens now follow actual facade edges. Animated artwork shares the sign atlas. Tower placement and crowd density still differ substantially from the reference.
+The Louvre now shows open paving before the pyramid and windows on the west pavilions. A ray through the stray shape above the roofline hit an overlapping generic building at 43.7 m. After widening the clearance, the first hit was 897.8 m away and the roofline is clear. Empire State and Chrysler show tighter window grids, though both bases still lack street detail. Times Square screens now follow actual facade edges. Animated artwork shares the sign atlas. Tower placement and crowd density still differ substantially from the reference.
 
-The shared facade shader affects models using the window helper. Bespoke detailing concentrated on the mismatches above. The reference set still shows gaps at the Pompidou Centre, Roman Forum and Vittoriano, where the subject is hidden or poorly framed. The London Eye is partly hidden by a tree. Buckingham Palace, the Colosseum and the Sydney Opera House forecourt remain much emptier than their references. Several skylines and waterfront backgrounds are generic.
+The Pompidou view now faces blue return ducts and steel braces across an open service apron. The reference has denser pipework and darker glazing. Sydney's arcade has an awning and glazed entries, though the street is nearly empty. The Vittoriano now faces the piazza. Its steps and sculpture still lack the relief visible in the reference.
+
+The shared facade shader affects models using the window helper. Several landmarks still need individual work. The Roman Forum is poorly framed and a tree partly hides the London Eye. Buckingham Palace, the Colosseum and the Sydney Opera House forecourt remain much emptier than their references. Several skylines and waterfront backgrounds are generic.
 
 ## All 50 comparisons
 
