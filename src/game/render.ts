@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Condition } from '../types';
@@ -41,6 +42,14 @@ interface ThemeCfg {
   lampsOn: boolean;
   envGround: THREE.Color;
   headlights: boolean;
+  /** Radiance scale applied to the captured sky for image-based lighting (physical sky-to-sun ratio). */
+  envGain: number;
+  /** Warm forward-scatter glow added to haze that lies toward the sun. */
+  sunScatter: THREE.Color;
+  /** Colour of the crepuscular light shafts streaming past buildings. */
+  shaft: THREE.Color;
+  /** Night-time light-pollution dome on the horizon. */
+  cityGlow: number;
 }
 
 const themeCache = new Map<string, ThemeCfg>();
@@ -55,9 +64,10 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
     // Clear day: deeper blue sky, much thinner haze (was 0.00112 and milky from elevated views), crisper sun/shade contrast.
     zenith: col('#1e59a3'), mid: col('#5494cd'), horizon: col('#bed5ea'), cloudColor: col('#ffffff'), cloud: 0.3,
     sunDir: new THREE.Vector3(0.46, 0.6, 0.36).normalize(), sunColor: col('#fff0d8'), sunIntensity: 3.4,
-    hemiSky: col('#a3c8f2'), hemiGround: col('#8a7e6e'), hemiIntensity: 0.82, exposure: 1.02,
+    hemiSky: col('#c2d4e8'), hemiGround: col('#9a9186'), hemiIntensity: 0.5, exposure: 1.1,
     fogColor: col('#c9d9e6'), fogDensity: 0.00072, bloom: 0.15, bloomThreshold: 1.06, bloomRadius: 0.3, moon: 0,
     lampsOn: false, envGround: col('#7b7062'), headlights: false,
+    envGain: 1.0, sunScatter: col('#ffe9c4').multiplyScalar(0.5), shaft: col('#fff1d6').multiplyScalar(0.34), cityGlow: 0,
   };
   const nightBase: ThemeCfg = {
     zenith: col('#030812'), mid: col('#08182d'), horizon: col('#17304f'), cloudColor: col('#2a3b55'), cloud: 0.25,
@@ -65,6 +75,7 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
     hemiSky: col('#46649c'), hemiGround: col('#1e283b'), hemiIntensity: 0.78, exposure: 1.14,
     fogColor: col('#0d1a2d'), fogDensity: 0.0019, bloom: 0.48, bloomThreshold: 1.03, bloomRadius: 0.38, moon: 1,
     lampsOn: true, envGround: col('#060b14'), headlights: true,
+    envGain: 0.9, sunScatter: col('#000000'), shaft: col('#000000'), cityGlow: 1,
   };
   const set = (o: Partial<ThemeCfg>) => Object.assign(base, o);
 
@@ -95,6 +106,11 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
       default:
         break;
     }
+    // Direct shafts only survive when the sun is actually out.
+    if (cond === 'partly') base.shaft.multiplyScalar(0.7);
+    else if (cond === 'snow') base.shaft.multiplyScalar(0.4);
+    else if (cond !== 'clear') base.shaft.setRGB(0, 0, 0);
+    if (cond === 'overcast' || cond === 'fog' || cond === 'drizzle' || cond === 'rain' || cond === 'thunder') base.sunScatter.multiplyScalar(0.25);
     themeCache.set(key, base);
     return base;
   }
@@ -154,6 +170,10 @@ uniform float uNight;
 uniform float uMoon;
 uniform float uTime;
 uniform float uFlash;
+uniform float uSunDisc;
+uniform float uGain;
+uniform float uCityGlow;
+uniform float uDesat;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -166,12 +186,25 @@ float vnoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// Rotated-octave fbm: hides the lattice of the value noise so cloud edges do not look blocky.
 float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 5; i++) {
+  mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 6; i++) {
     v += a * vnoise(p);
-    p = p * 2.03 + vec2(11.3, 5.7);
+    p = m * p * 2.02 + vec2(11.3, 5.7);
+    a *= 0.52;
+  }
+  return v;
+}
+float fbm3(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 3; i++) {
+    v += a * vnoise(p);
+    p = m * p * 2.02 + vec2(11.3, 5.7);
     a *= 0.5;
   }
   return v;
@@ -180,27 +213,30 @@ void main() {
   vec3 d = normalize(vDir);
   float hc = max(d.y, 0.0);
   vec3 sd3 = normalize(uSunDir);
+  float sd = max(dot(d, sd3), 0.0);
   float clearSky = 1.0 - smoothstep(0.45, 0.86, uCloud);
 
-  // Deep blue zenith falling through a pale, slightly warm horizon.
-  vec3 sky = mix(uHorizon, uMid, pow(smoothstep(0.0, 0.42, hc), 0.72));
-  sky = mix(sky, uZenith, smoothstep(0.08, 0.86, pow(hc, 0.82)));
+  // Rayleigh-like gradient: pale horizon band, mid blue, deep zenith.
+  vec3 sky = mix(uHorizon, uMid, pow(smoothstep(0.0, 0.40, hc), 0.70));
+  sky = mix(sky, uZenith, smoothstep(0.06, 0.90, pow(hc, 0.80)));
 
-  // Warm scattering lobe around the sun azimuth near the horizon.
+  // Forward scattering: the sky around the sun's azimuth is brighter and slightly warmer.
   vec2 dxz = normalize(d.xz + vec2(1e-5));
   vec2 sxz = normalize(sd3.xz + vec2(1e-5));
   float az = max(dot(dxz, sxz), 0.0);
-  sky += uSunColor * pow(az, 3.0) * (1.0 - smoothstep(0.0, 0.26, hc)) * 0.12 * (0.35 + 0.65 * clearSky);
+  float hazeBand = 1.0 - smoothstep(0.0, 0.34, hc);
+  sky += uSunColor * (pow(az, 4.0) * hazeBand * 0.16 + pow(sd, 10.0) * 0.10) * (0.3 + 0.7 * clearSky);
 
-  // Sun disc + Mie glow.
-  float sd = max(dot(d, sd3), 0.0);
-  vec3 sunGlow = uSunColor * (pow(sd, 1800.0) * 11.0 + pow(sd, 150.0) * 0.8 + pow(sd, 18.0) * 0.16);
-  sky += sunGlow * (0.25 + 0.75 * clearSky);
+  // Sun: hard disc with a tight aureole and a wide Mie glow.
+  float disc = smoothstep(0.99990, 0.99997, sd);
+  vec3 sun = uSunColor * (disc * 26.0 * uSunDisc + pow(sd, 1400.0) * 2.4 + pow(sd, 180.0) * 0.55 + pow(sd, 22.0) * 0.12);
+  sky += sun * (0.2 + 0.8 * clearSky);
 
   // Moon and stars at night.
-  float moonDisc = smoothstep(0.99938, 0.99972, sd);
+  float moonDisc = smoothstep(0.99962, 0.99982, sd);
   float moonHalo = smoothstep(0.982, 0.9994, sd);
-  sky = mix(sky, vec3(0.93, 0.95, 1.0), moonDisc * uMoon * (1.0 - smoothstep(0.55, 0.9, uCloud)));
+  vec3 moonCol = vec3(0.93, 0.95, 1.0) * (0.86 + 0.14 * vnoise(d.xz * 260.0 + d.y * 90.0));
+  sky = mix(sky, moonCol, moonDisc * uMoon * (1.0 - smoothstep(0.55, 0.9, uCloud)));
   sky += vec3(0.36, 0.46, 0.72) * moonHalo * 0.14 * uMoon * (1.0 - uCloud * 0.7);
   if (uNight > 0.5) {
     vec2 sp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * vec2(94.0, 116.0);
@@ -208,35 +244,40 @@ void main() {
     float rnd = hash21(cell);
     float star = step(0.978, rnd) * smoothstep(0.44, 0.02, length(fract(sp) - 0.5));
     star *= 0.65 + 0.35 * sin(uTime * 1.8 + rnd * 80.0);
-    sky += vec3(0.82, 0.9, 1.0) * star * smoothstep(0.02, 0.24, d.y) * (1.0 - smoothstep(0.2, 0.8, uCloud)) * 1.8;
+    float starVis = smoothstep(0.02, 0.24, d.y) * (1.0 - smoothstep(0.2, 0.8, uCloud)) * (1.0 - 0.6 * uCityGlow * (1.0 - hc));
+    sky += vec3(0.82, 0.9, 1.0) * star * starVis * 1.8;
+    // Light-pollution dome: city nights never have a black horizon.
+    sky += vec3(0.30, 0.19, 0.11) * pow(1.0 - hc, 5.0) * uCityGlow;
   }
 
   // Cloud deck on a flattened perspective plane (puffy cumulus in clear weather, full strata when overcast).
-  float horizonFade = smoothstep(0.004, 0.22, d.y);
-  vec2 cuv = d.xz / (d.y + 0.24) * 0.6;
-  vec2 p = cuv + vec2(uTime * 0.003, uTime * 0.001);
-  float warp = fbm(p * 0.8 + 2.0);
-  vec2 q = p * 1.25 + vec2(warp * 0.95, warp * 0.35);
+  float horizonFade = smoothstep(0.006, 0.2, d.y);
+  vec2 cuv = d.xz / (d.y + 0.22) * 0.62;
+  vec2 p = cuv + vec2(uTime * 0.0026, uTime * 0.0009);
+  float warp = fbm3(p * 0.85 + 2.0);
+  vec2 q = p * 1.2 + vec2(warp * 0.9, warp * 0.34);
   float n = fbm(q);
-  float n2 = fbm(q * 2.9 + vec2(5.2, 1.3) + warp * 0.35);
-  float field = n * 0.74 + n2 * 0.26;
-  float lo = mix(0.585, 0.16, uCloud);
-  float hi = mix(0.81, 0.52, uCloud);
+  float n2 = fbm(q * 3.3 + vec2(5.2, 1.3) + warp * 0.35);
+  float field = n * 0.8 + n2 * 0.2;
+  float lo = mix(0.60, 0.14, uCloud);
+  float hi = mix(0.80, 0.50, uCloud);
   float cover = smoothstep(lo, hi, field) * horizonFade;
   // Wispy high-altitude layer.
-  float cover2 = smoothstep(mix(0.66, 0.3, uCloud), mix(0.89, 0.66, uCloud), fbm(p * 2.1 + 9.0 + warp * 0.3)) * horizonFade * 0.32;
+  float cover2 = smoothstep(mix(0.62, 0.3, uCloud), mix(0.88, 0.64, uCloud), fbm(p * 2.3 + 9.0 + warp * 0.3)) * horizonFade * 0.36;
   cover = clamp(cover + cover2 * (1.0 - cover), 0.0, 1.0);
 
   // Cheap directional lighting: sample density one step toward the sun for self-shadowing.
   float heavy = smoothstep(0.5, 0.95, uCloud);
-  float shade = fbm(q * 2.2 + 3.0);
-  float nSun = fbm((p + sd3.xz * 0.085) * 1.25 + vec2(warp * 0.95, warp * 0.35));
+  float shade = fbm3(q * 2.2 + 3.0);
+  float nSun = fbm(q + sd3.xz * 0.075);
   float lit = clamp(0.47 + (n - nSun) * (4.6 + heavy * 3.8) + (shade - 0.5) * (0.4 + heavy * 0.55), 0.0, 1.0);
   float heightLit = 0.72 + 0.28 * smoothstep(0.0, 0.5, d.y);
   vec3 cloudDark = uCloudColor * mix(mix(0.58, 0.76, heightLit), mix(0.34, 0.52, heightLit), heavy);
   vec3 cloudLit = uCloudColor * mix(mix(0.99, 1.1, heightLit), mix(0.86, 1.02, heightLit), heavy) + uSunColor * 0.12 * clearSky;
   vec3 cloudCol = mix(cloudDark, cloudLit, clamp(lit + (1.0 - uCloud) * 0.22, 0.0, 1.0));
-  cloudCol += uSunColor * pow(sd, 14.0) * (0.12 + 0.2 * lit) * 0.5 * (0.3 + 0.7 * clearSky);
+  // Silver lining: thin cloud edges glow when they sit between the viewer and the sun.
+  float edge = cover * (1.0 - cover) * 4.0;
+  cloudCol += uSunColor * pow(sd, 14.0) * (0.10 + 0.24 * lit + 0.5 * edge) * 0.5 * (0.3 + 0.7 * clearSky);
   cloudCol = mix(uHorizon * 1.02, cloudCol, smoothstep(0.012, 0.24, d.y));
   sky = mix(sky, cloudCol, clamp(cover, 0.0, 0.97));
 
@@ -245,10 +286,13 @@ void main() {
 
   // Seamlessly sink into the horizon/fog colour at and below the horizon.
   sky = mix(uHorizon, sky, smoothstep(-0.025, 0.04, d.y));
-  gl_FragColor = vec4(sky, 1.0);
+  // Environment capture desaturates the sky a little: hemispherical skylight is far paler than the zenith looks.
+  sky = mix(sky, vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), uDesat);
+  gl_FragColor = vec4(sky * uGain, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+
 
 const PRECIP_VERT = /* glsl */`
 uniform float uTime;
@@ -405,6 +449,188 @@ void main() {
 }`,
 };
 
+/* ================================================================ Atmosphere (haze glow + light shafts) ================================================================ */
+
+const FSQ_VERT = /* glsl */`
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+/** Quarter-resolution occlusion mask: sky pixels weighted by proximity to the sun. */
+const SHAFT_MASK_FRAG = /* glsl */`
+uniform sampler2D tDepth;
+uniform vec2 uSunUv;
+uniform float uAspect;
+varying vec2 vUv;
+void main() {
+  float depth = texture2D(tDepth, vUv).x;
+  float sky = step(0.999999, depth);
+  vec2 dd = (vUv - uSunUv) * vec2(uAspect, 1.0);
+  float fall = exp(-dot(dd, dd) * 2.6);
+  gl_FragColor = vec4(vec3(sky * fall), 1.0);
+}`;
+
+/** Radial blur toward the sun: gaps between buildings turn into crepuscular rays. */
+const SHAFT_BLUR_FRAG = /* glsl */`
+uniform sampler2D tMask;
+uniform vec2 uSunUv;
+varying vec2 vUv;
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  const int N = 28;
+  vec2 stepv = (uSunUv - vUv) * (0.92 / float(N));
+  vec2 uv = vUv + stepv * ign(gl_FragCoord.xy);
+  float acc = 0.0;
+  float wsum = 0.0;
+  for (int i = 0; i < N; i++) {
+    float w = 1.0 - 0.55 * float(i) / float(N);
+    acc += texture2D(tMask, uv).r * w;
+    wsum += w;
+    uv += stepv;
+  }
+  gl_FragColor = vec4(vec3(acc / wsum), 1.0);
+}`;
+
+const ATMOSPHERE_FRAG = /* glsl */`
+uniform sampler2D tDiffuse;
+uniform sampler2D tDepth;
+uniform sampler2D tShafts;
+uniform mat4 uProjInv;
+uniform mat4 uViewInv;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunScatter;
+uniform float uFogDensity;
+uniform vec3 uShaftColor;
+varying vec2 vUv;
+void main() {
+  vec4 src = texture2D(tDiffuse, vUv);
+  vec3 col = src.rgb;
+  float depth = texture2D(tDepth, vUv).x;
+  if (depth < 0.999999) {
+    vec4 clip = vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 vp = uProjInv * clip;
+    vp /= vp.w;
+    vec3 ray = (uViewInv * vec4(vp.xyz, 1.0)).xyz - uCamPos;
+    float dist = length(ray);
+    vec3 rd = ray / max(dist, 1e-4);
+    float fogAmt = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+    float s = max(dot(rd, uSunDir), 0.0);
+    // Forward scattering: haze lying toward the sun glows warm and bright.
+    col += uSunScatter * fogAmt * (pow(s, 5.0) * 0.9 + pow(s, 48.0) * 1.8);
+  }
+  col += texture2D(tShafts, vUv).r * uShaftColor;
+  gl_FragColor = vec4(col, src.a);
+}`;
+
+class AtmospherePass extends Pass {
+  readonly uniforms: Record<string, THREE.IUniform>;
+  private readonly maskMat: THREE.ShaderMaterial;
+  private readonly blurMat: THREE.ShaderMaterial;
+  private readonly compMat: THREE.ShaderMaterial;
+  private readonly maskRT: THREE.WebGLRenderTarget;
+  private readonly blurRT: THREE.WebGLRenderTarget;
+  private readonly maskQuad: FullScreenQuad;
+  private readonly blurQuad: FullScreenQuad;
+  private readonly compQuad: FullScreenQuad;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly sunWorld = new THREE.Vector3(0, 1, 0);
+  private readonly tmpV = new THREE.Vector3();
+  private shaftsOn = false;
+
+  constructor(camera: THREE.PerspectiveCamera) {
+    super();
+    this.camera = camera;
+    const w = 64, h = 64;
+    this.maskRT = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
+    this.blurRT = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
+    this.maskRT.texture.minFilter = this.maskRT.texture.magFilter = THREE.LinearFilter;
+    this.blurRT.texture.minFilter = this.blurRT.texture.magFilter = THREE.LinearFilter;
+    this.maskMat = new THREE.ShaderMaterial({
+      vertexShader: FSQ_VERT, fragmentShader: SHAFT_MASK_FRAG, depthTest: false, depthWrite: false,
+      uniforms: { tDepth: { value: null }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 } },
+    });
+    this.blurMat = new THREE.ShaderMaterial({
+      vertexShader: FSQ_VERT, fragmentShader: SHAFT_BLUR_FRAG, depthTest: false, depthWrite: false,
+      uniforms: { tMask: { value: this.maskRT.texture }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } },
+    });
+    this.uniforms = {
+      tDiffuse: { value: null }, tDepth: { value: null }, tShafts: { value: this.blurRT.texture },
+      uProjInv: { value: new THREE.Matrix4() }, uViewInv: { value: new THREE.Matrix4() },
+      uCamPos: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uSunScatter: { value: new THREE.Color(0, 0, 0) }, uFogDensity: { value: 0.001 },
+      uShaftColor: { value: new THREE.Color(0, 0, 0) },
+    };
+    this.compMat = new THREE.ShaderMaterial({
+      vertexShader: FSQ_VERT, fragmentShader: ATMOSPHERE_FRAG, depthTest: false, depthWrite: false, uniforms: this.uniforms,
+    });
+    this.maskQuad = new FullScreenQuad(this.maskMat);
+    this.blurQuad = new FullScreenQuad(this.blurMat);
+    this.compQuad = new FullScreenQuad(this.compMat);
+  }
+
+  setSize(width: number, height: number): void {
+    const w = Math.max(16, Math.round(width / 4)), h = Math.max(16, Math.round(height / 4));
+    this.maskRT.setSize(w, h);
+    this.blurRT.setSize(w, h);
+    this.maskMat.uniforms.uAspect.value = width / Math.max(1, height);
+  }
+
+  /** Configure for the current frame. */
+  configure(sunDir: THREE.Vector3, sunScatter: THREE.Color, fogDensity: number, shaftColor: THREE.Color): void {
+    this.sunWorld.copy(sunDir).normalize();
+    this.uniforms.uSunDir.value.copy(this.sunWorld);
+    this.uniforms.uSunScatter.value.copy(sunScatter);
+    this.uniforms.uFogDensity.value = fogDensity;
+    this.uniforms.uShaftColor.value.copy(shaftColor);
+    this.shaftsOn = shaftColor.r + shaftColor.g + shaftColor.b > 0.002;
+  }
+
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
+    const u = this.uniforms;
+    u.tDiffuse.value = readBuffer.texture;
+    u.tDepth.value = readBuffer.depthTexture;
+    u.uProjInv.value.copy(this.camera.projectionMatrixInverse);
+    u.uViewInv.value.copy(this.camera.matrixWorld);
+    u.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
+
+    const depthTex = readBuffer.depthTexture;
+    if (this.shaftsOn && depthTex) {
+      // Sun position in screen space; shafts fade out as the sun leaves the view.
+      const v = this.tmpV.copy(this.sunWorld).multiplyScalar(1000).add(u.uCamPos.value).project(this.camera);
+      const facing = this.tmpV.copy(this.sunWorld).dot(this.camera.getWorldDirection(new THREE.Vector3()));
+      const vis = THREE.MathUtils.smoothstep(facing, 0.05, 0.45);
+      if (vis > 0.01) {
+        const su = v.x * 0.5 + 0.5, sv = v.y * 0.5 + 0.5;
+        this.maskMat.uniforms.tDepth.value = depthTex;
+        this.maskMat.uniforms.uSunUv.value.set(su, sv);
+        this.blurMat.uniforms.uSunUv.value.set(su, sv);
+        renderer.setRenderTarget(this.maskRT);
+        this.maskQuad.render(renderer);
+        renderer.setRenderTarget(this.blurRT);
+        this.blurQuad.render(renderer);
+        const sc = this.uniforms.uShaftColor.value as THREE.Color;
+        const keep = this.tmpV.set(sc.r, sc.g, sc.b);
+        sc.multiplyScalar(vis);
+        renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+        this.compQuad.render(renderer);
+        sc.setRGB(keep.x, keep.y, keep.z);
+        return;
+      }
+    }
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.compQuad.render(renderer);
+  }
+
+  override dispose(): void {
+    this.maskRT.dispose(); this.blurRT.dispose();
+    this.maskMat.dispose(); this.blurMat.dispose(); this.compMat.dispose();
+    this.maskQuad.dispose(); this.blurQuad.dispose(); this.compQuad.dispose();
+  }
+}
+
 /* ================================================================ Textures ================================================================ */
 
 function makeRouteTexture(): THREE.CanvasTexture {
@@ -513,8 +739,7 @@ interface TrafficGroup {
   shadow: THREE.InstancedMesh;
 }
 
-const UI_FONT = '"Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif';
-const LABEL_FONT = '700 9px "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace';
+const UI_FONT = '"Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif';const LABEL_FONT = '700 9px "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace';
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -527,6 +752,8 @@ const _c1 = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class Renderer {
+  /** Optional look overrides from URL parameters (QA / tuning aid): ?exp=1.1&sun=3.6&hemi=0.5&env=0.9&envGain=0.8&tm=agx */
+  static tuning: { exposure?: number; sun?: number; hemi?: number; env?: number; envGain?: number; toneMapping?: string } | null = null;
   private readonly game: Game;
   private readonly canvas: HTMLCanvasElement;
   private readonly fx: HTMLCanvasElement;
@@ -551,6 +778,8 @@ export class Renderer {
 
   private readonly sky: THREE.Mesh;
   private readonly skyMat: THREE.ShaderMaterial;
+  private readonly envSkyMat: THREE.ShaderMaterial;
+  private atmoPass: AtmospherePass | null = null;
   private readonly hemi: THREE.HemisphereLight;
   private readonly sun: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
@@ -661,12 +890,17 @@ export class Renderer {
     this.renderer = gl;
     gl.info.autoReset = false;
     gl.outputColorSpace = THREE.SRGBColorSpace;
-    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMapping = THREE.AgXToneMapping;
     gl.toneMappingExposure = 1.0;
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = THREE.PCFShadowMap;
 
     const params = new URLSearchParams(window.location.search);
+    {
+      const num = (k: string) => { const v = params.get(k); return v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined; };
+      const t = { exposure: num('exp'), sun: num('sun'), hemi: num('hemi'), env: num('env'), envGain: num('envGain'), toneMapping: params.get('tm') || undefined };
+      if (Object.values(t).some((v) => v !== undefined)) Renderer.tuning = t;
+    }
     const q = params.get('quality');
     const coarse = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
     if (q === 'low' || q === 'medium' || q === 'high') {
@@ -696,12 +930,25 @@ export class Renderer {
         uHorizon: { value: new THREE.Color('#f7dfc4') }, uCloudColor: { value: new THREE.Color('#fff3e1') },
         uSunColor: { value: new THREE.Color('#fff0d2') }, uSunDir: { value: new THREE.Vector3(0.42, 0.66, 0.34).normalize() },
         uCloud: { value: 0.34 }, uNight: { value: 0 }, uMoon: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 },
+        uSunDisc: { value: 1 }, uGain: { value: 1 }, uCityGlow: { value: 0 }, uDesat: { value: 0 },
       },
     });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 36, 22), this.skyMat);
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -10;
     this.scene.add(this.sky);
+    // Environment-capture twin of the sky: shares every live uniform, but omits the sun disc (the analytic sun light
+    // already supplies it) and scales radiance to a physically plausible sky-to-sun ratio for image-based lighting.
+    const su = this.skyMat.uniforms;
+    this.envSkyMat = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: {
+        uZenith: su.uZenith, uMid: su.uMid, uHorizon: su.uHorizon, uCloudColor: su.uCloudColor,
+        uSunColor: su.uSunColor, uSunDir: su.uSunDir, uCloud: su.uCloud, uNight: su.uNight, uMoon: su.uMoon,
+        uTime: su.uTime, uFlash: su.uFlash,
+        uSunDisc: { value: 0 }, uGain: { value: 0.55 }, uCityGlow: su.uCityGlow, uDesat: { value: 0.45 },
+      },
+    });
 
     /* ------------------------------ Lights ------------------------------ */
     this.hemi = new THREE.HemisphereLight(0xc2e4ff, 0xd8c5a4, 1.15);
@@ -875,7 +1122,11 @@ export class Renderer {
       const msaaTarget = new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
         samples: this.quality === 'high' ? 4 : 2,
+        depthBuffer: true,
       });
+      // Depth is resolved from the MSAA buffer so screen-space passes (atmosphere, light shafts) can read it.
+      msaaTarget.depthTexture = new THREE.DepthTexture(1, 1);
+      msaaTarget.depthTexture.type = THREE.UnsignedIntType;
       const composer = new EffectComposer(gl, msaaTarget);
       composer.addPass(new RenderPass(this.scene, this.camera));
       // Ground-truth ambient occlusion adds contact shading in window reveals, under cars and at building bases.
@@ -893,6 +1144,11 @@ export class Renderer {
         });
         composer.addPass(gtao);
         this.gtaoPass = gtao;
+      }
+      if (params.get('atmo') !== '0') {
+        const atmo = new AtmospherePass(this.camera);
+        composer.addPass(atmo);
+        this.atmoPass = atmo;
       }
       this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.55, 0.8);
       if (params.get('bloom') === '0') this.bloomPass.enabled = false;
@@ -1119,9 +1375,12 @@ export class Renderer {
     u.uZenith.value.copy(cfg.zenith); u.uMid.value.copy(cfg.mid); u.uHorizon.value.copy(cfg.horizon);
     u.uCloudColor.value.copy(cfg.cloudColor); u.uSunColor.value.copy(cfg.sunColor); u.uSunDir.value.copy(cfg.sunDir);
     u.uCloud.value = cfg.cloud; u.uNight.value = day ? 0 : 1; u.uMoon.value = cfg.moon; u.uFlash.value = 0;
+    u.uCityGlow.value = cfg.cityGlow;
+    this.envSkyMat.uniforms.uGain.value = cfg.envGain;
 
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(cfg.fogColor); fog.density = cfg.fogDensity;
+    this.atmoPass?.configure(cfg.sunDir, cfg.sunScatter, cfg.fogDensity, cfg.shaft);
     this.hemi.color.copy(cfg.hemiSky); this.hemi.groundColor.copy(cfg.hemiGround); this.hemi.intensity = cfg.hemiIntensity;
     this.sun.color.copy(cfg.sunColor); this.sun.intensity = cfg.sunIntensity;
     this.rimLight.color.set(this.isNight ? '#6d9bf0' : this.isSnow ? '#e2ecff' : '#8eb9ff');
@@ -1129,6 +1388,25 @@ export class Renderer {
     this.heroLight.intensity = this.isNight ? 28 : this.isFoggy || this.isWet ? 5 : 0;
     this.playerCar.bodyMat.envMapIntensity = this.isNight ? 1.9 : 1.45;
     this.renderer.toneMappingExposure = cfg.exposure;
+    const tune = Renderer.tuning;
+    if (tune) {
+      if (tune.exposure !== undefined) this.renderer.toneMappingExposure = tune.exposure;
+      if (tune.sun !== undefined) this.sun.intensity = tune.sun;
+      if (tune.hemi !== undefined) this.hemi.intensity = tune.hemi;
+      if (tune.env !== undefined) this.scene.environmentIntensity = tune.env;
+      if (tune.envGain !== undefined) this.envSkyMat.uniforms.uGain.value = tune.envGain;
+      if (tune.toneMapping !== undefined) {
+        const map: Record<string, THREE.ToneMapping> = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping, linear: THREE.LinearToneMapping };
+        const tm = map[tune.toneMapping];
+        if (tm !== undefined && this.renderer.toneMapping !== tm) {
+          this.renderer.toneMapping = tm;
+          this.scene.traverse((o) => {
+            const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+            for (const mat of Array.isArray(m) ? m : m ? [m] : []) mat.needsUpdate = true;
+          });
+        }
+      }
+    }
     if (this.bloomPass) {
       // Keep bloom as a controlled kiss of light on lamps, neon and chrome rather than a milky haze.
       this.bloomPass.strength = cfg.bloom * (this.isNight ? 0.7 : 0.62);
@@ -1158,11 +1436,11 @@ export class Renderer {
     this.playerCar.headMat.emissiveIntensity = this.isNight ? 2.8 : 0.42;
 
     const envKey = `${day ? 'd' : 'n'}|${cond}`;
-    if (envKey !== this.envKey) {
+    if (envKey !== this.envKey || Renderer.tuning?.envGain !== undefined) {
       this.envKey = envKey;
       this.rebuildEnvironment(cfg);
     }
-    this.scene.environmentIntensity = this.isWet ? 1.05 : this.isSnow ? 0.86 : this.isNight ? 0.86 : 0.72;
+    this.scene.environmentIntensity = this.isWet ? 1.15 : this.isSnow ? 0.95 : 1.0;
     if (this.city.lamps) void this.city.lamps.length;
   }
 
@@ -1202,48 +1480,34 @@ export class Renderer {
   }
 
   private rebuildEnvironment(cfg: ThemeCfg): void {
+    // Image-based lighting comes from the game's own sky (clouds, haze and sun glow included) plus a lit ground
+    // plane, so reflections on glass, paint and wet tarmac match what is actually on screen.
     const envScene = new THREE.Scene();
-    const geo = new THREE.SphereGeometry(40, 24, 16);
-    const pos = geo.getAttribute('position');
-    const colors = new Float32Array(pos.count * 3);
-    const tmp = new THREE.Color();
-    const h = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i) / 40;
-      if (y >= 0) {
-        h.copy(cfg.horizon).lerp(cfg.zenith, smoothstep(0.0, 0.85, y));
-      } else {
-        h.copy(cfg.horizon).lerp(cfg.envGround, smoothstep(0.0, 0.55, -y));
-      }
-      colors[i * 3] = h.r; colors[i * 3 + 1] = h.g; colors[i * 3 + 2] = h.b;
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    envScene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-    // HDR-ish sun blob for crisp specular highlights on wet roads and car paint.
-    const blob = new THREE.Mesh(new THREE.SphereGeometry(3.6, 12, 8), new THREE.MeshBasicMaterial({ color: tmp.setRGB(cfg.sunColor.r * 4.2, cfg.sunColor.g * 4.2, cfg.sunColor.b * 4.2) }));
-    blob.position.copy(cfg.sunDir).multiplyScalar(28);
-    envScene.add(blob);
-    // A soft warm bounce opposite the sun.
-    const bounce = new THREE.Mesh(new THREE.SphereGeometry(7, 12, 8), new THREE.MeshBasicMaterial({ color: tmp.setRGB(0.55, 0.42, 0.3) }));
-    bounce.position.set(-cfg.sunDir.x * 26, 6, -cfg.sunDir.z * 26);
-    envScene.add(bounce);
+    const sky = new THREE.Mesh(this.sky.geometry, this.envSkyMat);
+    sky.scale.setScalar(0.05);
+    envScene.add(sky);
+    const groundGeo = new THREE.CircleGeometry(60, 32);
+    groundGeo.rotateX(-Math.PI / 2);
+    const ground = new THREE.Mesh(groundGeo, new THREE.MeshBasicMaterial({ color: cfg.envGround }));
+    ground.position.y = -1.2;
+    envScene.add(ground);
 
     try {
+      const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false });
+      const cubeCam = new THREE.CubeCamera(0.1, 100, cubeRT);
+      cubeCam.update(this.renderer, envScene);
       const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const rt = pmrem.fromScene(envScene, 0.035, 0.1, 120);
+      const rt = pmrem.fromCubemap(cubeRT.texture);
       if (this.envTarget.rt) this.envTarget.rt.dispose();
       this.envTarget.rt = rt;
       this.scene.environment = rt.texture;
       pmrem.dispose();
+      cubeRT.dispose();
     } catch {
       /* environment reflections are nice-to-have */
     }
-    envScene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.geometry) m.geometry.dispose();
-      const mat = m.material as THREE.Material | undefined;
-      if (mat) mat.dispose();
-    });
+    groundGeo.dispose();
+    (ground.material as THREE.Material).dispose();
   }
 
   /* ================================================================ Pointer / camera ================================================================ */

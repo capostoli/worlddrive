@@ -12,6 +12,7 @@ import { difference } from 'polygon-clipping';
 import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
 import type { LandmarkBatch } from './landmarks/kit';
 import { buildStreetFurniture, disposeStreetFurniture } from './streetFurniture';
+import { makeShopSignAtlas, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS } from './shopSigns';
 
 export interface CityLook {
   day: boolean;
@@ -376,6 +377,10 @@ interface BCtx {
   bay: number;
   tx: number;
   tz: number;
+  /** Detail kind for non-wall geometry (see FACADE_FRAG_COLOR: 1 awning, 2 sign, 3 plant, 4 parapet, 5 iron, 6 solar, 7 lamp). */
+  kind: number;
+  /** Per-vertex helper coordinates for detail geometry (stripe metres, atlas uv, …). */
+  aux: [number, number];
 }
 
 class BGeo {
@@ -385,14 +390,16 @@ class BGeo {
   fac: number[] = [];
   bld: number[] = [];
   tan: number[] = [];
+  aux: number[] = [];
 
   private emit(v: BV, nx: number, ny: number, nz: number, ctx: BCtx) {
     this.pos.push(v.x, v.y, v.z);
     this.norm.push(nx, ny, nz);
     this.col.push(ctx.c[0], ctx.c[1], ctx.c[2]);
     this.fac.push(ctx.wall ? v.u : -1, v.v, ctx.seed, ctx.style);
-    this.bld.push(ctx.wall ? ctx.gH : 0, ctx.wall ? ctx.fH : 0, ctx.wall ? ctx.bay : 0, 0);
+    this.bld.push(ctx.wall ? ctx.gH : 0, ctx.wall ? ctx.fH : 0, ctx.wall ? ctx.bay : 0, ctx.wall ? 0 : ctx.kind);
     this.tan.push(ctx.wall ? ctx.tx : 0, ctx.wall ? ctx.tz : 0);
+    this.aux.push(ctx.aux[0], ctx.aux[1]);
   }
 
   tri(a: BV, b: BV, c: BV, nx: number, ny: number, nz: number, ctx: BCtx) {
@@ -412,10 +419,14 @@ class BGeo {
 const UP: [number, number, number] = [0, 1, 0];
 
 function wallCtx(col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, tx = 0, tz = 0): BCtx {
-  return { c: [col.r, col.g, col.b], seed, wall: true, style, gH, fH, bay, tx, tz };
+  return { c: [col.r, col.g, col.b], seed, wall: true, style, gH, fH, bay, tx, tz, kind: 0, aux: [0, 0] };
 }
 function roofCtx(col: THREE.Color, seed: number, roofKind: number): BCtx {
-  return { c: [col.r, col.g, col.b], seed, wall: false, style: roofKind, gH: 0, fH: 0, bay: 0, tx: 0, tz: 0 };
+  return { c: [col.r, col.g, col.b], seed, wall: false, style: roofKind, gH: 0, fH: 0, bay: 0, tx: 0, tz: 0, kind: 0, aux: [0, 0] };
+}
+/** Facade detail geometry (awnings, signs, plant, parapets, ironwork…) shaded by the same material. */
+function detailCtx(col: THREE.Color, seed: number, kind: number, aux: [number, number] = [0, 0]): BCtx {
+  return { c: [col.r, col.g, col.b], seed, wall: false, style: 0, gH: 0, fH: 0, bay: 0, tx: 0, tz: 0, kind, aux };
 }
 
 type Corner = [number, number];
@@ -454,7 +465,14 @@ function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: TH
   const n = corners.length;
   let u = 0;
   for (let i = 0; i < n; i++) {
-    const a = corners[i], b = corners[(i + 1) % n];
+    let a = corners[i], b = corners[(i + 1) % n];
+    // Order every wall so its u axis runs to the right as seen from outside (shop lettering must not mirror).
+    {
+      const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
+      const n0x = dz / len, n0z = -dx / len;
+      const mx = (a[0] + b[0]) * 0.5 - cx, mz = (a[1] + b[1]) * 0.5 - cz;
+      if (n0x * mx + n0z * mz > 0) { const t = a; a = b; b = t; }
+    }
     const e = edgeOutward(a, b, cx, cz);
     if (e.len < 0.05) continue;
     const boff = offsetBase + (i % 3) * 0.008;
@@ -604,10 +622,12 @@ const FACADE_VERT_PARS = /* glsl */`
 attribute vec4 aFacade;
 attribute vec4 aBldg;
 attribute vec2 aTangent;
+attribute vec2 aAux;
 varying vec4 vFacade;
 varying vec4 vBldg;
 varying vec3 vWPos;
 varying vec3 vTanV;
+varying vec2 vAux;
 `;
 
 const FACADE_VERT_MAIN = /* glsl */`
@@ -615,6 +635,7 @@ vFacade = aFacade;
 vBldg = aBldg;
 vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vTanV = normalize(normalMatrix * vec3(aTangent.x, 0.001, aTangent.y));
+vAux = aAux;
 `;
 
 const FACADE_FRAG_PARS = /* glsl */`
@@ -622,6 +643,7 @@ varying vec4 vFacade;
 varying vec4 vBldg;
 varying vec3 vWPos;
 varying vec3 vTanV;
+varying vec2 vAux;
 uniform float uNight;
 uniform float uSnow;
 uniform float uWinGlow;
@@ -630,6 +652,12 @@ uniform vec3 uShopA;
 uniform vec3 uShopB;
 uniform vec3 uShopC;
 uniform vec3 uShopD;
+uniform sampler2D uShopAtlas;
+uniform vec2 uShopGrid;
+uniform vec3 uCanyon;
+uniform float uCanyonAmt;
+// Set per fragment: how strongly glass should reflect the street canyon instead of the open sky.
+float wdCanyonMix = 0.0;
 
 float wdHash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -650,6 +678,84 @@ float wdFbm2(vec2 p) {
 float wdRect(float x, float lo, float hi, float aa) {
   return smoothstep(lo - aa, lo + aa, x) * (1.0 - smoothstep(hi - aa, hi + aa, x));
 }
+
+/**
+ * Interior mapping: trace the view ray through a virtual room behind the glass.
+ * p      entry point on the glass plane, metres inside the room cell
+ * slope  lateral metres travelled per metre of depth
+ * size   room width / height in metres, depth  room depth in metres
+ * rid    per-room random, shop / office  1.0 for retail units / open-plan offices
+ * Returns the lit albedo of the surface that was hit; lamp = brightness of light fittings on it (0..1).
+ */
+vec3 wdRoom(vec2 p, vec2 slope, vec2 size, float depth, float rid, float shop, float office, out float lamp) {
+  vec2 s = slope + vec2(slope.x >= 0.0 ? 1e-4 : -1e-4, slope.y >= 0.0 ? 1e-4 : -1e-4);
+  vec2 t = mix(-p, size - p, step(0.0, s)) / s;
+  float tz = min(min(t.x, t.y), depth);
+  vec2 hp = p + slope * tz;
+  float back = step(depth - 1e-3, tz);
+  float xw = step(t.x, t.y) * (1.0 - back);
+  float yw = (1.0 - back) * (1.0 - xw);
+  float floorHit = yw * step(slope.y, 0.0);
+  float ceilHit = yw - floorHit;
+
+  vec3 paint = mix(vec3(0.80, 0.76, 0.69), vec3(0.70, 0.73, 0.76), fract(rid * 7.13));
+  vec3 alb = paint;
+  lamp = 0.0;
+  if (back > 0.5) {
+    if (shop > 0.5) {
+      // Shelving: rows of product blocks above a dark kick plate.
+      float ry = hp.y / 0.46;
+      float row = floor(ry);
+      float sx = hp.x / 0.5 + row * 0.37;
+      vec3 goods = 0.5 + 0.5 * cos(6.2831 * (wdHash21(vec2(floor(sx), row) + rid * 91.0) + vec3(0.0, 0.33, 0.67)));
+      float shelfGap = smoothstep(0.05, 0.12, fract(ry)) * (1.0 - smoothstep(0.86, 0.95, fract(ry)));
+      float itemGap = smoothstep(0.04, 0.1, fract(sx));
+      alb = mix(vec3(0.16, 0.15, 0.14), mix(vec3(0.86, 0.84, 0.8), goods, 0.72) * (0.55 + 0.45 * itemGap), shelfGap);
+      alb = mix(alb, vec3(0.2, 0.19, 0.18), 1.0 - smoothstep(0.0, 0.35, hp.y));
+    } else if (office > 0.5) {
+      // Open-plan office: far partition wall with a door and a run of cabinets.
+      float door = step(abs(hp.x - size.x * (0.25 + 0.5 * fract(rid * 5.3))), 0.45) * step(hp.y, 2.05);
+      alb = mix(paint * 0.9, vec3(0.34, 0.27, 0.2), door);
+      alb = mix(alb, vec3(0.5, 0.52, 0.54), step(hp.y, 0.75) * (1.0 - door) * step(0.5, fract(hp.x / 0.9)));
+    } else {
+      // Residential: painted wall with a doorway, a picture and a low sideboard.
+      float door = step(abs(hp.x - size.x * (0.2 + 0.6 * fract(rid * 3.7))), 0.42) * step(hp.y, 2.0);
+      float frame = step(abs(hp.x - size.x * 0.62), 0.36) * step(abs(hp.y - 1.55), 0.26);
+      alb = mix(paint, vec3(0.3, 0.24, 0.18), door);
+      alb = mix(alb, mix(vec3(0.2, 0.25, 0.3), vec3(0.55, 0.4, 0.25), fract(rid * 17.0)), frame);
+      alb = mix(alb, vec3(0.36, 0.26, 0.18), step(hp.y, 0.8) * step(abs(hp.x - size.x * 0.8), 0.7) * (1.0 - door));
+    }
+  } else if (xw > 0.5) {
+    alb = paint * 0.86;
+    if (shop < 0.5 && office < 0.5) {
+      // A wardrobe or shelf unit against one side wall.
+      float side = slope.x > 0.0 ? 1.0 : 0.0;
+      alb = mix(alb, vec3(0.33, 0.25, 0.18), step(0.55, fract(rid * 9.1 + side * 0.5)) * step(tz, depth * 0.55) * step(hp.y, 1.9));
+    }
+  } else if (floorHit > 0.5) {
+    vec3 wood = mix(vec3(0.42, 0.3, 0.2), vec3(0.52, 0.39, 0.26), fract(rid * 23.0));
+    float board = smoothstep(0.02, 0.07, fract(hp.x / 0.14 + floor(tz / 1.2) * 0.37));
+    vec3 carpet = mix(vec3(0.34, 0.33, 0.32), vec3(0.28, 0.31, 0.36), fract(rid * 31.0));
+    vec3 tile = mix(vec3(0.72, 0.7, 0.66), vec3(0.6, 0.59, 0.57), step(0.5, fract(rid * 41.0)));
+    float grout = smoothstep(0.0, 0.04, min(min(fract(hp.x / 0.6), 1.0 - fract(hp.x / 0.6)), min(fract(tz / 0.6), 1.0 - fract(tz / 0.6))));
+    alb = mix(wood * (0.8 + 0.2 * board), carpet, office);
+    if (shop > 0.5) alb = tile * (0.82 + 0.18 * grout);
+  } else if (ceilHit > 0.5) {
+    alb = vec3(0.86, 0.85, 0.82);
+    if (office > 0.5) {
+      vec2 lf = abs(fract(vec2(hp.x / 1.8, tz / 2.4)) - 0.5);
+      lamp = step(lf.x, 0.17) * step(lf.y, 0.3);
+    } else if (shop > 0.5) {
+      lamp = smoothstep(0.13, 0.08, length(fract(vec2(hp.x / 1.3, tz / 1.6)) - 0.5));
+    } else {
+      lamp = smoothstep(0.2, 0.14, length(fract(vec2(hp.x / 2.2, tz / 2.2) + rid) - 0.5));
+    }
+  }
+  // Daylight falls off with depth from the window.
+  float fall = mix(1.0, 0.42, clamp(tz / depth, 0.0, 1.0));
+  lamp *= fall;
+  return alb * fall;
+}
 `;
 
 const FACADE_FRAG_COLOR = /* glsl */`
@@ -660,9 +766,11 @@ float wdRough = 0.88;
 float wdRelief = 0.0;
 float wdGlass = 0.0;
 vec3 wdEmis = vec3(0.0);
-// Shared per-pixel facade outputs (used by later chunks in main()).
 float wdBaseGrime = 0.0;
 float wdSeed = floor(vFacade.z * 16.0 + 0.5) / 16.0;
+vec3 wdRevealN = vec3(0.0);
+float wdRevealMix = 0.0;
+wdCanyonMix = 0.0;
 
 if (wdWall > 0.5) {
   float wdU = vFacade.x;
@@ -705,11 +813,11 @@ if (wdWall > 0.5) {
     vec2 bf = vec2(fract(bu), fract(wdV / bh));
     vec2 bw = vec2(fwidth(bu), fwidth(wdV / bh));
     float dFade = 1.0 - smoothstep(0.16, 0.52, max(bw.x, bw.y));
-    float face = smoothstep(0.03, 0.085, min(bf.x, 1.0 - bf.x)) * smoothstep(0.06, 0.16, min(bf.y, 1.0 - bf.y));
+    float face = smoothstep(0.02, 0.06, min(bf.x, 1.0 - bf.x)) * smoothstep(0.05, 0.11, min(bf.y, 1.0 - bf.y));
     face = mix(0.86, face, dFade);
     float bvar = wdHash21(vec2(floor(bu), row) + wdSeed * 5.0);
     vec3 brick = wdBase * (0.88 + bvar * 0.2) * (0.94 + grain * 0.11);
-    vec3 mortar = mix(wdBase * 0.74, vec3(0.6, 0.58, 0.54), 0.32) * (0.92 + grain * 0.1);
+    vec3 mortar = mix(wdBase * 0.66, vec3(0.5, 0.48, 0.45), 0.24) * (0.92 + grain * 0.1);
     wallCol = mix(mortar, brick, face);
     wdJoint = (1.0 - face) * 0.5 * dFade;
   } else if (wdStyle < 2.5) { // GLASS curtain wall
@@ -759,8 +867,6 @@ if (wdWall > 0.5) {
   float xmin = 0.26, xmax = 0.74, ymin = 0.2, ymax = 0.8;
   float panesX = 2.0, panesY = 2.0;
   float frameW = 0.055;
-  float shuttersOn = 0.0; float shutterCol = 0.0;
-  float balconyStyle = 0.0;
 
   if (isShop > 0.5) {
     cellW = (wdStyle > 1.5 && wdStyle < 2.5) ? max(3.6, bayW * 1.9) : max(3.3, bayW * 1.38);
@@ -772,7 +878,7 @@ if (wdWall > 0.5) {
     xmax = wdShopStyle > 0.5 ? 0.965 : 0.94;
     ymin = wdShopStyle > 0.5 ? 0.07 : 0.12;
     ymax = wdShopStyle > 0.5 ? 0.88 : 0.71;
-    panesX = wdShopStyle > 0.5 ? 3.0 : 3.0;
+    panesX = 3.0;
     panesY = 1.0;
     frameW = 0.038;
   } else {
@@ -796,42 +902,130 @@ if (wdWall > 0.5) {
     frameW = wdShopStyle > 0.5 ? 0.022 : 0.03;
   }
 
-  // Anti-aliased window and surround masks in cell space.
-  vec2 fwC = vec2(fwidth(fx), fwidth(fy)) * 0.72 + 0.0006;
-  float aaX = fwC.x, aaY = fwC.y;
+  // Anti-aliased window opening in the wall plane. Derivatives come from the continuous wall coordinates so
+  // they stay valid across cell boundaries.
+  float aaX = fwidth(wdU / cellW) * 0.72 + 0.0006;
+  float aaY = fwidth(wdV / floorH) * 0.72 + 0.0006;
   // Collapse high-frequency facade detail into an averaged window pattern once a bay shrinks toward a few pixels —
   // this is what keeps distant towers clean instead of turning into shimmering moiré.
-  float detailFade = 1.0 - smoothstep(0.055, 0.17, max(fwC.x * 1.05, fwC.y * 1.45));
+  float detailFade = 1.0 - smoothstep(0.055, 0.17, max(aaX * 1.05, aaY * 1.45));
   float winMask = wdRect(fx, xmin, xmax, aaX) * wdRect(fy, ymin, ymax, aaY);
-  float outerMask = wdRect(fx, xmin - frameW, xmax + frameW, aaX) * wdRect(fy, ymin - frameW, ymax + frameW, aaY);
-  float frameBand = clamp(outerMask - winMask, 0.0, 1.0);
+
+  // ----------------------------- Parallax: reveals, frames, rooms -----------------------------
+  vec3 wdVv = normalize(vViewPosition);
+  vec3 wdNv = normalize(vNormal);
+  vec3 wdTv = normalize(vTanV - wdNv * dot(vTanV, wdNv));
+  vec3 wdBv = normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0));
+  float wdVz = max(dot(wdVv, wdNv), 0.09);
+  vec2 wdSlope = clamp(-vec2(dot(wdVv, wdTv), dot(wdVv, wdBv)) / wdVz, -5.0, 5.0);
+
+  float wdCurtain = (wdStyle > 1.5 && wdStyle < 2.5) ? 1.0 : 0.0;
+  float wdRevealD = (isShop > 0.5 ? 0.34 : mix(0.2, 0.05, wdCurtain)) * detailFade;
+  vec2 wdP0 = vec2(fx * cellW, fy * floorH);
+  vec2 wdOMin = vec2(xmin * cellW, ymin * floorH);
+  vec2 wdOMax = vec2(xmax * cellW, ymax * floorH);
+  vec2 wdS = wdSlope + vec2(wdSlope.x >= 0.0 ? 1e-4 : -1e-4, wdSlope.y >= 0.0 ? 1e-4 : -1e-4);
+  vec2 wdTEx = mix(wdOMin - wdP0, wdOMax - wdP0, step(0.0, wdS)) / wdS;
+  float wdZEx = min(wdTEx.x, wdTEx.y);
+  float wdReveal = clamp((wdRevealD - wdZEx) / max(fwidth(wdZEx), 1e-4) + 0.5, 0.0, 1.0) * step(0.002, wdRevealD);
+  wdRevealN = wdTEx.x < wdTEx.y ? -sign(wdSlope.x) * wdTv : -sign(wdSlope.y) * wdBv;
+  vec2 wdGp = wdP0 + wdSlope * wdRevealD;
+  vec2 gf = wdGp / vec2(cellW, floorH);
+
+  // Joinery on the recessed glass plane.
   float mullHalf = (isShop > 0.5 ? 0.045 : 0.06);
-  float paneU = (fx - xmin) / max(0.001, xmax - xmin) * panesX;
-  float paneV = (fy - ymin) / max(0.001, ymax - ymin) * panesY;
-  float mAAx = fwidth(paneU) * 0.75 + 0.002;
-  float mAAy = fwidth(paneV) * 0.75 + 0.002;
+  float paneU = (gf.x - xmin) / max(0.001, xmax - xmin) * panesX;
+  float paneV = (gf.y - ymin) / max(0.001, ymax - ymin) * panesY;
+  float mAAx = aaX * panesX / max(0.001, xmax - xmin) * 0.75 + 0.002;
+  float mAAy = aaY * panesY / max(0.001, ymax - ymin) * 0.75 + 0.002;
   float mullU = smoothstep(mullHalf - mAAx, mullHalf + mAAx, min(fract(paneU), 1.0 - fract(paneU)));
   float mullV = smoothstep(mullHalf - mAAy, mullHalf + mAAy, min(fract(paneV), 1.0 - fract(paneV)));
-  float paneMask = mullU * mullV;
-  float frameMask = clamp(frameBand + winMask * (1.0 - paneMask), 0.0, 1.0) * detailFade;
-  float glassMask = winMask * paneMask;
+  float inner = wdRect(gf.x, xmin + frameW, xmax - frameW, aaX) * wdRect(gf.y, ymin + frameW, ymax - frameW, aaY);
+  float paneMask = inner * mullU * mullV;
   // Distance LOD: instead of collapsing windows into a flat wall, blend to a simply-antialiased window rectangle.
-  // That keeps a soft, regular window grid on towers tens of metres away with zero shimmer or checkerboarding.
   float loWin = wdRect(fx, xmin + frameW * 1.4, xmax - frameW * 1.4, aaX * 1.9 + 0.003)
               * wdRect(fy, ymin + frameW * 1.4, ymax - frameW * 1.4, aaY * 1.9 + 0.003);
-  glassMask = mix(loWin, glassMask, detailFade);
+  paneMask = mix(loWin, paneMask, detailFade);
 
-  // Sills / lintels (not on curtain walls or ribbon offices).
+  // The room behind the glass.
+  float hv = wdHash21(vec2(cellX + wdSeed * 31.0, cellY + wdSeed * 17.3 + rs * 7.0));
+  float hv2 = wdHash21(vec2(cellX * 1.7 + wdSeed * 11.0, cellY * 1.3 + wdSeed * 5.0 + 4.0));
+  float rid = wdHash21(vec2(cellX * 3.1 + wdSeed * 17.0, cellY * 5.3 + wdSeed * 29.0));
+  float wdOffice = (wdStyle > 1.5 && wdStyle < 3.5) ? 1.0 : 0.0;
+  float wdRoomDepth = isShop > 0.5 ? 7.5 : mix(4.3, 10.0, wdOffice);
+  vec3 roomAlb = vec3(0.42);
+  float roomLamp = 0.0;
+  if (winMask * paneMask > 0.002) {
+    roomAlb = wdRoom(wdGp, wdSlope, vec2(cellW, floorH), wdRoomDepth, rid, isShop, wdOffice, roomLamp);
+    roomAlb = mix(vec3(0.42), roomAlb, detailFade);
+    roomLamp *= detailFade;
+  }
+
+  // Shopfront security grille (one bay in ten has the shutter down).
+  float shopShut = 0.0;
+  if (isShop > 0.5 && wdShopStyle < 0.5) shopShut = step(0.9, wdHash21(vec2(cellX * 1.9 + wdSeed * 13.0, 4.1)));
+
+  // Interior seen through the glass: dim daylight by day, lamps by night.
+  vec3 glassTint = mix(vec3(0.84, 0.92, 0.90), vec3(0.72, 0.84, 0.93), wdCurtain);
+  float dayIn = mix(0.09, 0.02, uNight) * mix(1.0, 0.8 + hv2 * 0.4, detailFade);
+  vec3 interior = roomAlb * glassTint * dayIn;
+  float lampOn;
+  vec3 lampCol;
+  if (isShop > 0.5) {
+    lampOn = step(0.16, hv) * (1.0 - shopShut * 0.95);
+    lampCol = mix(vec3(1.0, 0.86, 0.66), vec3(0.86, 0.93, 1.0), step(0.62, hv2));
+  } else if (wdCurtain > 0.5) {
+    float grp = wdHash21(vec2(cellY * 0.71 + wdSeed * 5.0, floor(wdU / 9.0) + wdSeed * 3.0));
+    lampOn = step(0.7, grp) * step(0.3, hv);
+    lampCol = mix(vec3(0.82, 0.9, 1.0), vec3(1.0, 0.82, 0.6), step(0.55, hv));
+  } else {
+    lampOn = step(0.5, wdHash21(vec2(cellX * 1.37 + wdSeed * 19.0, cellY * 2.11 + wdSeed * 7.0)));
+    lampCol = mix(vec3(1.0, 0.74, 0.46), vec3(1.0, 0.88, 0.7), hv2);
+  }
+  vec3 roomEmis = roomAlb * lampCol * (0.5 + 1.9 * roomLamp) * lampOn * mix(0.07, 1.0, uNight) * uWinGlow;
+
+  // Roller blinds on the glass plane (not on curtain walls).
+  float blindAmt = 0.0;
+  if (isShop < 0.5 && wdCurtain < 0.5) {
+    float blindRand = step(0.52, hv2) * detailFade;
+    float cover = 0.34 + step(0.6, hv) * 0.24;
+    float blindTop = ymax - cover * (ymax - ymin);
+    blindAmt = smoothstep(blindTop - 0.02, blindTop + 0.02, gf.y) * blindRand;
+  }
+
+  // Glass: a dark specular base (its reflectance comes from the environment) plus the interior as emission.
+  // Clear float glass reflects ~6-8% head-on and turns mirror-like at grazing angles; coated curtain walls ~30-40%.
+  vec3 specBase = mix(vec3(0.13, 0.14, 0.15), vec3(0.36, 0.48, 0.6), wdCurtain) * mix(1.0, 0.8 + hv * 0.4, detailFade);
+  float glassMetal = mix(0.25, 0.72, wdCurtain);
+  float glassRough = 0.045;
+  vec3 openDiff = mix(wdFrameCol * (0.86 + grain * 0.12), specBase, paneMask);
+  float openMetal = glassMetal * paneMask;
+  float openRough = mix(0.62, glassRough, paneMask);
+  openDiff = mix(openDiff, vec3(0.72, 0.7, 0.64) * (0.82 + hv * 0.3), blindAmt * paneMask);
+  openMetal *= 1.0 - blindAmt;
+  openRough = mix(openRough, 0.82, blindAmt * paneMask);
+  if (isShop > 0.5 && shopShut > 0.5) {
+    float slat = 0.72 + 0.28 * smoothstep(0.3, 0.5, abs(fract(gf.y * 38.0) - 0.5));
+    vec3 grilleCol = mix(vec3(0.3, 0.33, 0.37), vec3(0.5, 0.52, 0.54), hv * 0.55) * slat;
+    openDiff = mix(openDiff, grilleCol, paneMask * detailFade * 0.96);
+    openMetal = mix(openMetal, 0.34, paneMask * detailFade);
+    openRough = mix(openRough, 0.56, paneMask * detailFade);
+  }
+  // Window reveals: the masonry thickness around the opening, shaded by how deep the ray lands.
+  vec3 revealCol = wallCol * mix(0.92, 0.5, clamp(wdZEx / max(wdRevealD, 1e-3), 0.0, 1.0));
+  openDiff = mix(openDiff, revealCol, wdReveal);
+  openMetal *= 1.0 - wdReveal;
+  openRough = mix(openRough, 0.9, wdReveal);
+
+  // Sills / lintels on the wall plane (not on curtain walls or ribbon offices).
   float sillMask = 0.0;
   if (!(wdStyle > 1.5 && wdStyle < 3.5)) {
     float sw = (isShop > 0.5) ? 0.022 : 0.065;
     float sh = (isShop > 0.5) ? 0.018 : 0.036;
     sillMask = wdRect(fx, xmin - sw, xmax + sw, aaX) * wdRect(fy, ymin - sh, ymin + 0.005, aaY) * detailFade;
-    // subtle lintel
     float lintel = wdRect(fx, xmin - sw * 0.65, xmax + sw * 0.65, aaX) * wdRect(fy, ymax - 0.004, ymax + sh * 0.8, aaY) * detailFade;
-    frameMask = max(frameMask, lintel * 0.9);
+    wallCol = mix(wallCol, wdFrameCol * 0.92, lintel * 0.9);
   }
-  if (isShop > 0.5) sillMask = 0.0;
 
   // Shutters on stucco facades: outside each window, random per bay / floor.
   float shutterMask = 0.0;
@@ -847,108 +1041,29 @@ if (wdWall > 0.5) {
     shutterColV = mix(shutterColV, vec3(0.3, 0.39, 0.42), step(0.75, scHue));
   }
 
-  // ----------------------------- Glass, frames, shopfronts -----------------------------
-  float hv = wdHash21(vec2(cellX + wdSeed * 31.0, cellY + wdSeed * 17.3 + rs * 7.0));
-  float hv2 = wdHash21(vec2(cellX * 1.7 + wdSeed * 11.0, cellY * 1.3 + wdSeed * 5.0 + 4.0));
-  vec3 glassCol = mix(vec3(0.11, 0.145, 0.19), wdBase * 1.12, wdStyle > 1.5 && wdStyle < 2.5 ? 0.82 : 0.18);
-  // Fade per-pane tint jitter out as a bay shrinks below a few pixels, otherwise far towers shimmer like mosaic.
-  glassCol *= mix(0.98, 0.82 + hv2 * 0.34, detailFade);
-  float glassRough = 0.075;
-  float glassMetal = 0.74;
-
-  if (wdStyle > 1.5 && wdStyle < 2.5) {
-    // Individual curtain-wall panels vary in tint and mirror the sky.
-    glassCol = mix(glassCol, vec3(0.42, 0.56, 0.7) * (0.5 + wdBase.g * 1.8), mix(0.46, 0.36 + hv2 * 0.2, detailFade));
-    glassCol *= mix(1.0, 0.8 + hv * 0.42, detailFade);
-    glassRough = 0.055;
-    glassMetal = 0.88;
-  } else if (wdStyle > 2.5 && wdStyle < 3.5) {
-    glassCol = mix(glassCol, vec3(0.2, 0.27, 0.33), 0.34);
-    glassRough = 0.085; glassMetal = 0.68;
-  } else if (wdStyle < 1.5 || wdStyle > 6.5) {
-    glassCol = vec3(0.13, 0.17, 0.215) + wdBase * 0.1;
-    glassRough = 0.085; glassMetal = 0.72;
-  }
-
-  if (isShop > 0.5) glassCol *= mix(0.58, 1.1, smoothstep(0.0, 0.9, fy));
-  if (isShop > 0.5 && wdShopStyle < 0.5) {
-    // Faint window displays: a lit plinth band and brighter back-wall glow behind the glass.
-    float disp = smoothstep(0.06, 0.14, fy) * (1.0 - smoothstep(0.26, 0.4, fy)) * smoothstep(0.2, 0.85, hv2) * detailFade;
-    glassCol = mix(glassCol, vec3(0.6, 0.43, 0.26) * (0.55 + hv2 * 0.65), disp * 0.42);
-    glassCol += vec3(0.06, 0.05, 0.038) * smoothstep(0.5, 0.7, fy) * (0.4 + hv2) * detailFade;
-  }
-
-  // Interior blinds / curtains (daytime) — a roller shade covering the top part of some windows.
-  float blindAmt = 0.0;
-  if (isShop < 0.5 && !(wdStyle > 1.5 && wdStyle < 2.5)) {
-    float blindRand = step(0.52, hv2) * detailFade;
-    float cover = 0.34 + step(0.6, hv) * 0.24;
-    blindAmt = smoothstep(1.0 - cover - 0.025, 1.0 - cover + 0.025, fy) * blindRand;
-    glassCol = mix(glassCol, vec3(0.42, 0.4, 0.36) * (0.72 + hv * 0.4), blindAmt * 0.8);
-    glassMetal *= 1.0 - blindAmt * 0.78;
-    glassRough = mix(glassRough, 0.75, blindAmt);
-  }
-
-  // Shopfront signage + striped awning.
-  vec3 shopSignCol = vec3(0.5, 0.14, 0.15);
+  // ----------------------------- Shopfront signage -----------------------------
   float signMask = 0.0;
-  float awnMask = 0.0;
-  float shopShut = 0.0;
+  float signBandH = clamp(0.92 * cellW / 6.0 / gH, 0.085, 0.2);
+  float signY0 = 0.915 - signBandH;
+  vec2 signCellUv = vec2(clamp((fx - 0.04) / 0.92, 0.0, 1.0), clamp((fy - signY0) / signBandH, 0.0, 1.0));
+  float signIdx = floor(wdHash21(vec2(cellX * 1.31 + wdSeed * 17.0, 3.7)) * uShopGrid.x * uShopGrid.y);
+  vec2 signAtlasUv = vec2(
+    (mod(signIdx, uShopGrid.x) + signCellUv.x) / uShopGrid.x,
+    1.0 - (floor(signIdx / uShopGrid.x) + 1.0 - signCellUv.y) / uShopGrid.y
+  );
+  vec3 signTex = texture2D(uShopAtlas, signAtlasUv).rgb;
+  vec3 shopSignCol = signTex;
   if (isShop > 0.5 && wdShopStyle < 0.5) {
-    // One in ten shop bays has its roller security grille pulled down.
-    shopShut = step(0.9, wdHash21(vec2(cellX * 1.9 + wdSeed * 13.0, 4.1)));
-  }
-  float shopAwn = 0.0;
-  if (isShop > 0.5) {
-    float hs = hv;
-    shopSignCol = hs < 0.25 ? uShopA : hs < 0.5 ? uShopB : hs < 0.75 ? uShopC : uShopD;
-    if (wdShopStyle < 0.5) {
-      signMask = wdRect(fx, 0.04, 0.96, aaX) * wdRect(fy, 0.78, 0.9, aaY) * detailFade;
-      // Only some frontages carry a fabric awning — a whole street of striped awnings read as a carnival.
-      shopAwn = step(0.56, wdHash21(vec2(cellX * 3.1 + wdSeed * 7.0, 8.3)));
-      float awnDepth = 0.038 + shopAwn * 0.018;
-      awnMask = wdRect(fx, 0.015, 0.985, aaX) * wdRect(fy, 0.732 - awnDepth, 0.732, aaY) * detailFade * shopAwn;
-      // shop door: one darker bay segment
-      float doorM = wdRect(fx, 0.035, 0.13, aaX) * wdRect(fy, 0.04, 0.74, aaY);
-      glassCol = mix(glassCol, vec3(0.06, 0.075, 0.085) * (0.7 + hv2 * 0.5), doorM * 0.84);
-      glassMask *= 1.0 - doorM * 0.25 * detailFade;
-    }
+    signMask = wdRect(fx, 0.04, 0.96, aaX) * wdRect(fy, signY0, 0.915, aaY) * detailFade;
   }
 
-  // Main wall composite.
+  // ----------------------------- Main wall composite -----------------------------
   vec3 finalWall = wallCol;
-  // Sills under windows.
   finalWall = mix(finalWall, wdSillCol * (0.94 + grain * 0.1), sillMask);
-  // Frames / mullions.
-  finalWall = mix(finalWall, wdFrameCol * (0.86 + grain * 0.12), frameMask * 0.93);
-  // Glass.
-  vec3 colMix = mix(finalWall, glassCol * (0.58 + hv * 0.12), glassMask);
-  // Shutters sit over wall (and a little over frame).
+  vec3 colMix = mix(finalWall, openDiff, winMask);
   colMix = mix(colMix, shutterColV * (0.82 + grain * 0.25), shutterMask * 0.92);
-  if (isShop > 0.5 && shopShut > 0.5) {
-    float slat = 0.72 + 0.28 * smoothstep(0.3, 0.5, abs(fract(fy * 38.0) - 0.5));
-    vec3 grilleCol = mix(vec3(0.3, 0.33, 0.37), vec3(0.5, 0.52, 0.54), hv * 0.55) * slat;
-    colMix = mix(colMix, grilleCol, clamp(glassMask, 0.0, 1.0) * detailFade * 0.96);
-  }
-
-  // Ground-floor signage & awnings.
-  if (isShop > 0.5 && wdShopStyle < 0.5) {
-    // Signboard: a muted fascia with a single line of chunky, word-like lettering blocks (no glitter noise).
-    vec3 signCol = shopSignCol * (0.84 + grain * 0.14);
-    float wordX = (fx - 0.1) / 0.8;
-    float letterCell = floor(wordX * 8.0);
-    float letterRand = wdHash21(vec2(letterCell + cellX * 13.0, wdSeed * 31.0 + cellX * 3.0));
-    float letterOn = step(0.24, letterRand) * step(letterCell, 7.0);
-    float letterBox = wdRect(fract(wordX * 8.0), 0.2, 0.8, aaX * 8.0) * wdRect(fy, 0.822, 0.862, aaY);
-    float letters = letterOn * letterBox * detailFade;
-    signCol = mix(signCol, vec3(0.9, 0.87, 0.8), letters * 0.78);
-    colMix = mix(colMix, signCol, signMask);
-    // Striped fabric awning, slightly darker at the hanging valance.
-    float stripe = smoothstep(0.46, 0.54, fract(fx * 9.0));
-    vec3 awnCol = mix(shopSignCol * 0.86 + vec3(0.02), vec3(0.86, 0.82, 0.74), stripe * 0.58);
-    awnCol *= 0.84 + smoothstep(0.732 - 0.056, 0.732, fy) * 0.18;
-    colMix = mix(colMix, awnCol, awnMask * 0.92);
-  }
+  // Signboard: a fascia carrying the shop's name from the sign atlas.
+  colMix = mix(colMix, signTex * (0.9 + grain * 0.12), signMask);
 
   // Balconies (wrought iron): full-width at classic French floors, smaller rails elsewhere.
   float balconyMask = 0.0;
@@ -974,69 +1089,83 @@ if (wdWall > 0.5) {
   diffuseColor.rgb = colMix;
 
   // Glass / metal / roughness computation.
-  wdGlass = glassMask * (1.0 - shutterMask * 0.75);
-  wdMetal = mix(wdMetal, glassMetal, wdGlass);
-  wdRough = mix(wdRough, glassRough, wdGlass);
-  wdRough = mix(wdRough, 0.62, frameMask * 0.7);
+  float openAmt = winMask * (1.0 - wdReveal);
+  wdGlass = openAmt * paneMask * (1.0 - blindAmt);
+  wdMetal = mix(wdMetal, openMetal, winMask);
+  wdRough = mix(wdRough, openRough, winMask);
   wdRough = mix(wdRough, 0.78, shutterMask);
   wdRough = mix(wdRough, 0.66, signMask);
-  wdRough = mix(wdRough, 0.84, awnMask);
-  wdMetal = mix(wdMetal, 0.34, clamp(glassMask, 0.0, 1.0) * shopShut * detailFade);
-  wdRough = mix(wdRough, 0.56, clamp(glassMask, 0.0, 1.0) * shopShut * detailFade);
   if (wdStyle > 5.9 && wdStyle < 6.5) wdMetal = max(wdMetal, 0.26);
+  wdRevealMix = wdReveal * winMask;
+  wdCanyonMix = wdGlass * uCanyonAmt;
 
-  // Shadow line under sills and cornice-like band at floor lines for depth.
+  // Interior light: daylight-lit room plus lamps.
+  wdEmis += (interior * (1.0 - blindAmt) + roomEmis) * openAmt * paneMask * (1.0 - shopShut * detailFade);
+  // Backlit shop signs at night.
+  wdEmis += signTex * signMask * uNight * 0.6;
+
+  // Shadow line under sills for depth.
   float sillShadow = wdRect(fx, xmin - 0.05, xmax + 0.10, aaX) * wdRect(fy, ymin - 0.078, ymin - 0.036, aaY) * detailFade;
   diffuseColor.rgb *= 1.0 - clamp(sillShadow - sillMask, 0.0, 1.0) * 0.32;
 
   // Relief for the bump-normal pass (positive = proud of wall, negative = recessed). Wall masonry relief is
-  // masked out beneath glass and frames — otherwise distant brick courses would shimmer like glitter through
+  // masked out beneath glass and joinery — otherwise distant brick courses would shimmer like glitter through
   // the low-roughness window reflections.
-  wdRelief = -wdJoint * 0.9 * (1.0 - clamp(wdGlass, 0.0, 1.0)) * (1.0 - clamp(frameMask, 0.0, 1.0));
-  wdRelief += frameMask * 0.5 + sillMask * 0.9;
-  wdRelief += shutterMask * 0.42;
-  wdRelief += signMask * 0.8 + awnMask * 1.25;
-  wdRelief -= clamp(wdGlass, 0.0, 1.0) * 0.32 * detailFade;
-  wdRelief += balconyMask * 0.33;
+  wdRelief = -wdJoint * 0.9 * (1.0 - winMask) * (1.0 - clamp(shutterMask + signMask, 0.0, 1.0));
+  wdRelief += sillMask * 0.9 + shutterMask * 0.42 + signMask * 0.8 + balconyMask * 0.33;
   wdRelief *= detailFade;
 
   // Snow catches on sills and ledges.
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.96), uSnow * 0.35 * (sillMask + frameMask * 0.25) * (1.0 - wdGlass));
-
-  // ----------------------------- Night interior glow -----------------------------
-  float litRand = wdHash21(vec2(cellX * 1.37 + wdSeed * 19.0, cellY * 2.11 + wdSeed * 7.0 + floor(wdU / 0.7) * 0.17));
-  float litThreshold = (wdStyle > 1.5 && wdStyle < 2.5) ? 0.62 : (isShop > 0.5 ? 0.28 : 0.54);
-  float lit = step(litThreshold, litRand);
-  vec3 warmCol = mix(vec3(1.0, 0.32, 0.1), vec3(1.0, 0.56, 0.27), hv2);
-  if (wdStyle > 1.5 && wdStyle < 2.5) {
-    warmCol = mix(vec3(0.48, 0.64, 1.0), vec3(1.0, 0.64, 0.38), step(0.58, hv));
-  }
-  if (isShop > 0.5 && wdShopStyle < 0.5) {
-    warmCol = mix(vec3(1.0, 0.4, 0.15), vec3(0.55, 0.72, 1.0), step(0.7, hv2));
-    lit = step(0.24, hv);
-  }
-  float interiorShape = (isShop > 0.5)
-    ? (0.4 + 0.34 * smoothstep(0.05, 0.5, fy)) * (0.76 + 0.24 * smoothstep(0.25, 0.45, fract(fy * 5.0 + cellX * 0.37)))
-    : (0.62 + 0.3 * smoothstep(0.0, 0.72, fy)) * (0.65 + 0.35 * hv2);
-  if (wdStyle > 1.5 && wdStyle < 2.5) {
-    // Curtain wall: grouped lit floors / offices, panel-level variation.
-    float grp = wdHash21(vec2(cellY * 0.71 + wdSeed * 5.0, floor(wdU / 9.0) + wdSeed * 3.0));
-    lit = step(0.74, grp) * step(0.34, hv);
-    interiorShape = 0.52 + 0.3 * smoothstep(0.0, 0.8, fy);
-  }
-  float shutBlock = (isShop > 0.5) ? (1.0 - shopShut * 0.94) : 1.0;
-  wdEmis += warmCol * lit * wdGlass * interiorShape * (0.86 + hv2 * 0.24) * (1.0 - blindAmt * 0.35) * shutBlock * uNight * uWinGlow;
-  // Shop sign glow.
-  wdEmis += shopSignCol * signMask * uNight * 0.26 * step(0.35, hv + 0.3);
-  // Very faint interior light visible on glass even in daytime overcast / dusk.
-  wdEmis += warmCol * lit * wdGlass * 0.018 * uWinGlow * (1.0 - uNight);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.96), uSnow * 0.35 * (sillMask + winMask * wdReveal * 0.5) * (1.0 - wdGlass));
 } else {
-  // ----------------------------- Roof materials -----------------------------
+  // ----------------------------- Roofs and facade detail geometry -----------------------------
+  float dk = floor(vBldg.w + 0.5);
   float roofKind = floor(vFacade.w + 0.5);
   vec3 rc = diffuseColor.rgb;
   vec2 rp = vWPos.xz;
   float rn = wdFbm2(rp * 0.55 + 3.1);
-  if (roofKind > 0.5 && roofKind < 1.5) {
+  if (dk > 0.5) {
+    if (dk < 1.5) {
+      // Awning fabric: vAux.x = metres across the awning, vAux.y = 0 at the wall .. 1 at the front edge.
+      float stripe = smoothstep(0.44, 0.56, abs(fract(vAux.x * 1.55) - 0.5) * 2.0);
+      vec3 cream = vec3(0.86, 0.82, 0.74);
+      rc = mix(rc, cream, stripe * 0.62) * (0.9 + 0.14 * wdNoise2(vAux * vec2(9.0, 30.0)));
+      rc *= mix(1.0, 0.8, smoothstep(0.82, 1.0, vAux.y));
+      wdRough = 0.86; wdMetal = 0.0;
+      wdRelief = stripe * 0.12;
+    } else if (dk < 2.5) {
+      // Sign face: vAux = atlas uv.
+      rc = texture2D(uShopAtlas, vAux).rgb * 0.92;
+      wdRough = 0.55; wdMetal = 0.0;
+      wdEmis += rc * uNight * 0.75;
+    } else if (dk < 3.5) {
+      // Painted metal plant: vAux.x = metres across the unit (vent louvres).
+      float louvre = smoothstep(0.3, 0.5, abs(fract(vAux.x * 9.0) - 0.5));
+      rc *= 0.8 + 0.2 * louvre;
+      wdRough = 0.5; wdMetal = 0.62;
+      wdRelief = louvre * 0.3;
+    } else if (dk < 4.5) {
+      // Parapet / plain masonry: wall colour with rain streaks, no openings.
+      float st = wdFbm2(vec2(vWPos.x + vWPos.z, vWPos.y * 0.22) * 0.9);
+      rc *= (0.9 + rn * 0.14) * (0.92 + st * 0.14);
+      rc *= mix(0.8, 1.0, smoothstep(0.0, 0.5, vWPos.y - floor(vWPos.y / 3.0) * 3.0));
+      wdRough = 0.9; wdMetal = 0.0;
+    } else if (dk < 5.5) {
+      // Ironwork (fire escapes, balcony rails).
+      wdRough = 0.55; wdMetal = 0.7;
+      rc *= 0.9 + rn * 0.2;
+    } else if (dk < 6.5) {
+      // Photovoltaic panel: vAux = panel uv.
+      vec2 cell = abs(fract(vAux * vec2(6.0, 10.0)) - 0.5);
+      float grid = smoothstep(0.42, 0.48, max(cell.x, cell.y));
+      rc = mix(rc, vec3(0.55, 0.57, 0.6), grid);
+      wdRough = 0.12; wdMetal = 0.5;
+    } else {
+      // Small light fitting: dark by day, glowing at night.
+      wdRough = 0.4; wdMetal = 0.1;
+      wdEmis += rc * uNight * 3.2;
+    }
+  } else if (roofKind > 0.5 && roofKind < 1.5) {
     // Standing-seam zinc / painted metal.
     float rib = 0.5 + 0.5 * sin(rp.x * 26.0 + rp.y * 3.0);
     float seam = smoothstep(0.42, 0.5, abs(fract(rp.x * 0.8 + rp.y * 0.03) - 0.5));
@@ -1079,25 +1208,36 @@ if (wdWall > 0.5) {
     wdRough = 0.93; wdMetal = 0.0;
   }
   diffuseColor.rgb = rc;
-  // Snow blanket.
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.97) * (0.93 + rn * 0.12), uSnow * 0.88);
-  wdRough = mix(wdRough, 0.82, uSnow);
+  if (dk < 2.5 || dk > 4.5) {
+    // Snow blanket (not on fabric, signs, masonry or ironwork).
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.97) * (0.93 + rn * 0.12), uSnow * (dk > 0.5 ? 0.55 : 0.88));
+    wdRough = mix(wdRough, 0.82, uSnow);
+  }
 }
 `;
 
 const FACADE_FRAG_NORMAL = /* glsl */`
 #include <normal_fragment_maps>
-if (wdWall > 0.5) {
+{
   vec3 wdN = normalize(normal);
-  vec3 wdT = vTanV - wdN * dot(vTanV, wdN);
-  float tl = dot(wdT, wdT);
-  if (tl > 1e-5) {
-    wdT *= inversesqrt(tl);
-    vec3 wdB = normalize(cross(wdN, wdT));
-    float dhx = dFdx(wdRelief);
-    float dhy = dFdy(wdRelief);
-    normal = normalize(wdN + wdT * (-dhx) * uBump + wdB * dhy * uBump);
+  if (wdRevealMix > 0.5) {
+    normal = normalize(wdRevealN);
+  } else if (wdWall > 0.5) {
+    vec3 wdT = vTanV - wdN * dot(vTanV, wdN);
+    float tl = dot(wdT, wdT);
+    if (tl > 1e-5) {
+      wdT *= inversesqrt(tl);
+      vec3 wdB = normalize(cross(wdN, wdT));
+      float dhx = dFdx(wdRelief);
+      float dhy = dFdy(wdRelief);
+      normal = normalize(wdN + wdT * (-dhx) * uBump + wdB * dhy * uBump);
+    }
   }
+  // Geometric specular anti-aliasing: widen the lobe where the shading normal varies faster than a pixel.
+  vec3 wdNdx = dFdx(normal);
+  vec3 wdNdy = dFdy(normal);
+  float wdVar = min(0.5 * (dot(wdNdx, wdNdx) + dot(wdNdy, wdNdy)), 0.25);
+  roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + min(2.0 * wdVar, 0.2), 0.0, 1.0));
 }
 `;
 
@@ -1177,8 +1317,13 @@ export class CityScene {
     uShopB: { value: new THREE.Color('#1f4e4b') },
     uShopC: { value: new THREE.Color('#b37b26') },
     uShopD: { value: new THREE.Color('#2e3f5c') },
+    uShopAtlas: { value: null as THREE.Texture | null },
+    uShopGrid: { value: new THREE.Vector2(SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS) },
+    uCanyon: { value: new THREE.Color(0.2, 0.19, 0.18) },
+    uCanyonAmt: { value: 0.85 },
   };
   private readonly skylineUniforms = { uNight: { value: 0 }, uWinGlow: { value: 1 } };
+  private shopAtlas: THREE.Texture | null = null;
 
   /** Hand-modelled landmark layer (see src/game/landmarks). */
   landmarkBatch: LandmarkBatch | null = null;
@@ -1201,6 +1346,17 @@ export class CityScene {
       const signs = this.arch.shopSigns;
       const keys = ['uShopA', 'uShopB', 'uShopC', 'uShopD'] as const;
       keys.forEach((k, i) => this.buildingUniforms[k].value.set(signs[i % Math.max(1, signs.length)] || '#5b5b5b'));
+      const atlas = makeShopSignAtlas(this.arch);
+      if (atlas) {
+        this.shopAtlas = atlas;
+        this.buildingUniforms.uShopAtlas.value = atlas;
+      } else {
+        const blank = new THREE.DataTexture(new Uint8Array([200, 190, 170, 255]), 1, 1, THREE.RGBAFormat);
+        blank.colorSpace = THREE.SRGBColorSpace;
+        blank.needsUpdate = true;
+        this.shopAtlas = blank;
+        this.buildingUniforms.uShopAtlas.value = blank;
+      }
     }
     // Resolve curated landmark anchors first so conflicting generic footprints can be skipped in buildBuildings().
     this.resolvedLandmarks = resolveCityLandmarks(world);
@@ -2161,7 +2317,7 @@ export class CityScene {
 
     const buildingGeo = makeColoredGeo(
       w.pos, w.norm, w.col, null,
-      { aFacade: { array: w.fac, size: 4 }, aBldg: { array: w.bld, size: 4 }, aTangent: { array: w.tan, size: 2 } },
+      { aFacade: { array: w.fac, size: 4 }, aBldg: { array: w.bld, size: 4 }, aTangent: { array: w.tan, size: 2 }, aAux: { array: w.aux, size: 2 } },
     );
     const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.65 });
     buildingMat.onBeforeCompile = (shader) => {
@@ -2175,9 +2331,14 @@ export class CityScene {
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = wdRough;`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor = wdMetal;`)
         .replace('#include <normal_fragment_maps>', FACADE_FRAG_NORMAL)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += wdEmis;`);
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += wdEmis;`)
+        // Street-canyon reflections: glass facing the far side of the street mirrors buildings, not open sky.
+        .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+          'return envMapColor.rgb * envMapIntensity;',
+          'return mix(envMapColor.rgb, uCanyon, wdCanyonMix * (1.0 - smoothstep(0.08, 0.6, reflectVec.y))) * envMapIntensity;',
+        ));
     };
-    buildingMat.customProgramCacheKey = () => 'worlddrive-buildings-v2';
+    buildingMat.customProgramCacheKey = () => 'worlddrive-buildings-v3';
     this.buildingMat = buildingMat;
     const buildingMesh = new THREE.Mesh(buildingGeo, buildingMat);
     buildingMesh.name = 'buildings';
@@ -2650,7 +2811,10 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     this.buildingUniforms.uSnow.value = snow ? 1 : 0;
     this.buildingUniforms.uWinGlow.value = day ? 1.0 : condition === 'thunder' ? 0.95 : 0.82;
     this.buildingMat.roughness = 1.0;
-    this.buildingMat.envMapIntensity = wet ? 2.1 : day ? 1.65 : 1.05;
+    this.buildingMat.envMapIntensity = wet ? 1.5 : day ? 1.0 : 1.0;
+    // What glass mirrors at street level: the far side of the street, sunlit by day and lamp-lit by night.
+    const canyon = day ? (wet ? 0.15 : 0.2) : 0.022;
+    this.buildingUniforms.uCanyon.value.setRGB(canyon * 1.04, canyon, canyon * 0.94);
     this.skylineUniforms.uNight.value = day ? 0 : 1;
     this.skylineUniforms.uWinGlow.value = 1.0;
 
@@ -2688,6 +2852,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     for (const g of geos) g.dispose();
     for (const m of mats) m.dispose();
     this.groundTextures.map.dispose(); this.groundTextures.normalMap.dispose(); this.groundTextures.roughnessMap.dispose();
+    this.shopAtlas?.dispose();
   }
 }
 
