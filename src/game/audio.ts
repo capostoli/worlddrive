@@ -98,7 +98,8 @@ const ENGINE_LEVEL = { gain: 0.3, base: 0.4, rpm: 0.13, load: 0.6 };
 /* ------------------------------- Mix levels ------------------------------- */
 
 const MASTER = 0.9;
-const LVL = { road: 0.24, cobble: 0.2, gravel: 0.17, wind: 0.38, skid: 1.9, rain: 0.25, city: 0.18, crickets: 0.012, tail: 0.06 };
+// Measured against the engine at cruise (≈ -24 dBFS RMS): the city bed and the rain bed sit 12-20 dB under it.
+const LVL = { road: 0.24, cobble: 0.2, gravel: 0.17, wind: 0.38, skid: 1.9, rain: 0.1, city: 0.18, crickets: 0.075, tail: 0.06 };
 const COMP = { threshold: -18, knee: 10, ratio: 8, attack: 0.003, release: 0.18 };
 
 /* ------------------------------- Offline DSP helpers ------------------------------- */
@@ -541,10 +542,10 @@ export class AudioEngine {
     const v = Math.abs(relativeSpeedMs);
     if (!(v >= 1.5)) return;
     this.lastPass = t;
-    const dur = clamp((2.6 * d) / v + 0.55, 0.7, 3.6);
+    const dur = clamp((2.6 * d) / v + 0.9, 1.7, 3.2);
     const tc = dur * 0.46; // closest approach
     const wdt = dur * 0.2;
-    const peak = (heavy ? 0.34 : 0.24) * (9 / (d + 7)) * (0.55 + 0.45 * Math.min(1, v / 22));
+    const peak = (heavy ? 0.75 : 0.53) * (9 / (d + 7)) * (0.55 + 0.45 * Math.min(1, v / 22));
     const doppler = Math.min(0.18, (1.7 * v) / 343);
     const N = 14;
     try {
@@ -612,7 +613,7 @@ export class AudioEngine {
       const d = Number.isFinite(distanceM) ? clamp(distanceM, 2, 500) : 60;
       const level = 0.26 / (1 + Math.pow(d / 16, 1.4));
       const air = clamp(1 - d / 380, 0.12, 1); // air absorption
-      const spec = kind === 'car' ? { f: [418, 526], dur: [0.2, 0.55] } : kind === 'truck' ? { f: [311, 371], dur: [0.45, 0.95] } : { f: [156, 196], dur: [0.7, 1.5] };
+      const spec = kind === 'car' ? { f: [418, 526], dur: [0.3, 0.55] } : kind === 'truck' ? { f: [311, 371], dur: [0.45, 0.95] } : { f: [156, 196], dur: [0.7, 1.5] };
       const dur = lerp(spec.dur[0], spec.dur[1], Math.random());
       const env = ctx.createGain();
       env.gain.setValueAtTime(0, t);
@@ -1312,7 +1313,7 @@ export class AudioEngine {
       if (this.humGain && this.murmurGain && this.humDepth && this.murmurDepth) {
         // gain = base * (1 + depth * ctrl): the depth gains must track the base level, since AudioParams add up
         const hum = LVL.city * (0.25 + 0.75 * city) * (a.night ? 0.7 : 1);
-        const murmur = LVL.city * 0.72 * city * (a.night ? 0.15 : 1);
+        const murmur = LVL.city * 0.58 * city * (a.night ? 0.15 : 1);
         this.humGain.gain.setTargetAtTime(hum, t, 0.8);
         this.humDepth.gain.setTargetAtTime(hum * 0.45, t, 0.8);
         this.murmurGain.gain.setTargetAtTime(murmur, t, 0.8);
