@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CityWorld, Road } from './world';
 import type { SignalController } from './streetFurniture';
 import { sidewalkWidthFor, sidewalkYFor, roadSurfaceY } from './streetFurniture';
@@ -7,7 +8,6 @@ import { getCityArch } from './cityStyle';
 import {
   HIP_Y, HIP_Z, SHOULDER_Y, SHOULDER_Z,
   bodyCoatGeometry, bodyTeeGeometry, bodyDressGeometry,
-  legTrouserGeometry, legBareGeometry, armSleeveGeometry, armBareGeometry,
   hairGeometry, hatGeometry, bagGeometry,
   makePeopleMaterial, makePartMesh, setPalette, setPartScale, commitLook, disposePartMesh,
   type PartMesh,
@@ -45,6 +45,39 @@ const FAR = 110;
 const RECYCLE = 134;
 /** Person-to-person spacing inside a crowd. */
 const CROWD_GAP = 0.62;
+
+// Four meshes, grouped by bone rather than clothing. The per-person palette
+// defines sleeve and trouser lengths, so articulation needs no extra draws.
+const THIGH = 0.43;
+const UPPER_ARM = 0.30;
+
+function tinted(g: THREE.BufferGeometry, slot: number): THREE.BufferGeometry {
+  const count = g.attributes.position.count;
+  g.deleteAttribute('uv');
+  g.setAttribute('slot', new THREE.BufferAttribute(new Float32Array(count).fill(slot), 1));
+  g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(count), 1));
+  return g;
+}
+
+function assembled(...parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const mesh = mergeGeometries(parts, false);
+  for (const part of parts) part.dispose();
+  if (!mesh) throw new Error('Invalid pedestrian geometry');
+  return mesh;
+}
+
+// Rings from the lower tip upward, with rounded ends overlapping at each pivot.
+function tapered(profile: number[][], slot = 0): THREE.BufferGeometry {
+  return tinted(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 6), slot);
+}
+
+function face(body: THREE.BufferGeometry): THREE.BufferGeometry {
+  const nose = tinted(new THREE.OctahedronGeometry(.022).translate(.108, 1.595, 0), 1);
+  // Octahedra have no index. Supply one to match the indexed body.
+  nose.setIndex(Array.from({ length: nose.attributes.position.count }, (_, i) => i));
+  const eye = (z: number) => tinted(new THREE.BoxGeometry(.009, .011, .021).translate(.103, 1.62, z), 2);
+  return assembled(body, nose, eye(.034), eye(-.034));
+}
 
 interface Run {
   pts: Float32Array;
@@ -109,6 +142,9 @@ class Person {
   // crossing
   gap: Gap | null = null;
   gapFwd = true;
+  // Distance along the crossing, independent of the lateral passing offset.
+  crossed = 0;
+  stopped = false;
   waitT = 0;
   okT = 0;
   sigT = 0;
@@ -242,6 +278,8 @@ export class PedestrianSystem {
   private pvx = 0;
   private pvy = 0;
 
+  private readonly thighs = [new THREE.Matrix4(), new THREE.Matrix4()];
+  private readonly shins = [new THREE.Matrix4(), new THREE.Matrix4()];
   private readonly mRoot = new THREE.Matrix4();
   private readonly mBody = new THREE.Matrix4();
   private readonly mLimb = new THREE.Matrix4();
@@ -266,17 +304,24 @@ export class PedestrianSystem {
     const cap = Math.max(1, this.total);
     this.material = makePeopleMaterial();
     this.bodies = [
-      makePartMesh(bodyCoatGeometry(), this.material, cap, true),
-      makePartMesh(bodyTeeGeometry(), this.material, cap, true),
-      makePartMesh(bodyDressGeometry(), this.material, cap, true),
+      makePartMesh(face(bodyCoatGeometry()), this.material, cap, true),
+      makePartMesh(face(bodyTeeGeometry()), this.material, cap, true),
+      makePartMesh(face(bodyDressGeometry()), this.material, cap, true),
     ];
     this.legs = [
-      makePartMesh(legTrouserGeometry(), this.material, cap * 2, true),
-      makePartMesh(legBareGeometry(), this.material, cap * 2, true),
+      makePartMesh(tapered([[0, -.48], [.067, -.43], [.094, -.1], [.081, 0], [0, .04]]), this.material, cap * 2, true),
+      makePartMesh(assembled(
+        tapered([[0, -.415], [.05, -.39], [.072, -.15], [.064, 0], [0, .05]]),
+        tinted(new THREE.BoxGeometry(.24, .09, .116).translate(.045, -.425, 0), 1),
+        tinted(new THREE.BoxGeometry(.25, .019, .12).translate(.045, -.46, 0), 2),
+      ), this.material, cap * 2, true),
     ];
     this.arms = [
-      makePartMesh(armSleeveGeometry(), this.material, cap * 2, true),
-      makePartMesh(armBareGeometry(), this.material, cap * 2, true),
+      makePartMesh(tapered([[0, -.34], [.048, -.30], [.068, -.08], [.056, .01], [0, .05]]), this.material, cap * 2, true),
+      makePartMesh(assembled(
+        tapered([[0, -.27], [.035, -.25], [.051, -.06], [.049, 0], [0, .04]]),
+        tinted(new THREE.SphereGeometry(.045, 6, 4).scale(.95, 1.48, .8).translate(0, -.288, 0), 1),
+      ), this.material, cap * 2, true),
     ];
     this.hair = makePartMesh(hairGeometry(), this.material, cap, false);
     this.hat = makePartMesh(hatGeometry(), this.material, cap, false);
@@ -318,27 +363,21 @@ export class PedestrianSystem {
     p.bodySlot = body.used++;
     setPalette(body, p.bodySlot, 0, l.top);
     setPalette(body, p.bodySlot, 1, l.skin);
-    setPalette(body, p.bodySlot, 2, l.hair);
+    setPalette(body, p.bodySlot, 2, '#342924');
     setPalette(body, p.bodySlot, 3, l.top);
 
-    const legs = this.legs[l.legsV];
-    p.legSlot = legs.used;
-    legs.used += 2;
+    if (l.child) l.build *= 0.78;
+    p.legSlot = this.legs[0].used;
+    p.armSlot = this.arms[0].used;
+    for (const pm of [...this.legs, ...this.arms]) pm.used += 2;
     for (let k = 0; k < 2; k++) {
-      setPalette(legs, p.legSlot + k, 0, l.bodyV === 2 ? l.skin : l.bottom);
-      setPalette(legs, p.legSlot + k, 1, l.legsV === 0 ? l.shoe : l.skin);
-      setPalette(legs, p.legSlot + k, 2, l.shoe);
-      setPalette(legs, p.legSlot + k, 3, l.shoe);
-    }
-
-    const arms = this.arms[l.armsV];
-    p.armSlot = arms.used;
-    arms.used += 2;
-    for (let k = 0; k < 2; k++) {
-      setPalette(arms, p.armSlot + k, 0, l.top);
-      setPalette(arms, p.armSlot + k, 1, l.skin);
-      setPalette(arms, p.armSlot + k, 2, l.skin);
-      setPalette(arms, p.armSlot + k, 3, l.skin);
+      setPalette(this.legs[0], p.legSlot + k, 0, l.bodyV === 2 ? l.skin : l.bottom);
+      setPalette(this.legs[1], p.legSlot + k, 0, l.legsV === 0 ? l.bottom : l.skin);
+      setPalette(this.legs[1], p.legSlot + k, 1, l.shoe);
+      setPalette(this.legs[1], p.legSlot + k, 2, p.legSlot % 6 === 0 ? '#dad7d0' : '#282829');
+      setPalette(this.arms[0], p.armSlot + k, 0, l.top);
+      setPalette(this.arms[1], p.armSlot + k, 0, l.armsV === 0 ? l.top : l.skin);
+      setPalette(this.arms[1], p.armSlot + k, 1, l.skin);
     }
 
     if (l.hairV !== 3) {
@@ -784,11 +823,23 @@ export class PedestrianSystem {
     const x1 = pts[a], z1 = pts[a + 1], x2 = pts[b], z2 = pts[b + 1];
     p.x = x1 + (x2 - x1) * t; p.z = z1 + (z2 - z1) * t;
     p.tx = (x2 - x1) / segLen; p.tz = (z2 - z1) / segLen;
+    // Preserve a shoulder width between opposing streams along the pavement.
+    p.x -= p.tz * p.dir * 0.34;
+    p.z += p.tx * p.dir * 0.34;
+  }
+
+  private occupied(p: Person): boolean {
+    for (let i = 0; i < this.walkerCount; i++) {
+      const q = this.people[i];
+      if (q === p || q.mode === MODE_DEAD) continue;
+      if ((p.x - q.x) ** 2 + (p.z - q.z) ** 2 < 1.1 ** 2) return true;
+    }
+    return false;
   }
 
   /** Drop a walker on a pavement near the player. */
   private spawnNear(p: Person, fx: number, fy: number): boolean {
-    if (this.crossRoutes.length && this.rng() < 0.5 && this.spawnOnCrossing(p, fx, fy)) return true;
+    if (this.crossRoutes.length && this.rng() < 0.16 && this.spawnOnCrossing(p, fx, fy)) return true;
     const samples = this.samples;
     for (let attempt = 0; attempt < 40; attempt++) {
       const ang = this.rng() * Math.PI * 2;
@@ -825,12 +876,14 @@ export class PedestrianSystem {
       p.gap = null;
       this.sampleRun(p);
       const d = Math.hypot(p.x - fx, p.z - fy);
-      if (d < 12 || d > 122) continue;
+      if (d < 12 || d > 122 || this.occupied(p)) continue;
+      p.stopped = false;
       p.y = route.y;
       p.heading = Math.atan2(p.tz * p.dir, p.tx * p.dir);
       p.dodgeX = 0; p.dodgeZ = 0;
       return true;
     }
+    p.mode = MODE_DEAD;
     return false;
   }
 
@@ -859,7 +912,8 @@ export class PedestrianSystem {
       p.gap = null;
       this.sampleRun(p);
       const d = Math.hypot(p.x - fx, p.z - fy);
-      if (d < 12 || d > 122) continue;
+      if (d < 12 || d > 122 || this.occupied(p)) continue;
+      p.stopped = false;
       p.y = route.y;
       p.heading = Math.atan2(p.tz * p.dir, p.tx * p.dir);
       p.dodgeX = 0; p.dodgeZ = 0;
@@ -956,7 +1010,8 @@ export class PedestrianSystem {
         break;
       }
       // Standing groups facing each other.
-      while (next - start < Math.round(want * 0.62)) {
+      // A narrow apron may admit a centre but none of the surrounding group.
+      for (let tries = 0; tries < want * 3 && next < this.total && next - start < Math.round(want * 0.62); tries++) {
         const c = point(s);
         if (!c) break;
         const size = 2 + Math.floor(this.rng() * 3);
@@ -973,13 +1028,13 @@ export class PedestrianSystem {
         }
       }
       // Strollers wandering between free points.
-      while (next - start < want) {
+      while (next < this.total && next - start < want) {
         const c = point(s);
         if (!c) break;
         const p = take(c[0], c[1]);
         if (!p) break;
         p.mode = MODE_STROLL;
-        p.stx = c[0]; p.stz = c[1];
+        this.retargetStroller(p);
         p.pause = this.rng() * 3;
         p.face = this.rng() * Math.PI * 2;
         p.heading = p.face;
@@ -1077,18 +1132,17 @@ export class PedestrianSystem {
       const far = d2 > FAR2;
       const px = p.x + p.dodgeX, pz = p.z + p.dodgeZ;
       let heading = p.heading;
-      let swing = 0, armSwing = 0, bob = 0;
+      let swing = 0, armSwing = 0;
+      const moving = dodging || (!far && ((p.mode === MODE_WALK && !p.stopped) || p.mode === MODE_CROSS || (p.mode === MODE_STROLL && p.pause <= 0)));
       if (dodging) {
         heading = Math.atan2(p.dodgeZ, p.dodgeX);
         p.phase += dt * 9;
         swing = Math.sin(p.phase) * 0.5; armSwing = swing * 0.7;
       } else if (!far) {
-        const moving = p.mode === MODE_WALK || p.mode === MODE_CROSS || (p.mode === MODE_STROLL && p.pause <= 0);
         if (moving) {
-          const amp = p.mode === MODE_CROSS ? 0.6 : 0.5;
+          const amp = p.mode === MODE_CROSS ? 0.42 : p.mode === MODE_STROLL ? 0.25 : p.look.elder ? 0.26 : 0.34;
           swing = Math.sin(p.phase) * amp;
           armSwing = Math.sin(p.phase) * amp * 0.75;
-          bob = Math.abs(Math.sin(p.phase)) * 0.018;
         } else if (p.mode === MODE_STAND || p.mode === MODE_STROLL) {
           armSwing = Math.sin(p.idle * 0.9) * 0.05;
         }
@@ -1097,7 +1151,7 @@ export class PedestrianSystem {
         // Static pose: only rewrite the instance matrices when the person actually moved.
         if (Math.abs(px - p.wx) < 0.02 && Math.abs(pz - p.wz) < 0.02 && Math.abs(heading - p.wh) < 0.02 && p.wq === 1) continue;
       }
-      this.writePose(p, px, pz, heading, swing, armSwing, bob);
+      this.writePose(p, px, pz, heading, swing, armSwing, moving);
       p.wx = px; p.wz = pz; p.wh = heading; p.wq = far ? 1 : 0;
     }
 
@@ -1123,8 +1177,20 @@ export class PedestrianSystem {
   private walk(p: Person, dt: number): void {
     const route = p.route!;
     const run = route.runs[p.run];
-    p.s += p.dir * p.speed * dt;
-    p.phase += dt * p.speed * 5.2;
+    // Waiting people occupy the head of the line. Followers advance only
+    // through the space that has opened up since the preceding step.
+    let step = p.speed * dt;
+    for (let i = 0; i < this.walkerCount; i++) {
+      const q = this.people[i];
+      if (q.route !== route || q.run !== p.run || q.dir !== p.dir || q === p) continue;
+      if (q.mode !== MODE_WALK && q.mode !== MODE_WAIT) continue;
+      const ahead = (q.s - p.s) * p.dir;
+      if (ahead > 0) step = Math.min(step, Math.max(0, ahead - 0.83));
+    }
+    p.stopped = step < dt * 0.04;
+    if (p.stopped) return;
+    p.s += p.dir * step;
+    p.phase += step * 4.35 / p.look.build;
     let atEnd = false;
     if (p.s >= run.total) { p.s = run.total; atEnd = true; } else if (p.s <= 0) { p.s = 0; }
     if (atEnd || p.s <= 0) {
@@ -1134,7 +1200,7 @@ export class PedestrianSystem {
         p.gap = gap;
         p.gapFwd = atEnd;
         p.waitT = 0; p.okT = 0; p.sigT = 0;
-        p.waitDelay = 0.5 + this.rng() * 2.4;
+        p.waitDelay = 0.35 + this.rng() * 0.85;
         p.hurry = false;
         this.sampleRun(p);
         const gx = atEnd ? gap.fx - gap.kx : gap.kx - gap.fx;
@@ -1163,8 +1229,7 @@ export class PedestrianSystem {
     }
     if (p.okT >= p.waitDelay) {
       p.mode = MODE_CROSS;
-      p.tx = p.gapFwd ? gap.fx : gap.kx;
-      p.tz = p.gapFwd ? gap.fz : gap.kz;
+      p.crossed = 0;
       p.y = gap.y;
       return;
     }
@@ -1178,18 +1243,23 @@ export class PedestrianSystem {
 
   private cross(p: Person, dt: number): void {
     const gap = p.gap!;
-    const dx = p.tx - p.x, dz = p.tz - p.z;
-    const d = Math.hypot(dx, dz);
     const speed = p.speed * (p.hurry ? 1.75 : 1.25);
-    p.phase += dt * speed * 5.2;
+    let step = speed * dt;
+    for (let i = 0; i < this.walkerCount; i++) {
+      const q = this.people[i];
+      if (q.gap !== gap || q.mode !== MODE_CROSS || q.gapFwd !== p.gapFwd) continue;
+      const ahead = q.crossed - p.crossed;
+      if (ahead > 0) step = Math.min(step, Math.max(0, ahead - 0.83));
+    }
+    p.crossed += step;
+    p.phase += step * 4.35 / p.look.build;
     p.sigT -= dt;
     if (p.sigT <= 0) {
       p.sigT = 0.3;
       const sA = this.signals ? this.signals.stateFor(gap.ax, gap.az, gap.ah, 40) : null;
       p.hurry = sA !== 'green';
     }
-    if (d <= speed * dt + 0.05) {
-      p.x = p.tx; p.z = p.tz;
+    if (p.crossed >= gap.len) {
       const route = p.route!;
       if (p.gapFwd) { p.run += 1; p.s = 0; p.dir = 1; } else { p.run -= 1; p.s = route.runs[p.run].total; p.dir = -1; }
       p.seg = 0;
@@ -1200,8 +1270,10 @@ export class PedestrianSystem {
       p.heading = Math.atan2(p.tz * p.dir, p.tx * p.dir);
       return;
     }
-    p.x += (dx / d) * speed * dt;
-    p.z += (dz / d) * speed * dt;
+    const dx = (gap.fx - gap.kx) / gap.len * p.dir;
+    const dz = (gap.fz - gap.kz) / gap.len * p.dir;
+    p.x = (p.gapFwd ? gap.kx : gap.fx) + dx * p.crossed - dz * 0.34;
+    p.z = (p.gapFwd ? gap.kz : gap.fz) + dz * p.crossed + dx * 0.34;
     p.heading = Math.atan2(dz, dx);
   }
 
@@ -1215,12 +1287,13 @@ export class PedestrianSystem {
     const dx = p.stx - p.x, dz = p.stz - p.z;
     const d = Math.hypot(dx, dz);
     if (d < 0.35) {
+      this.retargetStroller(p);
       p.pause = 1.5 + this.rng() * 6;
       p.face = p.heading;
       return;
     }
     const speed = p.speed * 0.72;
-    p.phase += dt * speed * 5.2;
+    p.phase += dt * speed * 4.35 / p.look.build;
     const nx = p.x + (dx / d) * speed * dt, nz = p.z + (dz / d) * speed * dt;
     if (!this.isFree(nx, nz, 0.3)) {
       // Blocked (or the player squeezed us against something): pick another spot.
@@ -1268,8 +1341,23 @@ export class PedestrianSystem {
 
   /* ================================================================ pose ================================================================ */
 
-  private writePose(p: Person, x: number, z: number, heading: number, swing: number, armSwing: number, bob: number): void {
+  private writePose(p: Person, x: number, z: number, heading: number, swing: number, armSwing: number, moving: boolean): void {
     const l = p.look;
+    // Construct both legs in hip space, then lower the pelvis until the
+    // lowest heel or toe touches the surface. Never lift both feet at once.
+    const lift = moving ? Math.cos(p.phase) : 0;
+    let bob = -Infinity;
+    for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? 1 : -1;
+      const bend = moving ? .18 + .75 * Math.max(0, side * lift) : 0;
+      const thigh = this.thighs[k].makeRotationZ(side * swing + bend * .54);
+      thigh.setPosition(0, HIP_Y, side * HIP_Z);
+      const shin = this.shins[k].makeRotationZ(-bend);
+      shin.setPosition(0, -THIGH, 0);
+      const m = shin.premultiply(thigh).elements;
+      // Sole box extends from -.08 to .17 along local X and down to -.4695.
+      bob = Math.max(bob, .4695 * m[5] - m[13] - Math.min(-.08 * m[1], .17 * m[1]));
+    }
     this.vPos.set(x, p.y + bob * l.height, z);
     this.vScale.set(l.build, l.height, l.build);
     this.qY.setFromAxisAngle(this.up, -heading);
@@ -1288,32 +1376,31 @@ export class PedestrianSystem {
     if (p.hatSlot >= 0) this.hat.mesh.setMatrixAt(p.hatSlot, this.mBody);
     if (p.bagSlot >= 0) this.bag.mesh.setMatrixAt(p.bagSlot, this.mBody);
 
-    const legs = this.legs[l.legsV].mesh;
-    this.mLimb.makeTranslation(0, HIP_Y, HIP_Z);
-    this.mTmp.makeRotationZ(swing);
-    this.mLimb.multiply(this.mTmp);
-    this.mLimb.premultiply(this.mRoot);
-    legs.setMatrixAt(p.legSlot, this.mLimb);
-    this.mLimb.makeTranslation(0, HIP_Y, -HIP_Z);
-    this.mTmp.makeRotationZ(-swing);
-    this.mLimb.multiply(this.mTmp);
-    this.mLimb.premultiply(this.mRoot);
-    legs.setMatrixAt(p.legSlot + 1, this.mLimb);
+    for (let k = 0; k < 2; k++) {
+      this.legs[0].mesh.setMatrixAt(p.legSlot + k, this.thighs[k].premultiply(this.mRoot));
+      this.legs[1].mesh.setMatrixAt(p.legSlot + k, this.shins[k].premultiply(this.mRoot));
+    }
 
-    const arms = this.arms[l.armsV].mesh;
     const hold = l.bagV === 3 ? 0.25 : 1;
     for (let k = 0; k < 2; k++) {
       const side = k === 0 ? 1 : -1;
       let out = l.armOut;
-      if (p.gesture > 0 && side === p.gestureSide) out = 0.55 + Math.sin(p.gesture * 3.1) * 0.25;
+      const talking = p.gesture > 0 && side === p.gestureSide;
+      const gesture = talking ? Math.min(1, p.gesture * 4) : 0;
+      out += gesture * (.36 + Math.sin(p.gesture * 3.1) * .18);
       const a = k === 0 ? -armSwing : armSwing * hold;
+      const bend = side < 0 && l.bagV === 3 ? .08
+        : .22 + Math.max(0, a) * .95 + gesture * (.92 + Math.sin(p.gesture * 6) * .27);
       this.mLimb.makeTranslation(0, SHOULDER_Y, side * SHOULDER_Z);
-      this.mTmp.makeRotationZ(a);
+      this.mTmp.makeRotationZ(a - .09);
       this.mLimb.multiply(this.mTmp);
       this.mTmp.makeRotationX(side * -out);
       this.mLimb.multiply(this.mTmp);
       this.mLimb.premultiply(this.mBody);
-      arms.setMatrixAt(p.armSlot + k, this.mLimb);
+      this.arms[0].mesh.setMatrixAt(p.armSlot + k, this.mLimb);
+      this.mLimb.multiply(this.mTmp.makeTranslation(0, -UPPER_ARM, 0));
+      this.mLimb.multiply(this.mTmp.makeRotationZ(bend));
+      this.arms[1].mesh.setMatrixAt(p.armSlot + k, this.mLimb);
     }
   }
 
