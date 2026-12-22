@@ -408,7 +408,7 @@ function paintCell(ctx: CanvasRenderingContext2D, d: SignDesign, W: number, H: n
 
   if (d.mode === 'v') {
     // Upright glyphs stacked along cell X; first glyph sits near the cell's right edge so it lands at the top of a vertical blade.
-    const chars = Array.from(d.text).slice(0, 8);
+    const chars = Array.from(d.text).slice(0, 10);
     const n = Math.max(1, chars.length);
     const pad = Math.max(6, W * 0.04);
     const span = W - pad * 2;
@@ -563,12 +563,10 @@ export class Atlas {
         if (r.page !== pi) continue;
         // No clip: per-cell save/clip/restore costs ~0.3 ms each in Chrome's canvas and the
         // painters already stay inside their rect (text is width-fitted, plates are inset).
-        const c0 = typeof performance !== 'undefined' ? performance.now() : 0;
         ctx.save();
         ctx.translate(r.x, r.y);
         try { paintCell(ctx, this.designs[i], r.w, r.h); } catch { /* keep atlas robust even if a font call fails */ }
         ctx.restore();
-        if (typeof performance !== 'undefined') this.slow.push([+(performance.now() - c0).toFixed(2), this.designs[i].text || 'art', r.w, r.h]);
       }
       paint += (typeof performance !== 'undefined' ? performance.now() : 0) - p0;
       const tex = new THREE.CanvasTexture(canvas);
@@ -589,7 +587,6 @@ export class Atlas {
 
   paintMs = 0;
   totalMs = 0;
-  slow: [number, string, number, number][] = [];
 }
 
 /* ================================================================ Geo: buckets + sign quads + pose ================================================================ */
@@ -2781,7 +2778,6 @@ export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts
   mark('atlas');
   timings.atlasPaint = Math.round(atlas.paintMs);
   timings.atlasTotal = Math.round(atlas.totalMs);
-  (timings as unknown as { slow?: unknown }).slow = atlas.slow.sort((a, b) => b[0] - a[0]).slice(0, 12);
   const group = new THREE.Group();
   group.name = 'street-furniture';
 
