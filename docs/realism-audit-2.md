@@ -18,7 +18,7 @@ The first pass added 50 hand-modelled landmarks. This pass rebuilt the city arou
 | Facade geometry | One extruded prism per building | Parapets, sign fascias, 3-D awnings, stone balconies with railings, New York / London fire escapes, roof plant, water tanks, solar arrays |
 | Roads | Uniform asphalt, a centre line | Tonal patches, sealed cracks, repair patches, wheel-path polish, oil bands, gutters, puddles when wet, parking-lane lines; city-specific pavements (scored concrete, stone slabs, pavers, setts) |
 | Street life | 14 cars, no kerbside parking on ordinary streets | 34 vehicles in 8 body styles (hatch, saloon, SUV, van, taxi, bus, box truck, pickup) that obey one-way streets, steer through junctions on arcs, queue at working traffic signals and avoid parked cars; 0.9k–8.4k parked cars per city; 0.5k–3.0k street trees |
-| Vehicles | Toy-like lofted shells | New parametric generator: hero car 41k triangles with interior, glass, lamps, arches; eight traffic body styles |
+| Vehicles | Toy-like lofted shells | New parametric generator: hero car 48k triangles with interior, glass, lamps, arches; eight traffic body styles |
 | Night | Lamp decals, flat lit windows | Baked street-lamp light map lighting roads, pavements and facades; lit rooms with ceiling fittings; backlit shop signs |
 | Audio | Basic engine tone | Rewritten procedural engine with gearbox, tyres, wind, collisions, rain/thunder, city ambience, pass-bys and horns |
 
