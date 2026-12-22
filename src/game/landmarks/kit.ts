@@ -712,7 +712,7 @@ export class LandmarkBatch {
   vec3 lmA = texture2D(uStone, lmUv / 4.2).rgb;
   vec3 lmB = texture2D(uStain, lmUv * 0.11 + 0.37).rgb;
   vec3 lmC = texture2D(uStain, lmUv * 0.021 + 0.11).rgb;
-  diffuseColor.rgb *= (0.52 + 1.05 * lmA) * (0.8 + 0.45 * lmB) * (0.84 + 0.36 * lmC);`);
+  diffuseColor.rgb *= (0.60 + 1.3 * lmA) * (0.8 + 0.45 * lmB) * (0.84 + 0.36 * lmC);`);
         };
         m.customProgramCacheKey = () => 'worlddrive-landmark-stone-v2';
       }
@@ -770,7 +770,7 @@ export class LandmarkBatch {
       const facadeUniforms: FacadeUniformSet = opts.facadeUniforms ?? {
         uNight: { value: 0 }, uSnow: { value: 0 }, uWinGlow: { value: 1 }, uBump: { value: 1.15 },
         uShopA: { value: new THREE.Color('#8f2f25') }, uShopB: { value: new THREE.Color('#1f4e4b') }, uShopC: { value: new THREE.Color('#b37b26') }, uShopD: { value: new THREE.Color('#2e3f5c') },
-        uShopAtlas: { value: blank }, uShopGrid: { value: new THREE.Vector2(1, 1) }, uCanyon: { value: new THREE.Color(0.2, 0.19, 0.18) }, uCanyonAmt: { value: 0.85 },
+        uShopAtlas: { value: blank }, uShopGrid: { value: new THREE.Vector2(1, 1) }, uCanyon: { value: new THREE.Color(0.2, 0.19, 0.18) }, uCanyonAmt: { value: 0.85 }, uCanyonRoof: { value: new THREE.Vector2(14, 14) },
       };
       const lamp = { ...lampUniforms };
       if (!lamp.uLampMap || !lamp.uLampMap.value) lamp.uLampMap = { value: black };

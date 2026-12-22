@@ -142,7 +142,31 @@ def cobble():
     save('cobble', c * m + sand * (1 - m), h, np.clip(.9 - .28 * dome ** 2 + .03 * grit, .4, 1), .55)
 
 
+def masonry():
+    """Neutral weathering map for walls and cast concrete. RGB = fine pitted grain, broad soot/damp, vertical run-off."""
+    rng = np.random.default_rng(31)
+    pit = np.clip(spectral(rng, .7, 50, 420) - 1.25, 0, 2)
+    grain = .5 + .13 * spectral(rng, .35, 40) + .10 * spectral(rng, 1.1, 8, 200) - .20 * pit
+    soot = .5 + .20 * spectral(rng, 1.7, 1, 90)
+    fy = np.fft.fftfreq(N)[:, None] * N; fx = np.fft.fftfreq(N)[None] * N
+    f = np.hypot(fx, fy * 9); amp = np.where(f > 2, np.maximum(f, 1) ** -1.05, 0) * (np.abs(fx) < 260)
+    run = np.fft.ifft2(np.fft.fft2(rng.standard_normal((N, N))) * amp).real; run = .5 + .2 * run / run.std()
+    im = np.stack([grain, soot, run], -1)
+    Image.fromarray(np.uint8(np.clip(im, 0, 1) * 255)).save(OUT / 'masonry_m.webp', quality=88, method=6)
+    print('masonry', (OUT / 'masonry_m.webp').stat().st_size // 1024, 'KB')
+
+
+def concrete():
+    rng = np.random.default_rng(37)
+    g = spectral(rng, .3, 70); b = spectral(rng, 1.5, 2, 60); m = spectral(rng, 1.1, 10, 200)
+    pit = np.clip(spectral(rng, .6, 60, 400) - 1.9, 0, 1.5)
+    c = np.array([.63, .62, .595]) * (1 + .03 * g + .05 * m - .05 * b - .25 * pit)[..., None]
+    save('concrete', c, .5 * g + .8 * m - 3 * pit, np.clip(.88 + .03 * b, .6, 1), .4)
+
+
 if __name__ == '__main__':
+    masonry()
+    concrete()
     asphalt()
     slabs('walk_concrete', 3, 3, False, (.655, .645, .622), .022, 7, 4.2, 21, exposed=.5)
     slabs('walk_slabs', 4, 6, True, (.63, .615, .585), .05, 9, 4.2, 22, tilt=.9)

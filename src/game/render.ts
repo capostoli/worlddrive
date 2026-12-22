@@ -63,8 +63,8 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   const base: ThemeCfg = {
     // Clear day: deeper blue sky, much thinner haze (was 0.00112 and milky from elevated views), crisper sun/shade contrast.
     zenith: col('#1e59a3'), mid: col('#5494cd'), horizon: col('#bed5ea'), cloudColor: col('#ffffff'), cloud: 0.3,
-    sunDir: new THREE.Vector3(0.46, 0.6, 0.36).normalize(), sunColor: col('#fff0d8'), sunIntensity: 3.4,
-    hemiSky: col('#c2d4e8'), hemiGround: col('#9a9186'), hemiIntensity: 0.5, exposure: 1.1,
+    sunDir: new THREE.Vector3(0.46, 0.6, 0.36).normalize(), sunColor: col('#fff0d8'), sunIntensity: 4.6,
+    hemiSky: col('#c2d4e8'), hemiGround: col('#9a9186'), hemiIntensity: 0.36, exposure: 1.16,
     fogColor: col('#c9d9e6'), fogDensity: 0.00072, bloom: 0.15, bloomThreshold: 1.06, bloomRadius: 0.3, moon: 0,
     lampsOn: false, envGround: col('#7b7062'), headlights: false,
     envGain: 1.0, sunScatter: col('#ffe9c4').multiplyScalar(0.3), shaft: col('#fff1d6').multiplyScalar(0.2), cityGlow: 0,
@@ -82,7 +82,7 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   if (day) {
     switch (cond) {
       case 'partly':
-        set({ cloud: 0.54, zenith: col('#2663ad'), mid: col('#639dcf'), horizon: col('#bfd4e5'), cloudColor: col('#f7f9fa'), sunIntensity: 2.75, hemiIntensity: 0.9, fogColor: col('#c6d8e4'), fogDensity: 0.00095, bloom: 0.14 });
+        set({ cloud: 0.54, zenith: col('#2663ad'), mid: col('#639dcf'), horizon: col('#bfd4e5'), cloudColor: col('#f7f9fa'), sunIntensity: 3.5, hemiIntensity: 0.6, fogColor: col('#c6d8e4'), fogDensity: 0.00095, bloom: 0.14 });
         break;
       case 'overcast':
         set({ zenith: col('#5f778c'), mid: col('#8a9eae'), horizon: col('#c2ced7'), cloudColor: col('#d4dce2'), cloud: 0.92, sunDir: new THREE.Vector3(0.2, 0.86, 0.1).normalize(), sunColor: col('#eef1f4'), sunIntensity: 0.96, hemiSky: col('#c8d6e1'), hemiGround: col('#878f97'), hemiIntensity: 1.02, exposure: 0.98, fogColor: col('#bccad3'), fogDensity: 0.00195, bloom: 0.13, lampsOn: true, headlights: true, envGround: col('#68727c') });
@@ -433,7 +433,7 @@ void main() {
   col = clamp(col, 0.0, 1.0);
   vec3 curved = col * col * (3.0 - 2.0 * col);
   col = mix(col, curved, 0.14);
-  col = (col - 0.5) * uContrast + 0.5;
+  col = (col - 0.44) * uContrast + 0.44;
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(vec3(lum), col, uSaturation);
   // Split tone: cool shadows, faintly warm highlights.
@@ -1136,7 +1136,7 @@ export class Renderer {
         uZenith: su.uZenith, uMid: su.uMid, uHorizon: su.uHorizon, uCloudColor: su.uCloudColor,
         uSunColor: su.uSunColor, uSunDir: su.uSunDir, uCloud: su.uCloud, uNight: su.uNight, uMoon: su.uMoon,
         uTime: su.uTime, uFlash: su.uFlash,
-        uSunDisc: { value: 0 }, uGain: { value: 0.55 }, uCityGlow: su.uCityGlow, uDesat: { value: 0.45 },
+        uSunDisc: { value: 0 }, uGain: { value: 0.55 }, uCityGlow: su.uCityGlow, uDesat: { value: 0.62 },
       },
     });
 
@@ -1629,9 +1629,9 @@ export class Renderer {
     if (this.gradePass) {
       const gu = this.gradePass.uniforms;
       // AgX is deliberately flat: add back a little contrast and colour so daylight reads like a photograph.
-      gu.uSaturation.value = this.isNight ? 1.1 : this.isSnow ? 1.02 : 1.2;
-      gu.uContrast.value = this.isNight ? 1.08 : 1.1;
-      gu.uVignette.value = this.isNight ? 0.42 : 0.32;
+      gu.uSaturation.value = this.isNight ? 1.1 : this.isSnow ? 1.02 : 1.16;
+      gu.uContrast.value = this.isNight ? 1.08 : 1.2;
+      gu.uVignette.value = this.isNight ? 0.3 : 0.14;
       gu.uGrain.value = this.isNight ? 0.028 : 0.02;
     }
     if (this.trafficHeadMat) {

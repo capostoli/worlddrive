@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getMasonry } from './surfaceAssets';
 
 /* ================================================================
  * Facade + street-lamp shader chunks, shared by the generic building material
@@ -49,6 +50,10 @@ uniform vec3 uCanyon;
 uniform float uCanyonAmt;
 // Set per fragment: how strongly glass should reflect the street canyon instead of the open sky.
 float wdCanyonMix = 0.0;
+// Small per-pane tilt of the glass (tangent, up): real panes are never coplanar, so each mirrors a slightly different view.
+vec2 wdPaneTilt = vec2(0.0);
+uniform sampler2D uMasonry;
+uniform vec2 uCanyonRoof;
 
 float wdHash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -68,6 +73,27 @@ float wdFbm2(vec2 p) {
 }
 float wdRect(float x, float lo, float hi, float aa) {
   return smoothstep(lo - aa, lo + aa, x) * (1.0 - smoothstep(hi - aa, hi + aa, x));
+}
+
+/** The far side of the street as mirrored in glass: varied frontages, a roofline and window rows below the real sky. */
+vec3 wdStreetMirror(vec3 r, vec3 tangent, vec3 sky) {
+  float along = length(r.xz);
+  float t = 19.0 / max(along, 0.05);
+  float h = vWPos.y + r.y * t;
+  float u = dot(vWPos.xz + r.xz * t, tangent.xz);
+  float aaH = max(fwidth(h), 0.05), aaU = max(fwidth(u), 0.02);
+  float id = floor(u / 17.0);
+  float k = wdHash11(id * 0.713 + 4.7), k2 = wdHash11(id * 1.37 + 9.1);
+  float roof = uCanyonRoof.x + uCanyonRoof.y * k;
+  vec3 tone = mix(vec3(0.78, 0.74, 0.68), vec3(1.05, 0.86, 0.72), k2) * (0.7 + 0.9 * k);
+  float bay = mix(2.6, 3.6, k), fl = 3.4;
+  float win = wdRect(fract(u / bay), 0.28, 0.74, aaU / bay) * wdRect(fract(h / fl), 0.22, 0.8, aaH / fl);
+  win = mix(win, 0.3, smoothstep(0.25, 0.7, max(aaU / bay, aaH / fl)));
+  float lit = step(0.6, wdHash21(vec2(floor(u / bay), floor(h / fl)))) * uNight;
+  vec3 street = uCanyon * tone * mix(1.35, 0.42, win) + vec3(0.42, 0.3, 0.17) * win * lit;
+  street *= mix(0.5, 1.0, smoothstep(0.0, 12.0, h));
+  street = mix(uCanyon * 0.45, street, smoothstep(-aaH, aaH, h));
+  return mix(street, sky, smoothstep(roof - aaH, roof + aaH, h));
 }
 
 /**
@@ -239,6 +265,16 @@ if (wdWall > 0.5) {
     wdFrameCol = vec3(0.24, 0.27, 0.3);
   }
 
+  // Weathering map: pitted grain up close, soot and damp over whole bays, run-off down the height of the wall.
+  vec3 wdM1 = texture2D(uMasonry, vec2(wdU, wdV) / 2.4 + wdSeed).rgb;
+  vec3 wdM2 = texture2D(uMasonry, vec2(wdU / 27.0 + wdSeed * 3.1, wdV / 34.0)).rgb;
+  float wdRun = texture2D(uMasonry, vec2(wdU / 7.0 + wdSeed, wdV / 26.0)).b;
+  // Painted stucco is repainted every few years; bare stone, brick and concrete keep their history.
+  float wdSmooth = wdStyle > 3.5 && wdStyle < 5.5 ? 0.55 : (wdStyle > 1.5 && wdStyle < 2.5) || (wdStyle > 5.5 && wdStyle < 6.5) ? 0.35 : 0.85;
+  wallCol *= mix(1.0, 0.62 + 0.76 * wdM1.r, 0.85 * wdSmooth);
+  wallCol *= mix(vec3(1.0), mix(vec3(0.70, 0.69, 0.68), vec3(1.10, 1.08, 1.04), smoothstep(0.24, 0.72, wdM2.g)), 0.8 * wdSmooth);
+  wallCol *= 1.0 - 0.30 * wdSmooth * smoothstep(0.52, 0.86, wdRun);
+
   // Universal weather grime, rain streaks and splash-back near pavement.
   wallCol *= 0.94 + streak * 0.11;
   float grime = smoothstep(0.42, 0.9, streak * 0.62 + blotch * 0.45);
@@ -291,6 +327,12 @@ if (wdWall > 0.5) {
     else if (wdStyle < 4.5) { xmin = 0.26; xmax = 0.74; ymin = 0.17; ymax = 0.81; panesX = 2.0; panesY = 2.0; frameW = 0.04; }
     else if (wdStyle < 5.5) { xmin = 0.2; xmax = 0.8; ymin = 0.25; ymax = 0.76; panesX = 2.0; panesY = 1.0; frameW = 0.026; }
     else { xmin = 0.29; xmax = 0.71; ymin = 0.28; ymax = 0.74; panesX = 2.0; panesY = 1.0; frameW = 0.045; }
+  }
+
+  // Rain washes soot off the sills and down the wall below each window.
+  if (isShop < 0.5) {
+    float wdBelow = wdRect(fx, xmin - 0.05, xmax + 0.05, 0.05) * smoothstep(ymin - 0.34, ymin - 0.03, fy) * (1.0 - step(ymin, fy));
+    wallCol *= 1.0 - 0.34 * wdSmooth * wdBelow * smoothstep(0.34, 0.7, wdRun);
   }
 
   // Ground-floor shopfront joinery is usually dark anodised metal, with the odd painted-timber frontage.
@@ -428,7 +470,7 @@ if (wdWall > 0.5) {
   // Roller blinds on the glass plane (not on curtain walls).
   float blindAmt = 0.0;
   if (isShop < 0.5 && wdCurtain < 0.5 && wdPier < 0.5) {
-    float blindRand = step(0.52, hv2) * detailFade;
+    float blindRand = step(0.66, hv2) * detailFade;
     float cover = 0.34 + step(0.6, hv) * 0.24;
     float blindTop = ymax - cover * (ymax - ymin);
     blindAmt = smoothstep(blindTop - 0.02, blindTop + 0.02, gf.y) * blindRand;
@@ -443,9 +485,9 @@ if (wdWall > 0.5) {
   vec3 openDiff = mix(wdFrameCol * (0.86 + grain * 0.12), specBase, paneMask);
   float openMetal = glassMetal * paneMask;
   float openRough = mix(0.62, glassRough, paneMask);
-  openDiff = mix(openDiff, vec3(0.72, 0.7, 0.64) * (0.82 + hv * 0.3), blindAmt * paneMask);
+  openDiff = mix(openDiff, vec3(0.50, 0.48, 0.43) * (0.7 + hv * 0.4), blindAmt * paneMask);
   openMetal *= 1.0 - blindAmt;
-  openRough = mix(openRough, 0.82, blindAmt * paneMask);
+  openRough = mix(openRough, 0.16, blindAmt * paneMask);
   if (isShop > 0.5 && shopShut > 0.5) {
     float slat = 0.72 + 0.28 * smoothstep(0.3, 0.5, abs(fract(gf.y * 38.0) - 0.5));
     vec3 grilleCol = mix(vec3(0.3, 0.33, 0.37), vec3(0.5, 0.52, 0.54), hv * 0.55) * slat;
@@ -539,7 +581,12 @@ if (wdWall > 0.5) {
   wdRough = mix(wdRough, 0.66, signMask);
   if (wdStyle > 5.9 && wdStyle < 6.5) wdMetal = max(wdMetal, 0.26);
   wdRevealMix = wdReveal * winMask;
-  wdCanyonMix = wdGlass * uCanyonAmt;
+  wdCanyonMix = openAmt * paneMask * uCanyonAmt;
+  {
+    vec2 wdPane = vec2(cellX * 7.0 + floor(paneU), cellY * 5.0 + floor(paneV)) + wdSeed * 41.0;
+    vec2 wdWave = vec2(wdNoise2(vec2(wdU, wdV) * 1.7 + 3.0), wdNoise2(vec2(wdU, wdV) * 1.5 + 11.0)) - 0.5;
+    wdPaneTilt = ((vec2(wdHash21(wdPane), wdHash21(wdPane + 17.3)) - 0.5) * mix(0.022, 0.034, wdCurtain) + wdWave * 0.022) * wdGlass * detailFade;
+  }
 
   // Interior light: daylight-lit room plus lamps.
   wdEmis += (interior * (1.0 - blindAmt) + roomEmis) * openAmt * paneMask * (1.0 - shopShut * detailFade);
@@ -555,6 +602,7 @@ if (wdWall > 0.5) {
   // the low-roughness window reflections.
   wdRelief = -wdJoint * 0.9 * (1.0 - winMask) * (1.0 - clamp(shutterMask + signMask, 0.0, 1.0));
   wdRelief += sillMask * 0.9 + shutterMask * 0.42 + signMask * 0.8 + balconyMask * 0.33;
+  wdRelief += (wdM1.r - 0.5) * 0.42 * wdSmooth * (1.0 - winMask) * (1.0 - clamp(shutterMask + signMask, 0.0, 1.0));
   wdRelief *= detailFade;
 
   // Snow catches on sills and ledges.
@@ -687,6 +735,7 @@ export const FACADE_FRAG_NORMAL = /* glsl */`
   vec3 wdNdy = dFdy(normal);
   float wdVar = min(0.5 * (dot(wdNdx, wdNdx) + dot(wdNdy, wdNdy)), 0.25);
   roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + min(2.0 * wdVar, 0.2), 0.0, 1.0));
+  if (wdGlass > 0.01) normal = normalize(normal + normalize(vTanV) * wdPaneTilt.x + normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0)) * wdPaneTilt.y);
 }
 `;
 
@@ -721,12 +770,15 @@ export function hookFacadeShader(mat: THREE.MeshStandardMaterial, facadeUniforms
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, facadeUniforms);
     Object.assign(shader.uniforms, lampUniforms);
+    shader.uniforms.uMasonry = { value: getMasonry() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${FACADE_VERT_PARS}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${FACADE_VERT_MAIN}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FACADE_FRAG_PARS}\n${LAMP_FRAG_PARS}`)
-      .replace('#include <lights_fragment_end>', lampLightChunk('vWPos'))
+      // Street canyons hide most of the sky from the lower floors.
+      .replace('#include <lights_fragment_end>', `${lampLightChunk('vWPos')}
+if (wdWall > 0.5) reflectedLight.indirectDiffuse *= mix(0.56, 1.0, smoothstep(0.0, 24.0, vWPos.y));`)
       .replace('#include <color_fragment>', FACADE_FRAG_COLOR)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = wdRough;`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor = wdMetal;`)
@@ -735,7 +787,11 @@ export function hookFacadeShader(mat: THREE.MeshStandardMaterial, facadeUniforms
       // Street-canyon reflections: glass facing the far side of the street mirrors buildings, not open sky.
       .replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
         'return envMapColor.rgb * envMapIntensity;',
-        'return mix(envMapColor.rgb, uCanyon, wdCanyonMix * (1.0 - smoothstep(0.08, 0.6, reflectVec.y))) * envMapIntensity;',
+        `if (wdCanyonMix > 0.01) {
+          vec3 wdTw = inverseTransformDirection(normalize(vTanV), viewMatrix);
+          envMapColor.rgb = mix(envMapColor.rgb, wdStreetMirror(reflectVec, wdTw, envMapColor.rgb), wdCanyonMix);
+        }
+        return envMapColor.rgb * envMapIntensity;`,
       ));
   };
   mat.customProgramCacheKey = () => cacheKey;

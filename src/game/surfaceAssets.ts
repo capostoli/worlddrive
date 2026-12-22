@@ -5,8 +5,8 @@ import * as THREE from 'three';
  * They are fetched once, before the first city is built. If a file cannot be loaded the renderer keeps the
  * procedural fallback for that material, so a flaky connection never blocks a drive.
  */
-export type SurfaceName = 'asphalt' | 'walk_concrete' | 'walk_slabs' | 'walk_pavers' | 'cobble' | 'grass';
-const SURFACES: SurfaceName[] = ['asphalt', 'walk_concrete', 'walk_slabs', 'walk_pavers', 'cobble', 'grass'];
+export type SurfaceName = 'asphalt' | 'walk_concrete' | 'walk_slabs' | 'walk_pavers' | 'cobble' | 'grass' | 'concrete';
+const SURFACES: SurfaceName[] = ['asphalt', 'walk_concrete', 'walk_slabs', 'walk_pavers', 'cobble', 'grass', 'concrete'];
 
 export interface SurfaceSet { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture }
 
@@ -65,6 +65,16 @@ async function loadFoliage(): Promise<void> {
   foliage = { trees, map, normalMap, bark, barkNormal, tuft };
 }
 
+let masonry: THREE.Texture | null = null;
+/** Wall weathering map: R fine grain, G soot and damp, B vertical run-off. Mid-grey fallback until loaded. */
+export function getMasonry(): THREE.Texture {
+  if (!masonry) {
+    masonry = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1, THREE.RGBAFormat);
+    masonry.needsUpdate = true;
+  }
+  return masonry;
+}
+
 const url = (file: string) => `${import.meta.env.BASE_URL}assets/${file}`;
 
 async function loadTexture(file: string, srgb: boolean): Promise<THREE.Texture> {
@@ -76,7 +86,7 @@ async function loadTexture(file: string, srgb: boolean): Promise<THREE.Texture> 
 }
 
 export function loadSurfaceAssets(): Promise<void> {
-  pending ??= Promise.allSettled([loadFoliage(), ...SURFACES.map(async (name) => {
+  pending ??= Promise.allSettled([loadFoliage(), loadTexture('masonry_m.webp', false).then((t) => { masonry = t; }), ...SURFACES.map(async (name) => {
     const [map, normalMap, roughnessMap] = await Promise.all([
       loadTexture(`${name}_c.webp`, true), loadTexture(`${name}_n.webp`, false), loadTexture(`${name}_r.webp`, false),
     ]);

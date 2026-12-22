@@ -28,14 +28,14 @@ const TRANSLUCENCY = /* glsl */`
     DirectionalLightShadow wdS = directionalLightShadows[0];
     wdBack *= getShadow(directionalShadowMap[0], wdS.shadowMapSize, wdS.shadowIntensity, wdS.shadowBias, wdS.shadowRadius, vDirectionalShadowCoord[0]);
   #endif
-  reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(1.25, 1.3, 0.4) * wdBack * (0.3 + 0.7 * vAo) * RECIPROCAL_PI;
+  reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(1.15, 1.2, 0.35) * wdBack * (0.3 + 0.7 * vAo) * RECIPROCAL_PI;
 }
 #endif`;
 
 export function makeLeafMaterial(assets: FoliageAssets, u: PlantUniforms, gain: number): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     map: assets.map, normalMap: assets.normalMap, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide,
-    roughness: 0.62, metalness: 0, envMapIntensity: 0.55,
+    roughness: 0.78, metalness: 0, envMapIntensity: 0.4,
   });
   mat.normalScale.set(0.55, 0.55);
   mat.color.setScalar(gain);

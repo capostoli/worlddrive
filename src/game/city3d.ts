@@ -53,13 +53,13 @@ function computeLookColors(look: CityLook): LookColors {
   const foggy = condition === 'fog' || condition === 'overcast';
 
   // Road colours are multiplied with the normalised asphalt texture, so these are the final tarmac tones.
-  const dayRoads = ['#585a5d', '#5c5e61', '#606265', '#646669', '#686a6d', '#6c6e71', '#6f7174', '#727477', '#6d6f72', '#5f6165'].map(C);
+  const dayRoads = ['#696969', '#6c6c6c', '#6f6f6f', '#727271', '#757574', '#787877', '#7a7a79', '#7d7d7b', '#797977', '#6e6e6d'].map(C);
   const nightRoads = ['#222933', '#242b35', '#262d37', '#28303a', '#2b333d', '#2d353f', '#2f3741', '#313943', '#2e3640', '#252c36'].map(C);
   const dayAreas = ['#697d48', '#566a3e', '#72824b', '#78894e', '#617a49', '#d3c19a', '#6f7f58', '#a39d92'].map(C);
   const nightAreas = ['#244432', '#1d382c', '#274a35', '#2b4f39', '#244833', '#4a4c52', '#203c31', '#31363f'].map(C);
 
   // Concrete map is mid-grey, so the material tint is kept fairly light to land on warm urban paving.
-  const ground = C(day ? '#d7d0c3' : '#39424f');
+  const ground = C(day ? '#dcd7cd' : '#525b6a');
   const outerLand = C(day ? '#f2f2e8' : '#26313e');
   const park = C(day ? '#f3f6ee' : '#5a6979');
   const sidewalkTint = C(day ? '#e4dfd6' : '#5b6577');
@@ -759,6 +759,13 @@ const ROAD_FRAG_MAP = /* glsl */`
   diffuseColor *= mix(texture2D(map, vMapUv), texture2D(map, vMapUv.yx * 0.87 + 0.37), wdSwap);
 `;
 
+/** Pavement style and texture repeat (per 4.2 m of UV) by city. */
+function cityPaving(P: ProcTextureSet, id: string): { set: PBRSet; repeat: number } {
+  if (id === 'tokyo' || id === 'singapore') return { set: P.walkPavers, repeat: 0.9 };
+  if (id === 'rome') return { set: P.cobble, repeat: 1.9 };
+  return { set: id === 'paris' || id === 'london' ? P.walkSlabs : P.walkConcrete, repeat: 1 };
+}
+
 /** Lawn and meadow shading: blade-scale tile broken up by world-space growth, wear and clover patches. */
 function hookTurf(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, base: string, byKind: boolean): void {
   const tint = { value: new THREE.Color(base) };
@@ -924,6 +931,8 @@ export class CityScene {
     uShopGrid: { value: new THREE.Vector2(SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS) },
     uCanyon: { value: new THREE.Color(0.2, 0.19, 0.18) },
     uCanyonAmt: { value: 0.85 },
+    /** Lowest roofline and spread (metres) of the frontages mirrored in glass. */
+    uCanyonRoof: { value: new THREE.Vector2(14, 14) },
   };
   private readonly skylineUniforms = { uNight: { value: 0 }, uWinGlow: { value: 1 } };
   private shopAtlas: THREE.Texture | null = null;
@@ -948,6 +957,7 @@ export class CityScene {
     this.seed = citySeed(world.raw.id);
     this.playRadius = world.playRadius;
     this.group.name = 'city';
+    if (['new-york', 'tokyo', 'singapore', 'sydney'].includes(this.arch.id)) this.buildingUniforms.uCanyonRoof.value.set(26, 48);
     {
       const signs = this.arch.shopSigns;
       const keys = ['uShopA', 'uShopB', 'uShopC', 'uShopD'] as const;
@@ -991,7 +1001,10 @@ export class CityScene {
 
     /* ------------------------------ Ground plane ------------------------------ */
     {
-      const tex = cloneSet(P.concrete);
+      // Forecourts and corners between the kerb-side pavement and the facades carry the same paving as the street.
+      const paved = getSurface('walk_slabs') ? cityPaving(P, this.arch.id) : null;
+      const tex = cloneSet(paved?.set ?? P.concrete);
+      if (paved) for (const t of [tex.map, tex.normalMap, tex.roughnessMap]) t.repeat.set(paved.repeat, paved.repeat);
       this.groundTextures = tex;
       this.groundMat = new THREE.MeshStandardMaterial({
         color: '#77736b', map: tex.map, normalMap: tex.normalMap, roughnessMap: tex.roughnessMap,
@@ -999,7 +1012,7 @@ export class CityScene {
       });
       const geo = new THREE.PlaneGeometry(15000, 15000, 1, 1);
       geo.rotateX(-Math.PI / 2);
-      setWorldUV(geo, 7.5);
+      setWorldUV(geo, paved ? 4.2 : 7.5);
       const ground = new THREE.Mesh(geo, this.groundMat);
       ground.position.y = -0.02;
       ground.receiveShadow = true;
@@ -1604,12 +1617,7 @@ export class CityScene {
     upNormals(cobblePos.length / 3, cobbleNormals);
 
     // Sidewalk material: the paving style differs by city (scored concrete, stone slabs, interlocking pavers, setts).
-    const walkId = this.arch.id;
-    const walkSet = walkId === 'tokyo' || walkId === 'singapore' ? P.walkPavers
-      : walkId === 'rome' ? P.cobble
-      : walkId === 'paris' || walkId === 'london' ? P.walkSlabs
-      : P.walkConcrete;
-    const walkRep = walkId === 'rome' ? 1.9 : walkId === 'tokyo' || walkId === 'singapore' ? 0.9 : 1;
+    const { set: walkSet, repeat: walkRep } = cityPaving(P, this.arch.id);
     const walkTex = cloneSet(walkSet);
     for (const t of [walkTex.map, walkTex.normalMap, walkTex.roughnessMap]) t.repeat.set(walkRep, walkRep);
     this.walkTextures = walkTex;
@@ -2272,7 +2280,7 @@ export class CityScene {
       if (list) list.push(i); else byKind.set(kind, [i]);
     }
     const uniforms = { uTreeSnow: this.treeSnowUniform, uWindTime: this.windTime };
-    const leafMat = makeLeafMaterial(foliage, uniforms, 1.55);
+    const leafMat = makeLeafMaterial(foliage, uniforms, 1.12);
     this.treeCrownMats.push(leafMat);
     const bark = makeBarkMaterial(foliage, '#c9c2b8'), palmBark = makeBarkMaterial(foliage, '#d8c8ad');
     const near = this.detail === 'high' ? 85 : this.detail === 'medium' ? 48 : 0;
