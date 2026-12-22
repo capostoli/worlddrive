@@ -48,7 +48,7 @@ function makeRng(seed: number): () => number {
  * leaves one stray vertex on a polygon, which turns a thin beach strip into a triangle across the whole map
  * (Rio's "Praia de Ipanema" has one at (981, -1730)). Removing it restores the real outline.
  */
-function repairPolygon(pts: number[], maxEdge = 1200): number[] {
+export function repairPolygon(pts: number[], maxEdge = 1200): number[] {
   let out = pts;
   for (let pass = 0; pass < 6; pass++) {
     const n = out.length / 2;
@@ -492,16 +492,16 @@ float oEdge = smoothstep( - oRun - 0.8, - oRun + 0.25, oSd ) * ( 1.0 - smoothste
 // Breakers: crests travelling shoreward, steepening and breaking into foam close to the beach.
 float oPh = oSd * 0.4 + oT * 1.7 + sin( oAlong * 0.019 + oT * 0.21 ) * 0.9;
 float oCrest = pow( max( 0.0, sin( oPh ) ), 5.0 );
-float oBreak = smoothstep( 62.0, 7.0, oSd ) * smoothstep( 1.2, 5.0, oSd );
+float oBreak = (1.0 - smoothstep( 7.0, 62.0, oSd )) * smoothstep( 1.2, 5.0, oSd );
 float oBreakers = oCrest * oBreak;
-float oShoreFoam = smoothstep( 5.0, 0.0, oSd ) * ( 0.55 + 0.45 * sin( oAlong * 0.83 + oT * 1.25 ) );
+float oShoreFoam = (1.0 - smoothstep( 0.0, 5.0, oSd )) * ( 0.55 + 0.45 * sin( oAlong * 0.83 + oT * 1.25 ) );
 float oFoam = clamp( oBreakers * 0.85 + oShoreFoam * 0.85 + oEdge, 0.0, 1.0 ) * oCover;
 float oDepth = smoothstep( 0.0, 75.0, oSd );
 vec3 oWater = mix( uShallow, uDeep, oDepth );
 // Wind streaks / swell shading so the open sea is not one flat tone.
 float oStreak = sin( oAlong * 0.011 + oT * 0.13 ) * sin( oSd * 0.02 - oT * 0.09 );
 oWater *= 1.0 + oStreak * 0.1;
-float oWet = ( 1.0 - smoothstep( - oBand * 0.75, - oBand * 0.12, oSd ) ) * step( 0.5, oBand );
+float oWet = smoothstep(-max(oBand, 0.01), -oBand * 0.5, oSd) * step(0.5, oBand);
 diffuseColor.rgb = mix( mix( uWetSand, oWater, oCover ), uFoam, oFoam );
 diffuseColor.a = mix( oWet * 0.92, 1.0, oCover );`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -601,6 +601,11 @@ function addBox(p: PropBuilder, cx: number, cy: number, cz: number, sx: number, 
     // two edge vectors
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+    // The cross product sets direction only. Each face's second edge has
+    // its own length (e.g. a tall, narrow parasol pole).
+    v[0] = Math.sign(v[0]) * sx;
+    v[1] = Math.sign(v[1]) * sy;
+    v[2] = Math.sign(v[2]) * sz;
     const corners = [a, b, [b[0] + v[0], b[1] + v[1], b[2] + v[2]], [a[0] + v[0], a[1] + v[1], a[2] + v[2]]];
     for (const c of corners) {
       p.pos.push(cx + c[0], cy + c[1], cz + c[2]);
@@ -804,6 +809,15 @@ export class Waterfront {
     this.buildBeachLife(world, this.coast, detail);
   }
 
+  /** Keep the synthetic tree belt and distant towers inland of the surf. */
+  isSeaward(x: number, z: number, margin = 0): boolean {
+    const c = this.coast;
+    if (!c) return false;
+    const dx = x - c.cx, dz = z - c.cz;
+    const i = Math.round(((Math.atan2(dz, dx) - c.a0 + 2 * TAU) % TAU) / c.da);
+    return i < c.n && Math.hypot(dx, dz) + margin >= c.shore[i];
+  }
+
   private buildOcean(coast: Coast, detail: 'high' | 'medium' | 'low'): void {
     const geo = buildOceanGeometry(coast, detail === 'low' ? 0.0075 : 0.0052);
     const mat = oceanMaterial(getProcTextures().waterNormal);
@@ -846,12 +860,16 @@ export class Waterfront {
     const people: { x: number; z: number; rot: number; s: number; col: number; phase: number; anim: number; sit: number; skin: number }[] = [];
     const walkerList: { th: number; depth: number; speed: number; dir: number; s: number; col: number; phase: number; skin: number }[] = [];
 
-    const maxUmbrellas = detail === 'low' ? 180 : detail === 'medium' ? 320 : 460;
-    const maxPeople = detail === 'low' ? 160 : detail === 'medium' ? 300 : 460;
+    const umbrellaBudget = detail === 'low' ? 180 : detail === 'medium' ? 320 : 460;
+    const peopleBudget = detail === 'low' ? 160 : detail === 'medium' ? 300 : 460;
 
     const place = (th: number, r: number): [number, number] => [coast.cx + Math.cos(th) * r, coast.cz + Math.sin(th) * r];
     const facing = (th: number): number => Math.atan2(Math.cos(th), Math.sin(th)); // local +Z toward the sea
 
+    // Accrue the budgets by usable beach length so the first bay cannot
+    // consume all instances before reaching Ipanema.
+    let frontage = 0, covered = 0;
+    for (let i = 0; i < n; i++) if (beach[i] >= 16) frontage += shore[i] * da;
     let arc = 0, nextCluster = 6, nextKiosk = 40, nextNet = 120, nextWalker = 20, nextPerson = 3;
     for (let i = 0; i < n; i++) {
       const th = a0 + i * da;
@@ -859,6 +877,9 @@ export class Waterfront {
       arc += shore[i] * da;
       if (w < 16) continue;
       const sr = shore[i];
+      covered += sr * da;
+      const maxPeople = Math.ceil(peopleBudget * covered / frontage);
+      const maxUmbrellas = Math.ceil(umbrellaBudget * covered / frontage);
 
       if (arc >= nextCluster) {
         nextCluster = arc + 6.5 + rnd() * 5;

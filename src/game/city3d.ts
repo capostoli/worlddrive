@@ -8,7 +8,7 @@ import {
   FACADE_STYLES, dominantRoadHeading, getCityArch, pickFacadeStyle, styleWallPalette, type CityArchStyle,
 } from './cityStyle';
 import { PedestrianSystem } from './streetLife';
-import { createWaterMaterial, Waterfront } from './waterfront';
+import { createWaterMaterial, repairPolygon, Waterfront } from './waterfront';
 import { difference } from 'polygon-clipping';
 import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
 import type { LandmarkBatch } from './landmarks/kit';
@@ -1096,10 +1096,12 @@ export class CityScene {
     /* ------------------------------ Areas & water ------------------------------ */
     const areaPos: number[] = [], areaCol: number[] = [], areaKinds: number[] = [], areaUv: number[] = [];
     const waterPos: number[] = [], waterCol: number[] = [], waterKinds: number[] = [], waterUv: number[] = [];
+    this.waterfront = new Waterfront(world, { detail: this.detail, cityId: world.raw.id });
     const waterNormals: number[] = [];
     for (const a of world.areas) {
       const contour: THREE.Vector2[] = [];
-      for (let i = 0; i + 1 < a.pts.length; i += 2) contour.push(new THREE.Vector2(a.pts[i], a.pts[i + 1]));
+      const pts = a.kind === 5 ? repairPolygon(a.pts) : a.pts;
+      for (let i = 0; i + 1 < pts.length; i += 2) contour.push(new THREE.Vector2(pts[i], pts[i + 1]));
       if (contour.length < 3) continue;
       let faces: number[][] = [];
       try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch { continue; }
@@ -1649,6 +1651,9 @@ export class CityScene {
     /* ------------------------------ Street trees ------------------------------ */
     this.treeIsPalm = this.arch.trees === 'palm';
     this.streetTrees = this.generateStreetTrees();
+    for (let i = this.extraTrees.length - 2; i >= 0; i -= 2) {
+      if (this.waterfront.isSeaward(this.extraTrees[i], this.extraTrees[i + 1], 30)) this.extraTrees.splice(i, 2);
+    }
     this.buildTrees();
 
     /* ------------------------------ Street lamps ------------------------------ */
@@ -1666,7 +1671,6 @@ export class CityScene {
     /* ------------------------------ Sidewalk pedestrians ------------------------------ */
     this.pedestrians = new PedestrianSystem(world, 96, { signals: this.signals, landmarks: this.resolvedLandmarks, detail: this.detail });
     this.group.add(this.pedestrians.group);
-    this.waterfront = new Waterfront(world, { detail: this.detail, cityId: world.raw.id });
     this.group.add(this.waterfront.group);
 
     /* ------------------------------ Distant skyline across the river ------------------------------ */
@@ -2490,7 +2494,7 @@ if (uTreeSnow > 0.001) {
       for (let iz = -cells; iz <= cells; iz++) {
         const ccx = (ix + 0.5) * cell, ccz = (iz + 0.5) * cell;
         const rr = Math.hypot(ccx, ccz);
-        if (rr < r0 || rr > rMax) continue;
+        if (rr < r0 || rr > rMax || this.waterfront?.isSeaward(ccx, ccz, cell)) continue;
         const densityKeep = rnd();
         const distK = clamp((rr - r0) / (rMax - r0), 0, 1);
         if (densityKeep < 0.14 + distK * 0.3) continue; // parks / low-density gaps increase with distance
