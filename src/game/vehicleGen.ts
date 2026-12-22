@@ -1155,6 +1155,14 @@ export class CarBuilder {
   /** Star-shaped patch lying on a surface. pts are (a, b) surface coordinates. */
   decalOn(surf: SurfFn, pts: readonly P2[], o: DecalOpts): void {
     let outline = o.smooth ? smoothClosed(pts, o.smooth) : pts.slice();
+    // keep every chord short so the patch hugs curved panels instead of cutting through them
+    const fine: P2[] = [];
+    for (let i = 0; i < outline.length; i++) {
+      const a = outline[i], b = outline[(i + 1) % outline.length];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.035));
+      for (let k = 0; k < n; k++) fine.push([lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n)]);
+    }
+    outline = fine;
     if (signedArea(outline) < 0) outline.reverse();
     const n = outline.length;
     let cx = 0, cy = 0;
@@ -1186,7 +1194,13 @@ export class CarBuilder {
 
   /** Strip of the given width following a path on a surface. */
   ribbonOn(surf: SurfFn, path: readonly P2[], width: number, o: RibbonOpts): void {
-    const pts = o.smooth ? smoothOpen(path, o.smooth) : path.slice();
+    const raw = o.smooth ? smoothOpen(path, o.smooth) : path.slice();
+    const pts: P2[] = [raw[0]];
+    for (let i = 1; i < raw.length; i++) {
+      const a = raw[i - 1], b = raw[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.03));
+      for (let k = 1; k <= n; k++) pts.push([lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n)]);
+    }
     const n = pts.length;
     const pos = new Float32Array(n * 2 * 3);
     const P = this.P;
@@ -1360,21 +1374,21 @@ const HERO: CarSpec = {
   crown: 0.055,
   arches: [{ x: 1.33, r: 0.395, yc: 0.35 }, { x: -1.37, r: 0.395, yc: 0.35 }],
   caps: [[0.86, 2.17]],
-  tub: { x0: -1.98, x1: 0.84, floor: 0.36 },
+  tub: { x0: -2.2, x1: 0.84, floor: 0.36 },
   claddingT: 0.115,
   wellDepth: 0.34,
   archTrim: 0.045,
   wheel: { r: 0.345, w: 0.235, z: 0.785, xf: 1.33, xr: -1.37, kind: 'car', caliper: true },
   greenhouse: {
-    xFront: 0.86, xRear: -2.06,
-    riseC: [[0.86, 0], [0.1, 0.395], [-0.75, 0.41], [-1.68, 0.365], [-2.06, 0]],
-    riseR: [[0.69, 0], [-0.07, 0.4], [-0.75, 0.412], [-1.6, 0.385], [-1.94, 0]],
+    xFront: 0.86, xRear: -2.27,
+    riseC: [[0.86, 0], [0.1, 0.395], [-0.75, 0.41], [-1.95, 0.365], [-2.27, 0]],
+    riseR: [[0.69, 0], [-0.07, 0.4], [-0.75, 0.412], [-1.87, 0.385], [-2.15, 0]],
     riseRad: [0, 0.17, 1.4, 0.13, 0],
-    tumble: [[0.69, 0], [-0.07, 0.135], [-0.75, 0.15], [-1.6, 0.145], [-1.94, 0.035], [-2.06, 0]],
+    tumble: [[0.69, 0], [-0.07, 0.135], [-0.75, 0.15], [-1.87, 0.145], [-2.15, 0.035], [-2.27, 0]],
     bowF: 0.17, bowR: 0.12, bowX: -0.8,
     topPow: 2.3, fillet: 0.04, bulge: 0.012, pillarW: 0.05,
     step: 0.075,
-    features: [0.83, 0.6, 0.14, -0.25, -0.33, -0.99, -1.03, -1.4, -1.66, -1.7, -2.0],
+    features: [0.83, 0.6, 0.14, -0.25, -0.33, -0.99, -1.03, -1.4, -1.95, -1.97, -2.22],
     zone: (x, kind, p) => {
       if (kind === 'top') {
         if (x > 0.1) {
@@ -1382,14 +1396,14 @@ const HERO: CarSpec = {
           if (x > 0.83 || x < 0.14) return 'trim';
           return 'glass';
         }
-        if (x < -1.68) {
+        if (x < -1.95) {
           if (p < 0.075) return 'body';
-          if (x > -1.7 || x < -2.0) return 'body';
+          if (x > -1.97 || x < -2.22) return 'body';
           return 'glass';
         }
         return 'roof';
       }
-      if (kind === 'fillet') return x > 0.1 || x < -1.68 ? 'body' : 'trim';
+      if (kind === 'fillet') return x > 0.1 || x < -1.95 ? 'body' : 'trim';
       if (p > 0.945 || p < 0.055) return 'trim';
       if (x > 0.6 || x < -1.4) return 'body';
       if ((x < -0.25 && x > -0.33) || (x < -0.99 && x > -1.03)) return 'trim';
@@ -1438,17 +1452,17 @@ function dressHero(b: CarBuilder): void {
   for (const z of [-0.16, 0.16]) {
     const hood: P2[] = [], roof: P2[] = [];
     for (let x = 0.91; x <= 1.955; x += 0.052) hood.push([x, z]);
-    for (let x = 0.06; x >= -1.62; x -= 0.084) roof.push([x, z]);
+    for (let x = 0.06; x >= -1.9; x -= 0.082) roof.push([x, z]);
     b.capRibbon(hood, 0.115, { to: 'stripe', off: 0.0026 });
     b.ghRibbon(roof, 0.115, { to: 'stripe', off: 0.0026 });
   }
 
   /* --- front fascia --- */
-  b.decal([[S, 0.552], [fz(0.33), 0.552], [fz(0.37), 0.6], [fz(0.37), 0.69], [fz(0.33), 0.722], [S, 0.722]], { to: 'trim', col: C.gloss, off: 0.003, bulge: 0.003, rings: 4, mirror: true });
+  b.decal([[S, 0.552], [fz(0.33), 0.552], [fz(0.37), 0.6], [fz(0.37), 0.69], [fz(0.33), 0.722], [S, 0.722]], { to: 'trim', col: C.gloss, off: 0.002, bulge: 0.002, rings: 6, mirror: true });
   for (const y of [0.585, 0.637, 0.689]) {
-    b.ribbon([[fz(0.35), y], [S, y]], 0.014, { to: 'trim', col: C.chrome, off: 0.0075, mirror: true });
+    b.ribbon([[fz(0.35), y], [S, y]], 0.014, { to: 'trim', col: C.chrome, off: 0.009, mirror: true });
   }
-  b.ribbon([[fz(0.345), 0.558], [fz(0.375), 0.6], [fz(0.375), 0.69], [fz(0.345), 0.718]], 0.012, { to: 'trim', col: C.chrome, off: 0.0075, mirror: true });
+  b.ribbon([[fz(0.345), 0.558], [fz(0.375), 0.6], [fz(0.375), 0.69], [fz(0.345), 0.718]], 0.012, { to: 'trim', col: C.chrome, off: 0.009, mirror: true });
   // badge
   {
     const p = b.wallPt(S, 0.637, 0.012);
@@ -1456,10 +1470,10 @@ function dressHero(b: CarBuilder): void {
     T.cyl(0.03, 0.03, 0.012, 20, M(p[0] + 0.001, p[1], 0, 0, 0, Math.PI / 2), C.gloss);
   }
   // lower intake
-  b.decal([[S, 0.295], [fz(0.5), 0.295], [fz(0.57), 0.35], [fz(0.53), 0.432], [S, 0.432]], { to: 'dark', col: C.gloss, off: 0.003, bulge: 0.004, rings: 4, mirror: true });
-  for (const y of [0.34, 0.39]) b.ribbon([[fz(0.5), y], [S, y]], 0.012, { to: 'trim', col: C.satin, off: 0.008, mirror: true });
+  b.decal([[S, 0.295], [fz(0.5), 0.295], [fz(0.57), 0.35], [fz(0.53), 0.432], [S, 0.432]], { to: 'dark', col: C.gloss, off: 0.002, bulge: 0.002, rings: 6, mirror: true });
+  for (const y of [0.34, 0.39]) b.ribbon([[fz(0.5), y], [S, y]], 0.012, { to: 'trim', col: C.satin, off: 0.009, mirror: true });
   // side air curtains + fog lamps
-  b.decal([[fz(0.63), 0.31], [fz(0.79), 0.325], [fz(0.8), 0.45], [fz(0.66), 0.46]], { to: 'dark', col: C.gloss, off: 0.003, bulge: 0.004, rings: 3, mirror: true, smooth: 3 });
+  b.decal([[fz(0.63), 0.31], [fz(0.79), 0.325], [fz(0.8), 0.45], [fz(0.66), 0.46]], { to: 'dark', col: C.gloss, off: 0.002, bulge: 0.002, rings: 5, mirror: true, smooth: 3 });
   {
     const p = b.wallPt(fz(0.715), 0.4, 0.004);
     const fr = b.wallFrame(fz(0.715), 0.4, 0.006);
@@ -1475,9 +1489,9 @@ function dressHero(b: CarBuilder): void {
     [fz(0.4), 0.598], [fz(0.56), 0.59], [sx(1.99), 0.612], [sx(1.8), 0.662], [sx(1.735), 0.705],
     [sx(1.8), 0.737], [sx(1.99), 0.73], [fz(0.56), 0.714], [fz(0.4), 0.702],
   ];
-  b.decal(hl, { to: 'trim', col: C.gloss, off: 0.003, bulge: 0.004, rings: 4, smooth: 3, mirror: true });
-  b.ribbon([[fz(0.415), 0.693], [fz(0.56), 0.703], [sx(1.99), 0.719], [sx(1.79), 0.724]], 0.015, { to: 'head', off: 0.0085, mirror: true, smooth: 3 });
-  b.ribbon([[fz(0.415), 0.607], [fz(0.56), 0.6], [sx(1.97), 0.62]], 0.011, { to: 'lens', col: C.amber, off: 0.0085, mirror: true, smooth: 3 });
+  b.decal(hl, { to: 'trim', col: C.gloss, off: 0.002, bulge: 0.002, rings: 6, smooth: 3, mirror: true });
+  b.ribbon([[fz(0.415), 0.693], [fz(0.56), 0.703], [sx(1.99), 0.719], [sx(1.79), 0.724]], 0.015, { to: 'head', off: 0.011, mirror: true, smooth: 3 });
+  b.ribbon([[fz(0.415), 0.607], [fz(0.56), 0.6], [sx(1.97), 0.62]], 0.011, { to: 'lens', col: C.amber, off: 0.011, mirror: true, smooth: 3 });
   for (const [s, y, r] of [[sx(1.955), 0.662, 0.036], [sx(2.02), 0.655, 0.026]] as const) {
     const fr = b.wallFrame(s, y, 0.004);
     b.g.head.sphere(r, 14, 10, fr, C.white, true);
@@ -1489,12 +1503,12 @@ function dressHero(b: CarBuilder): void {
     [rz(0.36), 0.853], [rz(0.62), 0.843], [sx(-1.93), 0.863], [sx(-1.77), 0.905],
     [sx(-1.745), 0.955], [sx(-1.93), 0.977], [rz(0.62), 0.987], [rz(0.36), 0.977],
   ];
-  b.decal(tl, { to: 'trim', col: C.gloss, off: 0.003, bulge: 0.003, rings: 4, mirror: true });
-  b.ribbon([[rz(0.385), 0.955], [rz(0.62), 0.963], [sx(-1.93), 0.957], [sx(-1.79), 0.942]], 0.03, { to: 'tail', off: 0.008, mirror: true, smooth: 3 });
-  b.ribbon([[rz(0.385), 0.882], [rz(0.62), 0.874], [sx(-1.93), 0.888], [sx(-1.79), 0.905]], 0.02, { to: 'tail', off: 0.008, mirror: true, smooth: 3 });
-  b.ribbon([[sx(-1.8), 0.9], [sx(-1.785), 0.945]], 0.032, { to: 'tail', off: 0.008, mirror: true });
-  b.ribbon([[rz(0.4), 0.918], [rz(0.61), 0.918]], 0.02, { to: 'lens', col: C.amber, off: 0.008, mirror: true });
-  b.ribbon([[rz(0.4), 0.864], [rz(0.58), 0.858]], 0.012, { to: 'lens', col: C.clear, off: 0.008, mirror: true });
+  b.decal(tl, { to: 'trim', col: C.gloss, off: 0.002, bulge: 0.002, rings: 6, mirror: true });
+  b.ribbon([[rz(0.385), 0.955], [rz(0.62), 0.963], [sx(-1.93), 0.957], [sx(-1.79), 0.942]], 0.03, { to: 'tail', off: 0.011, mirror: true, smooth: 3 });
+  b.ribbon([[rz(0.385), 0.882], [rz(0.62), 0.874], [sx(-1.93), 0.888], [sx(-1.79), 0.905]], 0.02, { to: 'tail', off: 0.011, mirror: true, smooth: 3 });
+  b.ribbon([[sx(-1.8), 0.9], [sx(-1.785), 0.945]], 0.032, { to: 'tail', off: 0.011, mirror: true });
+  b.ribbon([[rz(0.4), 0.918], [rz(0.61), 0.918]], 0.02, { to: 'lens', col: C.amber, off: 0.011, mirror: true });
+  b.ribbon([[rz(0.4), 0.864], [rz(0.58), 0.858]], 0.012, { to: 'lens', col: C.clear, off: 0.011, mirror: true });
   b.ribbon([[rz(0.34), 0.94], [0, 0.94]], 0.016, { to: 'trim', col: C.chrome, off: 0.005, mirror: true });
   // reflectors + rear diffuser + exhausts
   b.ribbon([[rz(0.5), 0.45], [rz(0.72), 0.45]], 0.022, { to: 'lens', col: C.red, off: 0.004, mirror: true });
@@ -1525,7 +1539,7 @@ function dressHero(b: CarBuilder): void {
   {
     // rear spoiler: continues the roof over the tailgate glass
     const gh = b.spec.greenhouse!;
-    const xr = -1.68, zr = 0.64, nu = 11, nv = 4;
+    const xr = -1.95, zr = 0.61, nu = 11, nv = 4;
     const pos = new Float32Array(nu * nv * 3);
     for (let i = 0; i < nu; i++) {
       const z = lerp(-zr, zr, i / (nu - 1));
@@ -1537,8 +1551,8 @@ function dressHero(b: CarBuilder): void {
       pos.set([xe + 0.02, y0 - 0.03, z], (i * nv + 3) * 3);
     }
     b.g.roof.grid(b.g.roof, nu, nv, pos, { out: [0, 1, 0] });
-    T.box(0.012, 0.012, 0.42, M(-1.775, b.ghTopY(-1.68, 0) - 0.026, 0), C.gloss);
-    b.g.tail.box(0.008, 0.008, 0.36, M(-1.782, b.ghTopY(-1.68, 0) - 0.026, 0), C.white);
+    T.box(0.012, 0.012, 0.42, M(xr - 0.1, b.ghTopY(xr, 0) - 0.026, 0), C.gloss);
+    b.g.tail.box(0.008, 0.008, 0.36, M(xr - 0.107, b.ghTopY(xr, 0) - 0.026, 0), C.white);
     // shark fin
     T.cyl(0.004, 0.04, 0.12, 8, M(-1.36, b.ghTopY(-1.36, 0) + 0.045, 0, 0, 0, -0.5, 1.5, 1, 0.35), C.gloss);
     // wipers
@@ -1547,7 +1561,7 @@ function dressHero(b: CarBuilder): void {
       T.box(0.02, 0.016, z1 - z0, M(xw, yw + 0.014, (z0 + z1) * 0.5, 0, 0, 0.55), C.gloss);
     }
     // rear wiper
-    T.box(0.016, 0.014, 0.34, M(-1.975, b.ghTopY(-1.975, 0.05) + 0.012, 0.06, 0, 0, -0.8), C.gloss);
+    T.box(0.016, 0.014, 0.34, M(-2.12, b.ghTopY(-2.12, 0.05) + 0.012, 0.06, 0, 0, -0.85), C.gloss);
   }
 
   /* --- interior --- */
@@ -1565,7 +1579,7 @@ function dressHero(b: CarBuilder): void {
   I.rbox(0.48, 0.13, 1.32, 0.05, 2, M(-1.02, 0.5, 0, 0, 0, -0.05), C.seatDark);
   I.rbox(0.13, 0.56, 1.32, 0.05, 2, M(-1.3, 0.8, 0, 0, 0, 0.28), C.seatDark);
   for (const z of [-0.36, 0.36]) I.rbox(0.09, 0.17, 0.24, 0.04, 2, M(-1.4, 1.14, z, 0, 0, 0.28), C.seatDark);
-  I.box(0.62, 0.03, 1.3, M(-1.68, 0.985, 0), C.dash);
+  I.box(0.72, 0.03, 1.3, M(-1.72, 0.985, 0), C.dash);
 }
 
 /* ---------------------------------------------------------------------- *

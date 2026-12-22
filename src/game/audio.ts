@@ -785,7 +785,7 @@ export class AudioEngine {
       src.start(t, Math.random() * 2);
       src.stop(t + 0.6);
       // the passing car's engine note, pitch dropping through the pass
-      this.tone(this.world, t + 0.02, 168, 118, 0.46, 0.07, 'sawtooth', 0.1);
+      this.tone(this.world, t + 0.02, 168, 118, 0.46, 0.09, 'triangle', 0.1);
       this.voices++;
       src.onended = () => this.voices--;
     } catch {

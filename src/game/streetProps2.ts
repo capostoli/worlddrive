@@ -1190,8 +1190,8 @@ function cityMenu(c: Ctx): MenuItem[] {
   add({ kind: 'postbox', w: 2, max: 20, gap: 140, halfW: 0.3, halfD: 0.3, band: 'kerb', build: (cc) => postbox(cc, post[id] || 'us') });
   add({ kind: 'busstop', w: 2.5, max: 22, gap: 140, halfW: 0.45, halfD: 0.2, band: 'kerb', build: (cc) => busStopFlag(cc, cc.kit.poleCol, id === 'london' ? '#b0191c' : id === 'rome' ? '#b3261e' : '#1b4f9c') });
   add({ kind: 'bikes', w: 4, max: 40, gap: 50, halfW: 1.35, halfD: 0.36, band: 'kerb', build: (cc) => bikeRack(cc, 3, id === 'tokyo' ? '#9ba2a8' : '#5c6268') });
-  add({ kind: 'bench', w: 5, max: 60, gap: 50, halfW: 0.92, halfD: 0.34, band: 'back', build: (cc) => bench(cc, benchKind[id] || 'wood') });
-  add({ kind: 'planter', w: 5, max: 56, gap: 36, halfW: 0.72, halfD: 0.4, band: 'back', build: (cc) => planter(cc, id === 'paris' || id === 'rome' ? '#8f8b82' : id === 'tokyo' ? '#9a9a92' : '#77705f', 1.3, 0.6, 0.5, greens, flowers) });
+  add({ kind: 'bench', w: 6, max: 84, gap: 44, halfW: 0.92, halfD: 0.34, band: 'back', build: (cc) => bench(cc, benchKind[id] || 'wood') });
+  add({ kind: 'planter', w: 6, max: 80, gap: 32, halfW: 0.72, halfD: 0.4, band: 'back', build: (cc) => planter(cc, id === 'paris' || id === 'rome' ? '#8f8b82' : id === 'tokyo' ? '#9a9a92' : '#77705f', 1.3, 0.6, 0.5, greens, flowers) });
   add({ kind: 'works', w: 2, max: 16, gap: 110, halfW: 1.7, halfD: 0.5, band: 'kerb', build: (cc) => roadWorks(cc, cc.rnd() < 0.5 ? '#d94f2a' : '#e8e6de', cc.rnd() < 0.5 ? '#f1ede4' : '#d94f2a', '#f0641f') });
   add({ kind: 'aframe', w: 3, max: 30, gap: 26, halfW: 0.3, halfD: 0.26, band: 'any', build: (cc) => aFrame(cc, cc.rnd() < 0.5 ? '#d9a021' : '#2b3034', signCell(cc, 'plate0')) });
   add({ kind: 'ev', w: 1.6, max: 14, gap: 120, halfW: 0.2, halfD: 0.16, band: 'kerb', build: (cc) => evCharger(cc, cc.rnd() < 0.5 ? '#2e7d4f' : '#d9dce0') });
@@ -1262,7 +1262,7 @@ function filler(c: Ctx, stations: Station[]): void {
   for (const st of stations) {
     // Density falls off with distance from the spawn point (the player spends most time there).
     const d = st.dist;
-    const p = (d < 520 ? 0.72 : d < 1000 ? 0.42 : 0.22 * far) * kit.density;
+    const p = (d < 520 ? 0.8 : d < 1000 ? 0.46 : 0.24 * far) * kit.density;
     if (rnd() > p) continue;
     let r = rnd() * total;
     let item = menu[0];
@@ -1375,6 +1375,7 @@ function utilities(c: Ctx, stations: Station[]): void {
     utilityPole(c, id === 'tokyo' ? '#8a857c' : '#6f6659', rnd() < 0.45);
     claim(c, s, 0.24);
     poles.push({ x: s.x, z: s.z, road: st.road.idx, along: 0, side: st.side, nx: st.nx, nz: st.nz, tx: st.tx, tz: st.tz });
+    if (poles.length <= 6) record(c, 'utility-pole', { x: s.x, z: s.z, yaw: s.yaw, road: st.road });
   }
   // Span cables between consecutive poles on the same road and side.
   let spans = 0;
