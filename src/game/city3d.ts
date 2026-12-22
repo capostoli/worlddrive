@@ -11,7 +11,7 @@ import { PedestrianSystem } from './streetLife';
 import { difference } from 'polygon-clipping';
 import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
 import type { LandmarkBatch } from './landmarks/kit';
-import { buildStreetFurniture, disposeStreetFurniture } from './streetFurniture';
+import { buildStreetFurniture, disposeStreetFurniture, type SignalController } from './streetFurniture';
 import { makeShopSignAtlas, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS } from './shopSigns';
 
 export interface CityLook {
@@ -49,7 +49,7 @@ function computeLookColors(look: CityLook): LookColors {
   const foggy = condition === 'fog' || condition === 'overcast';
 
   // Road colours are multiplied with the normalised asphalt texture, so these are the final tarmac tones.
-  const dayRoads = ['#3f4347', '#45494d', '#494d51', '#4e5256', '#53575b', '#55595c', '#575a5d', '#5b5e60', '#575b5e', '#474b50'].map(C);
+  const dayRoads = ['#5f6164', '#636568', '#67696c', '#6b6d70', '#6f7174', '#737578', '#76787b', '#797b7e', '#747679', '#66686c'].map(C);
   const nightRoads = ['#222933', '#242b35', '#262d37', '#28303a', '#2b333d', '#2d353f', '#2f3741', '#313943', '#2e3640', '#252c36'].map(C);
   const dayAreas = ['#719a54', '#567b4d', '#7ea359', '#89aa61', '#63905c', '#dbc89c', '#7d9977', '#aca496'].map(C);
   const nightAreas = ['#244432', '#1d382c', '#274a35', '#2b4f39', '#244833', '#4a4c52', '#203c31', '#31363f'].map(C);
@@ -58,7 +58,7 @@ function computeLookColors(look: CityLook): LookColors {
   const ground = C(day ? '#d7d0c3' : '#39424f');
   const outerLand = C(day ? '#f2f2e8' : '#26313e');
   const park = C(day ? '#f3f6ee' : '#5a6979');
-  const sidewalkTint = C(day ? '#fff8ee' : '#5b6577');
+  const sidewalkTint = C(day ? '#e4dfd6' : '#5b6577');
   const curb = C(day ? '#a7a299' : '#474f5c');
   const roads = day ? dayRoads : nightRoads;
   const areas = day ? dayAreas : nightAreas;
@@ -117,8 +117,34 @@ function computeLookColors(look: CityLook): LookColors {
 
 /* ================================================================ Texture / geometry utilities ================================================================ */
 
-function makeRadialTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255,0.4)', outer = 'rgba(255,255,255,0)'): THREE.CanvasTexture {
+/** Bare soil with leaf litter and a stone edging, for the square pits under street trees. */
+function makeTreePitTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#4b4036';
+  g.fillRect(0, 0, 128, 128);
+  let s = 4211;
+  const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = 0; i < 900; i++) {
+    const v = 40 + rnd() * 50;
+    g.fillStyle = `rgb(${v + 18},${v + 6},${v - 8})`;
+    g.fillRect(rnd() * 128, rnd() * 128, 1 + rnd() * 3, 1 + rnd() * 3);
+  }
+  for (let i = 0; i < 26; i++) {
+    g.fillStyle = `hsl(${28 + rnd() * 26} ${35 + rnd() * 25}% ${22 + rnd() * 16}%)`;
+    g.save(); g.translate(rnd() * 128, rnd() * 128); g.rotate(rnd() * 6.28);
+    g.beginPath(); g.ellipse(0, 0, 3 + rnd() * 3, 1.5 + rnd() * 1.5, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+  g.strokeStyle = '#8f8a80'; g.lineWidth = 6; g.strokeRect(3, 3, 122, 122);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makeRadialTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255,0.4)', outer = 'rgba(255,255,255,0)'): THREE.CanvasTexture {  const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
   const g = c.getContext('2d')!;
   const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -200,6 +226,8 @@ interface RibbonSink {
   uvScale?: number;
   kinds?: number[];
   kind?: number;
+  /** Optional road-space coordinates: (metres across from the centreline, metres along, road width). */
+  road?: number[];
   y: number;
 }
 
@@ -208,6 +236,8 @@ function addRibbon(pts: number[], width: number, sink: RibbonSink): void {
   const n = pts.length / 2;
   if (n < 2) return;
   const half = width / 2;
+  const dist = new Float32Array(n);
+  for (let i = 1; i < n; i++) dist[i] = dist[i - 1] + Math.hypot(pts[i * 2] - pts[(i - 1) * 2], pts[i * 2 + 1] - pts[(i - 1) * 2 + 1]);
   const ox = new Float32Array(n), oz = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const x = pts[i * 2], y = pts[i * 2 + 1];
@@ -245,6 +275,7 @@ function addRibbon(pts: number[], width: number, sink: RibbonSink): void {
     if (sink.color) sink.color.push(1, 1, 1);
     if (sink.uv) { const us = sink.uvScale ?? 20; sink.uv.push(x / us, z / us); }
     if (sink.kinds) sink.kinds.push(sink.kind ?? 0);
+    if (sink.road) sink.road.push(side * half, dist[i], width);
   };
   const tri = (iA: number, sA: number, iB: number, sB: number, iC: number, sC: number) => {
     const ax = pts[iA * 2] + ox[iA] * sA, az = pts[iA * 2 + 1] + oz[iA] * sA;
@@ -366,7 +397,7 @@ function pointInPoly(x: number, y: number, pts: number[] | [number, number][]): 
 
 /* ================================================================ Building geometry writer ================================================================ */
 
-interface BV { x: number; y: number; z: number; u: number; v: number }
+interface BV { x: number; y: number; z: number; u: number; v: number; aux?: [number, number] }
 interface BCtx {
   c: [number, number, number];
   seed: number;
@@ -399,7 +430,7 @@ class BGeo {
     this.fac.push(ctx.wall ? v.u : -1, v.v, ctx.seed, ctx.style);
     this.bld.push(ctx.wall ? ctx.gH : 0, ctx.wall ? ctx.fH : 0, ctx.wall ? ctx.bay : 0, ctx.wall ? 0 : ctx.kind);
     this.tan.push(ctx.wall ? ctx.tx : 0, ctx.wall ? ctx.tz : 0);
-    this.aux.push(ctx.aux[0], ctx.aux[1]);
+    this.aux.push(v.aux ? v.aux[0] : ctx.aux[0], v.aux ? v.aux[1] : ctx.aux[1]);
   }
 
   tri(a: BV, b: BV, c: BV, nx: number, ny: number, nz: number, ctx: BCtx) {
@@ -460,9 +491,20 @@ function edgeOutward(a: Corner, b: Corner, cx: number, cz: number): { nx: number
   return { nx, nz, len, tx: dx / len, tz: dz / len };
 }
 
-function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, offsetBase = 0.025): void {
+/** One straight wall segment of a tier, with the frame needed to hang facade details on it. */
+interface WallEdge {
+  ox: number; oz: number;
+  tx: number; tz: number;
+  nx: number; nz: number;
+  len: number;
+  /** Wall-space u at the start of the segment. */
+  u0: number;
+}
+
+function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, offsetBase = 0.025): WallEdge[] {
   const [cx, cz] = centroidOf(corners);
   const n = corners.length;
+  const edges: WallEdge[] = [];
   let u = 0;
   for (let i = 0; i < n; i++) {
     let a = corners[i], b = corners[(i + 1) % n];
@@ -486,8 +528,95 @@ function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: TH
       { x: ax, y: y1, z: az, u, v: y1 },
       e.nx, 0, e.nz, ctx,
     );
+    edges.push({ ox: ax, oz: az, tx: e.tx, tz: e.tz, nx: e.nx, nz: e.nz, len: e.len, u0: u });
     u += e.len;
   }
+  return edges;
+}
+
+/** Point in a wall's local frame: s metres along it, y up, d metres out of the wall. */
+function wallPoint(e: WallEdge, s: number, y: number, d: number, aux?: [number, number]): BV {
+  return { x: e.ox + e.tx * s + e.nx * d, y, z: e.oz + e.tz * s + e.nz * d, u: e.u0 + s, v: y, aux };
+}
+
+/** A box hanging off a wall (canopies, sign fascias, balcony slabs, platforms…). */
+function addWallBox(w: BGeo, e: WallEdge, s0: number, s1: number, y0: number, y1: number, d0: number, d1: number, side: BCtx, front?: BCtx): void {
+  w.quad(wallPoint(e, s0, y0, d1), wallPoint(e, s1, y0, d1), wallPoint(e, s1, y1, d1), wallPoint(e, s0, y1, d1), e.nx, 0, e.nz, front ?? side);
+  w.quad(wallPoint(e, s0, y1, d1), wallPoint(e, s1, y1, d1), wallPoint(e, s1, y1, d0), wallPoint(e, s0, y1, d0), 0, 1, 0, side);
+  w.quad(wallPoint(e, s0, y0, d0), wallPoint(e, s1, y0, d0), wallPoint(e, s1, y0, d1), wallPoint(e, s0, y0, d1), 0, -1, 0, side);
+  w.quad(wallPoint(e, s0, y0, d0), wallPoint(e, s0, y0, d1), wallPoint(e, s0, y1, d1), wallPoint(e, s0, y1, d0), -e.tx, 0, -e.tz, side);
+  w.quad(wallPoint(e, s1, y0, d0), wallPoint(e, s1, y0, d1), wallPoint(e, s1, y1, d1), wallPoint(e, s1, y1, d0), e.tx, 0, e.tz, side);
+}
+
+/** A sloped fabric awning with a hanging valance, closed sides and an underside. */
+function addAwning(w: BGeo, e: WallEdge, s0: number, s1: number, yTop: number, drop: number, proj: number, ctx: BCtx): void {
+  const A = (s: number, y: number, d: number): BV => wallPoint(e, s, y, d, [s, d / proj]);
+  const sl = Math.hypot(drop, proj) || 1;
+  const ux = (e.nx * drop) / sl, uy = proj / sl, uz = (e.nz * drop) / sl;
+  const yF = yTop - drop, val = 0.22;
+  // top, underside, valance
+  w.quad(A(s0, yTop, 0.04), A(s1, yTop, 0.04), A(s1, yF, proj), A(s0, yF, proj), ux, uy, uz, ctx);
+  w.quad(A(s0, yTop - 0.03, 0.04), A(s1, yTop - 0.03, 0.04), A(s1, yF - 0.03, proj), A(s0, yF - 0.03, proj), -ux, -uy, -uz, ctx);
+  w.quad(A(s0, yF - val, proj), A(s1, yF - val, proj), A(s1, yF, proj), A(s0, yF, proj), e.nx, 0, e.nz, ctx);
+  // closed sides
+  w.tri(A(s0, yTop, 0.04), A(s0, yF, proj), A(s0, yF - val, proj), -e.tx, 0, -e.tz, ctx);
+  w.tri(A(s0, yTop, 0.04), A(s0, yF - val, proj), A(s0, yTop - 0.03, 0.04), -e.tx, 0, -e.tz, ctx);
+  w.tri(A(s1, yTop, 0.04), A(s1, yF, proj), A(s1, yF - val, proj), e.tx, 0, e.tz, ctx);
+  w.tri(A(s1, yTop, 0.04), A(s1, yF - val, proj), A(s1, yTop - 0.03, 0.04), e.tx, 0, e.tz, ctx);
+}
+
+/** New York-style iron fire escape: a stack of railed balconies joined by alternating stairs. */
+function addFireEscape(w: BGeo, e: WallEdge, centre: number, levels: number[], fH: number, ctx: BCtx): void {
+  const half = 1.55, d0 = 0.04, d1 = 1.02;
+  for (let i = 0; i < levels.length; i++) {
+    const y = levels[i];
+    addWallBox(w, e, centre - half, centre + half, y - 0.06, y, d0, d1, ctx);
+    addWallBox(w, e, centre - half, centre + half, y + 0.92, y + 0.97, d1 - 0.045, d1, ctx);
+    addWallBox(w, e, centre - half, centre + half, y + 0.46, y + 0.49, d1 - 0.04, d1, ctx);
+    addWallBox(w, e, centre - half, centre - half + 0.04, y + 0.92, y + 0.97, d0, d1, ctx);
+    addWallBox(w, e, centre + half - 0.04, centre + half, y + 0.92, y + 0.97, d0, d1, ctx);
+    // Balusters on the front rail.
+    for (let b = 0; b <= 8; b++) {
+      const s = centre - half + (b / 8) * half * 2 - 0.015;
+      addWallBox(w, e, s, s + 0.03, y, y + 0.92, d1 - 0.04, d1 - 0.01, ctx);
+    }
+    // Stair down to the balcony below, alternating direction.
+    if (i > 0) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      const a = centre - dir * 1.15, b = centre + dir * 1.15;
+      const ya = y - fH, yb = y;
+      const sd0 = 0.3, sd1 = 0.72;
+      const P = (s: number, yy: number, d: number) => wallPoint(e, s, yy, d);
+      w.quad(P(a, ya, sd0), P(b, yb, sd0), P(b, yb, sd1), P(a, ya, sd1), 0, 1, 0, ctx);
+      w.quad(P(a, ya - 0.14, sd0), P(b, yb - 0.14, sd0), P(b, yb - 0.14, sd1), P(a, ya - 0.14, sd1), 0, -1, 0, ctx);
+      w.quad(P(a, ya - 0.14, sd1), P(b, yb - 0.14, sd1), P(b, yb, sd1), P(a, ya, sd1), e.nx, 0, e.nz, ctx);
+      w.quad(P(a, ya - 0.14, sd0), P(b, yb - 0.14, sd0), P(b, yb, sd0), P(a, ya, sd0), -e.nx, 0, -e.nz, ctx);
+    }
+  }
+}
+
+/** Flat-roof parapet: outer face, coping, inner face and the recessed roof deck inside it. */
+function addParapet(w: BGeo, corners: Corner[], y: number, height: number, thick: number, wallCol: THREE.Color, deckCol: THREE.Color, seed: number): void {
+  const [cx, cz] = centroidOf(corners);
+  const n = corners.length;
+  const inner = insetCorners(corners, thick);
+  const ctx = detailCtx(wallCol, seed, 4);
+  const coping = detailCtx(wallCol.clone().multiplyScalar(1.08), seed, 4);
+  for (let i = 0; i < n; i++) {
+    const a = corners[i], b = corners[(i + 1) % n];
+    const ai = inner[i], bi = inner[(i + 1) % n];
+    const e = edgeOutward(a, b, cx, cz);
+    if (e.len < 0.05) continue;
+    const o = 0.03;
+    const ax = a[0] + e.nx * o, az = a[1] + e.nz * o, bx = b[0] + e.nx * o, bz = b[1] + e.nz * o;
+    // outer face
+    w.quad({ x: ax, y, z: az, u: 0, v: y }, { x: bx, y, z: bz, u: 0, v: y }, { x: bx, y: y + height, z: bz, u: 0, v: y + height }, { x: ax, y: y + height, z: az, u: 0, v: y + height }, e.nx, 0, e.nz, ctx);
+    // coping
+    w.quad({ x: ax, y: y + height, z: az, u: 0, v: y }, { x: bx, y: y + height, z: bz, u: 0, v: y }, { x: bi[0], y: y + height, z: bi[1], u: 0, v: y }, { x: ai[0], y: y + height, z: ai[1], u: 0, v: y }, 0, 1, 0, coping);
+    // inner face (faces the roof)
+    w.quad({ x: ai[0], y, z: ai[1], u: 0, v: y }, { x: bi[0], y, z: bi[1], u: 0, v: y }, { x: bi[0], y: y + height, z: bi[1], u: 0, v: y + height }, { x: ai[0], y: y + height, z: ai[1], u: 0, v: y + height }, -e.nx, 0, -e.nz, ctx);
+  }
+  addRoofCap(w, inner, y, deckCol, seed, 0);
 }
 
 function addRoofCap(w: BGeo, corners: Corner[], y: number, col: THREE.Color, seed: number, roofKind: number): void {
@@ -556,7 +685,7 @@ function addCornice(w: BGeo, corners: Corner[], y: number, out: number, thick: n
   }
 }
 
-function addRoofBox(w: BGeo, cx: number, cz: number, sx: number, sz: number, y0: number, y1: number, col: THREE.Color, seed: number, roofKind = 0, rot = 0): void {
+function addRoofBox(w: BGeo, cx: number, cz: number, sx: number, sz: number, y0: number, y1: number, col: THREE.Color, seed: number, roofKind = 0, rot = 0, ctxOverride?: BCtx): void {
   const hw = sx / 2, hd = sz / 2;
   const cs = Math.cos(rot), sn = Math.sin(rot);
   const corners: Corner[] = [
@@ -565,7 +694,7 @@ function addRoofBox(w: BGeo, cx: number, cz: number, sx: number, sz: number, y0:
     [cx + (hw * cs - hd * sn), cz + (hw * sn + hd * cs)],
     [cx + (-hw * cs - hd * sn), cz + (-hw * sn + hd * cs)],
   ];
-  const ctx = roofCtx(col, seed, roofKind);
+  const ctx = ctxOverride ?? roofCtx(col, seed, roofKind);
   const [ccx, ccz] = [cx, cz];
   for (let i = 0; i < 4; i++) {
     const a = corners[i], b = corners[(i + 1) % 4];
@@ -741,7 +870,7 @@ vec3 wdRoom(vec2 p, vec2 slope, vec2 size, float depth, float rid, float shop, f
     alb = mix(wood * (0.8 + 0.2 * board), carpet, office);
     if (shop > 0.5) alb = tile * (0.82 + 0.18 * grout);
   } else if (ceilHit > 0.5) {
-    alb = vec3(0.86, 0.85, 0.82);
+    alb = office > 0.5 ? vec3(0.62, 0.62, 0.6) : vec3(0.8, 0.79, 0.76);
     if (office > 0.5) {
       vec2 lf = abs(fract(vec2(hp.x / 1.8, tz / 2.4)) - 0.5);
       lamp = step(lf.x, 0.17) * step(lf.y, 0.3);
@@ -982,7 +1111,10 @@ if (wdWall > 0.5) {
     lampOn = step(0.5, wdHash21(vec2(cellX * 1.37 + wdSeed * 19.0, cellY * 2.11 + wdSeed * 7.0)));
     lampCol = mix(vec3(1.0, 0.74, 0.46), vec3(1.0, 0.88, 0.7), hv2);
   }
-  vec3 roomEmis = roomAlb * lampCol * (0.5 + 1.9 * roomLamp) * lampOn * mix(0.07, 1.0, uNight) * uWinGlow;
+  // By day lamps barely register against daylight, except office ceiling panels that are always on.
+  float wdLampDay = isShop > 0.5 ? 0.1 : (wdOffice > 0.5 ? 0.3 : 0.05);
+  if (wdOffice > 0.5) lampOn = mix(0.75, lampOn, uNight);
+  vec3 roomEmis = roomAlb * lampCol * (0.5 + 1.9 * roomLamp) * lampOn * mix(wdLampDay, 1.0, uNight) * uWinGlow;
 
   // Roller blinds on the glass plane (not on curtain walls).
   float blindAmt = 0.0;
@@ -1139,9 +1271,9 @@ if (wdWall > 0.5) {
       wdRough = 0.55; wdMetal = 0.0;
       wdEmis += rc * uNight * 0.75;
     } else if (dk < 3.5) {
-      // Painted metal plant: vAux.x = metres across the unit (vent louvres).
-      float louvre = smoothstep(0.3, 0.5, abs(fract(vAux.x * 9.0) - 0.5));
-      rc *= 0.8 + 0.2 * louvre;
+      // Painted metal plant (condensers, ducts, signboard frames) with vent louvres.
+      float louvre = smoothstep(0.3, 0.5, abs(fract((vWPos.x + vWPos.z) * 4.0 + vWPos.y * 2.0) - 0.5));
+      rc *= 0.82 + 0.18 * louvre;
       wdRough = 0.5; wdMetal = 0.62;
       wdRelief = louvre * 0.3;
     } else if (dk < 4.5) {
@@ -1160,10 +1292,17 @@ if (wdWall > 0.5) {
       float grid = smoothstep(0.42, 0.48, max(cell.x, cell.y));
       rc = mix(rc, vec3(0.55, 0.57, 0.6), grid);
       wdRough = 0.12; wdMetal = 0.5;
-    } else {
+    } else if (dk < 7.5) {
       // Small light fitting: dark by day, glowing at night.
       wdRough = 0.4; wdMetal = 0.1;
       wdEmis += rc * uNight * 3.2;
+    } else {
+      // Iron railing (alpha-tested bars): vAux.x = metres along, vAux.y = 0 at the floor .. 1 at the top rail.
+      float bars = smoothstep(0.3, 0.4, abs(fract(vAux.x * 8.5) - 0.5));
+      float rail = step(vAux.y, 0.06) + step(0.93, vAux.y) + step(abs(vAux.y - 0.52), 0.022);
+      if (max(bars, rail) < 0.5) discard;
+      rc = vec3(0.07, 0.075, 0.08);
+      wdRough = 0.55; wdMetal = 0.7;
     }
   } else if (roofKind > 0.5 && roofKind < 1.5) {
     // Standing-seam zinc / painted metal.
@@ -1241,6 +1380,44 @@ const FACADE_FRAG_NORMAL = /* glsl */`
 }
 `;
 
+/* ================================================================ Road surface shader ================================================================ */
+
+const ROAD_FRAG_COLOR = /* glsl */`
+  // Macro detail in world space: tonal patches, sealed cracks and rectangular utility-cut repairs.
+  vec2 wdW = vWPosR.xz;
+  vec4 wdD1 = texture2D(uDetail, wdW / 31.0);
+  vec4 wdD2 = texture2D(uDetail, wdW.yx / 7.3 + 0.37);
+  float wdMacro = wdD1.r * 0.65 + wdD2.r * 0.35;
+  float wdCrack = max(wdD1.g, wdD2.g * 0.6);
+  // Road-space structure: polished wheel paths, an oil band down each lane, dusty gutters.
+  float wdRw = max(vRoad.z, 3.0);
+  float wdNL = max(1.0, floor(wdRw / 3.2 + 0.5));
+  float wdLaneW = wdRw / wdNL;
+  float wdLc = (fract((vRoad.x + wdRw * 0.5) / wdLaneW) - 0.5) * wdLaneW;
+  float wdTrack = exp(-pow((abs(wdLc) - 0.82) / 0.3, 2.0));
+  float wdOil = exp(-pow(wdLc / 0.4, 2.0));
+  float wdEdge = smoothstep(wdRw * 0.5 - 0.6, wdRw * 0.5 - 0.05, abs(vRoad.x));
+  diffuseColor.rgb *= mix(0.84, 1.14, wdMacro);
+  diffuseColor.rgb *= 1.0 - 0.13 * wdTrack * (0.55 + 0.45 * wdD2.r);
+  diffuseColor.rgb *= 1.0 - 0.14 * wdOil * wdD1.r;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72, wdD1.b * 0.7);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5, wdCrack * 0.55);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.34, 0.31) * (0.55 + 0.45 * wdD2.a), wdEdge * 0.3);
+  // Wet road: porous asphalt darkens, and standing water pools in the low spots.
+  float wdPuddle = smoothstep(0.5, 0.64, wdD1.r + (wdD2.r - 0.5) * 0.35) * uWet;
+  diffuseColor.rgb *= mix(1.0, 0.62, uWet * 0.8);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, wdPuddle);
+`;
+
+const ROAD_FRAG_ROUGH = /* glsl */`
+  roughnessFactor = clamp(roughnessFactor * (1.0 - 0.1 * wdTrack) + wdCrack * 0.05, 0.04, 1.0);
+  roughnessFactor = mix(roughnessFactor, 0.035, wdPuddle);
+`;
+
+const ROAD_FRAG_NORMAL = /* glsl */`
+  normal = normalize(mix(normal, nonPerturbedNormal, wdPuddle * 0.96));
+`;
+
 /* ================================================================ CityScene ================================================================ */
 
 const CITY_SEEDS: Record<string, number> = {
@@ -1270,11 +1447,13 @@ export class CityScene {
 
   private readonly world: CityWorld;
   private readonly pbr: ProcTextureSet;
+  private readonly detail: 'high' | 'medium' | 'low';
 
   private readonly outerLandMat: THREE.MeshStandardMaterial;
   private readonly parkMat: THREE.MeshStandardMaterial;
   private readonly parkPathMat: THREE.MeshStandardMaterial;
   private readonly extraTrees: number[] = [];
+  private streetTrees: number[] = [];
   private readonly beltTreeCount = 900;
   private readonly sidewalkMat: THREE.MeshStandardMaterial;
   private readonly curbMat: THREE.MeshStandardMaterial;
@@ -1307,6 +1486,8 @@ export class CityScene {
   private lampPoleMat: THREE.MeshStandardMaterial | null = null;
   private readonly waterNormal: THREE.DataTexture;
   private readonly groundTextures: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture };
+  private walkTextures: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture } | null = null;
+  private readonly roadUniforms = { uDetail: { value: null as THREE.Texture | null }, uWet: { value: 0 } };
 
   private readonly buildingUniforms = {
     uNight: { value: 0 },
@@ -1329,14 +1510,17 @@ export class CityScene {
   landmarkBatch: LandmarkBatch | null = null;
   resolvedLandmarks: ResolvedLandmark[] = [];
   streetFurniture: THREE.Group | null = null;
+  /** Live traffic-signal controller for the street-furniture layer (null until built). */
+  signals: SignalController | null = null;
   private landmarkZones: { x: number; y: number; rx: number; ry: number; onlyLandmark: boolean }[] = [];
 
   private lookKey = '';
   private currentColors: LookColors | null = null;
   private time = 0;
 
-  constructor(world: CityWorld) {
+  constructor(world: CityWorld, opts: { detail?: 'high' | 'medium' | 'low' } = {}) {
     this.world = world;
+    this.detail = opts.detail ?? 'high';
     this.pbr = getProcTextures();
     this.arch = getCityArch(world.raw.id);
     this.seed = citySeed(world.raw.id);
@@ -1612,7 +1796,7 @@ export class CityScene {
     /* ------------------------------ Roads, cobbles, sidewalks, markings ------------------------------ */
     const sidewalkPos: number[] = [], sidewalkCol: number[] = [], sidewalkNormals: number[] = [], sidewalkUv: number[] = [];
     const curbPos: number[] = [], curbCol: number[] = [], curbNormals: number[] = [], curbUv: number[] = [];
-    const roadPos: number[] = [], roadCol: number[] = [], roadNormals: number[] = [], roadKinds: number[] = [], roadUv: number[] = [];
+    const roadPos: number[] = [], roadCol: number[] = [], roadNormals: number[] = [], roadKinds: number[] = [], roadUv: number[] = [], roadRoad: number[] = [];
     const cobblePos: number[] = [], cobbleNormals: number[] = [], cobbleUv: number[] = [];
     const mark: MarkSink = { pos: [], norm: [], uv: [] };
     const markYellow: MarkSink = { pos: [], norm: [], uv: [] };
@@ -1845,7 +2029,7 @@ export class CityScene {
       if (cob) {
         addRibbon(r.pts, r.width, { pos: cobblePos, y });
       } else {
-        addRibbon(r.pts, r.width, { pos: roadPos, color: roadCol, uv: roadUv, uvScale: 7.2, kinds: roadKinds, kind: clamp(r.cls, 0, 9), y });
+        addRibbon(r.pts, r.width, { pos: roadPos, color: roadCol, uv: roadUv, uvScale: 7.2, kinds: roadKinds, kind: clamp(r.cls, 0, 9), road: roadRoad, y });
       }
       const sw = r.cls <= 2 ? 3.8 : r.cls <= 4 ? 3.15 : r.cls === 7 ? 2.0 : 2.55;
       addSidewalkSide(r, 1, sw);
@@ -1982,9 +2166,18 @@ export class CityScene {
     upNormals(roadPos.length / 3, roadNormals);
     upNormals(cobblePos.length / 3, cobbleNormals);
 
-    // Sidewalk material (paving slabs).
+    // Sidewalk material: the paving style differs by city (scored concrete, stone slabs, interlocking pavers, setts).
+    const walkId = this.arch.id;
+    const walkSet = walkId === 'tokyo' || walkId === 'singapore' ? P.walkPavers
+      : walkId === 'rome' ? P.cobble
+      : walkId === 'paris' || walkId === 'london' ? P.walkSlabs
+      : P.walkConcrete;
+    const walkRep = walkId === 'rome' ? 1.9 : walkId === 'tokyo' || walkId === 'singapore' ? 0.9 : 1;
+    const walkTex = cloneSet(walkSet);
+    for (const t of [walkTex.map, walkTex.normalMap, walkTex.roughnessMap]) t.repeat.set(walkRep, walkRep);
+    this.walkTextures = walkTex;
     this.sidewalkMat = new THREE.MeshStandardMaterial({
-      map: P.paving.map, normalMap: P.paving.normalMap, roughnessMap: P.paving.roughnessMap,
+      map: walkTex.map, normalMap: walkTex.normalMap, roughnessMap: walkTex.roughnessMap,
       vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.35,
     });
     this.sidewalkMat.normalScale.set(0.8, 0.8);
@@ -2008,8 +2201,21 @@ export class CityScene {
       roughness: 1.0, metalness: 0.02, envMapIntensity: 0.55,
     });
     this.roadMat.normalScale.set(0.7, 0.7);
+    this.roadUniforms.uDetail.value = P.asphaltDetail;
+    this.roadMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.roadUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 aRoad;\nvarying vec3 vRoad;\nvarying vec3 vWPosR;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvWPosR = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRoad;\nvarying vec3 vWPosR;\nuniform sampler2D uDetail;\nuniform float uWet;')
+        .replace('#include <color_fragment>', `#include <color_fragment>\n${ROAD_FRAG_COLOR}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROAD_FRAG_ROUGH}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${ROAD_FRAG_NORMAL}`);
+    };
+    this.roadMat.customProgramCacheKey = () => 'worlddrive-roads-v2';
     if (roadPos.length) {
-      const geo = makeColoredGeo(roadPos, roadNormals, roadCol, roadUv, { aKind: { array: roadKinds, size: 1 } });
+      const geo = makeColoredGeo(roadPos, roadNormals, roadCol, roadUv, { aKind: { array: roadKinds, size: 1 }, aRoad: { array: roadRoad, size: 3 } });
       this.roadMesh = new THREE.Mesh(geo, this.roadMat);
       this.roadMesh.name = 'roads';
       this.roadMesh.receiveShadow = true;
@@ -2063,6 +2269,7 @@ export class CityScene {
 
     /* ------------------------------ Street trees ------------------------------ */
     this.treeIsPalm = this.arch.trees === 'palm';
+    this.streetTrees = this.generateStreetTrees();
     this.buildTrees();
 
     /* ------------------------------ Street lamps ------------------------------ */
@@ -2070,9 +2277,10 @@ export class CityScene {
 
     /* ------------------------------ Traffic signals, street blades & city props ------------------------------ */
     {
-      const furniture = buildStreetFurniture(world, this.arch, { shadows: true });
-      this.streetFurniture = furniture;
-      this.group.add(furniture);
+      const built = buildStreetFurniture(world, this.arch, { shadows: true });
+      this.streetFurniture = built.group;
+      this.signals = built.signals;
+      this.group.add(built.group);
     }
 
     /* ------------------------------ Sidewalk pedestrians ------------------------------ */
@@ -2095,6 +2303,11 @@ export class CityScene {
     const w = new BGeo();
     const accent = world.missions.map((m) => ({ x: m.x, y: m.y }));
     const seedBase = this.seed;
+    // A wall "faces the street" when the pavement and carriageway in front of it are real road space.
+    const facesStreet = (e: WallEdge): boolean => {
+      const mx = e.ox + e.tx * e.len * 0.5, mz = e.oz + e.tz * e.len * 0.5;
+      return world.isInsideAnyRoad(mx + e.nx * 5, mz + e.nz * 5, 0.3) || world.isInsideAnyRoad(mx + e.nx * 8.5, mz + e.nz * 8.5, 0.3);
+    };
 
     for (const b of world.buildings) {
       const corners = cornersFromFlat(b.pts);
@@ -2118,7 +2331,8 @@ export class CityScene {
       const minDim = Math.max(3, Math.min(bw, bd));
       let h = b.h ?? 10;
       h = clamp(isAccent ? Math.max(h, 12) : h, 3.4, 210);
-      const seed = (b.idx * 17 + 3 + seedBase) * 1.0;
+      // Small integer seeds survive the float32 trip to the shader exactly, so CPU and GPU agree on per-shop randomness.
+      const seed = (b.idx * 17 + 3 + seedBase) % 1024;
       const r1 = rand(seed * 0.13 + 1.7);
       const r2 = rand(seed * 0.29 + 9.3);
       const r3 = rand(seed * 0.47 + 4.1);
@@ -2167,6 +2381,7 @@ export class CityScene {
       let tierTopY = 0;
       let topCorners: Corner[] = corners;
       let finalStyle = style;
+      let baseEdges: WallEdge[] = [];
 
       if (isTower && !hasMansard) {
         // Setback tiers for towers & landmark high-rises: broader base, slimmer crown.
@@ -2187,11 +2402,12 @@ export class CityScene {
         }
         for (const t of tiers) {
           const tc = t.style === FACADE_STYLES.GLASS ? wallCol.clone().multiplyScalar(0.94) : wallCol;
-          addWallTier(w, t.corners, t.y0, t.y1, tc, seed, t.style, gH, fH, bay, 0.03);
+          const es = addWallTier(w, t.corners, t.y0, t.y1, tc, seed, t.style, gH, fH, bay, 0.03);
+          if (!baseEdges.length) baseEdges = es;
         }
         tierTopY = h;
       } else if (hasMansard) {
-        addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
+        baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
         // Cornice below the zinc mansard.
         addCornice(w, corners, h, 0.26, 0.28, wallCol.clone().multiplyScalar(1.06), seed, 0);
         const mH = clamp(2.2 + r1 * 1.1, 2.2, 3.3);
@@ -2214,7 +2430,7 @@ export class CityScene {
           }
         }
       } else if (hasTileRoof) {
-        addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
+        baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
         addCornice(w, corners, h, 0.18, 0.2, wallCol.clone().multiplyScalar(1.06), seed, 0);
         const roofH = clamp(minDim * 0.14, 1.15, 2.5) * (0.85 + r2 * 0.35);
         const inset = clamp(minDim * 0.22, 1.1, 2.7);
@@ -2223,7 +2439,7 @@ export class CityScene {
         tierTopY = h + roofH;
         topCorners = top;
       } else if (hasMetalRoof) {
-        addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
+        baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
         addCornice(w, corners, h, 0.14, 0.18, C(metalHex).multiplyScalar(0.8), seed, 1);
         const roofH = clamp(minDim * 0.16, 1.1, 2.3) * (0.85 + r1 * 0.3);
         const inset = clamp(minDim * 0.3, 1.0, 2.4);
@@ -2232,7 +2448,7 @@ export class CityScene {
         tierTopY = h + roofH;
         topCorners = top;
       } else if (hasSlateRoof) {
-        addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
+        baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
         addCornice(w, corners, h, 0.22, 0.24, wallCol.clone().multiplyScalar(1.06), seed, 0);
         const roofH = clamp(minDim * 0.15, 1.2, 2.4) * (0.85 + r3 * 0.3);
         const inset = clamp(minDim * 0.24, 1.0, 2.5);
@@ -2241,7 +2457,7 @@ export class CityScene {
         tierTopY = h + roofH;
         topCorners = top;
       } else {
-        addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
+        baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
         tierTopY = h;
         topCorners = corners;
         // Classical string course above the shopfronts, then crown cornice or dark metal cap.
@@ -2260,7 +2476,59 @@ export class CityScene {
       const topY = tierTopY;
       const topIsFlat = !(hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
       const flatCol = C(flatRoofHex);
-      if (topIsFlat) addRoofCap(w, topCorners, topY, flatCol, seed, 0);
+      if (topIsFlat) {
+        // Real flat roofs are ringed by a parapet; the deck sits a little below the coping.
+        const modern = isGlass || style === FACADE_STYLES.RIBBON || style === FACADE_STYLES.TILE;
+        addParapet(w, topCorners, topY, modern ? 1.3 + r2 * 0.5 : 0.75 + r3 * 0.6, 0.32, wallCol.clone().multiplyScalar(0.97), flatCol, seed);
+      }
+
+      // ---- Street-level and facade detail: sign fascias, awnings, balconies, fire escapes ----
+      if (this.detail !== 'low' && h >= 5) {
+        const streetEdges = baseEdges.filter((e) => e.len >= 3.2 && facesStreet(e));
+        if (streetEdges.length) {
+          const qSeed = Math.floor(seed * 16 + 0.5) / 16;
+          const hasShops = style !== FACADE_STYLES.GLASS && h >= gH;
+          const cellW = Math.max(3.3, bay * 1.38);
+          const signBandH = clamp((0.92 * cellW) / 6, 0.085 * gH, 0.2 * gH);
+          const signY0 = 0.915 * gH - signBandH;
+          const fasciaCtx = detailCtx(C('#23272b'), seed, 3);
+          const ironCtx = detailCtx(C('#1c1f22'), seed, 5);
+          const railCtx = detailCtx(C('#1c1f22'), seed, 8);
+          for (const e of streetEdges) {
+            if (hasShops) {
+              // A shallow signboard box; its front face is shaded as wall so the shop names land on it.
+              addWallBox(w, e, 0.02, e.len - 0.02, signY0, 0.915 * gH, 0.02, 0.12, fasciaCtx, wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
+              const k0 = Math.ceil((e.u0 + 0.2) / cellW + qSeed * 0.37), k1 = Math.floor((e.u0 + e.len - 0.2) / cellW + qSeed * 0.37);
+              for (let k = k0; k <= k1; k++) {
+                if (rand(seed * 3.3 + k * 17.7 + 0.5) > 0.42) continue;
+                const s0 = (k - qSeed * 0.37) * cellW - e.u0 + cellW * 0.07, s1 = s0 + cellW * 0.86;
+                if (s0 < 0.1 || s1 > e.len - 0.1) continue;
+                const ac = C(arch.shopSigns[Math.floor(rand(seed * 1.9 + k * 5.1 + 0.3) * arch.shopSigns.length) % arch.shopSigns.length]);
+                addAwning(w, e, s0, s1, gH * 0.715, 0.4 + rand(seed * 0.9 + k * 2.3) * 0.12, 1.15 + rand(seed * 0.7 + k * 9.1) * 0.35, detailCtx(ac, seed + k, 1));
+              }
+            }
+            if (arch.balconies && style === FACADE_STYLES.STONE && h >= gH + fH * 4.6 && e.len >= 5) {
+              const slabCtx = detailCtx(wallCol.clone().multiplyScalar(1.03), seed, 4);
+              for (const cy of [1, 4]) {
+                const yF = gH + cy * fH;
+                addWallBox(w, e, 0.3, e.len - 0.3, yF - 0.15, yF, 0.02, 0.8, slabCtx);
+                // Railing: front and back faces so it reads from both sides.
+                w.quad(wallPoint(e, 0.3, yF, 0.76, [0.3, 0]), wallPoint(e, e.len - 0.3, yF, 0.76, [e.len - 0.3, 0]), wallPoint(e, e.len - 0.3, yF + 0.95, 0.76, [e.len - 0.3, 1]), wallPoint(e, 0.3, yF + 0.95, 0.76, [0.3, 1]), e.nx, 0, e.nz, railCtx);
+                w.quad(wallPoint(e, 0.3, yF, 0.755, [0.3, 0]), wallPoint(e, e.len - 0.3, yF, 0.755, [e.len - 0.3, 0]), wallPoint(e, e.len - 0.3, yF + 0.95, 0.755, [e.len - 0.3, 1]), wallPoint(e, 0.3, yF + 0.95, 0.755, [0.3, 1]), -e.nx, 0, -e.nz, railCtx);
+              }
+            }
+          }
+          // Iron fire escapes on older walk-ups.
+          const fireEscapeCity = arch.id === 'new-york' || arch.id === 'london';
+          if (this.detail === 'high' && fireEscapeCity && (style === FACADE_STYLES.BRICK || style === FACADE_STYLES.DARK_BRICK || style === FACADE_STYLES.STONE) && h > 12 && h < 36 && r2 < (arch.id === 'new-york' ? 0.6 : 0.3)) {
+            let best = streetEdges[0];
+            for (const e of streetEdges) if (e.len > best.len) best = e;
+            const levels: number[] = [];
+            for (let cy = 1; gH + cy * fH < h - 1.4; cy++) levels.push(gH + cy * fH + 0.02);
+            if (best.len >= 4.4 && levels.length >= 2) addFireEscape(w, best, best.len * (0.36 + r3 * 0.28), levels, fH, ironCtx);
+          }
+        }
+      }
 
       // Mechanical plant / penthouses / antennas / water tanks / landmark crowns.
       const [tcx, tcz] = centroidOf(topCorners);
@@ -2312,6 +2580,32 @@ export class CityScene {
             addDrum(w, tx, tz, rad, tankY0, tankY1, C('#6b5442'), seed, 10, 0.9 + r3 * 0.4);
           }
         }
+        // Air-conditioning condensers and, on some roofs, a solar array.
+        if (this.detail !== 'low' && b.area > 160) {
+          const units = Math.min(7, 2 + Math.floor(b.area / 260));
+          for (let k = 0; k < units; k++) {
+            const rx = tcx + (rand(b.idx * 31 + k * 37 + 3) - 0.5) * topBw * 0.62;
+            const rz = tcz + (rand(b.idx * 37 + k * 41 + 5) - 0.5) * topBd * 0.62;
+            if (!pointInPoly(rx, rz, topCorners) || !pointInPoly(rx + 1.5, rz + 1.5, topCorners) || !pointInPoly(rx - 1.5, rz - 1.5, topCorners)) continue;
+            const sx = 1.1 + rand(b.idx * 41 + k * 43 + 1) * 1.7, sz = 0.9 + rand(b.idx * 43 + k * 47 + 2) * 1.1;
+            const bh = 0.85 + rand(b.idx * 47 + k * 53 + 4) * 0.75;
+            const col = k % 3 === 0 ? metalB : metalA;
+            addRoofBox(w, rx, rz, sx, sz, topY, topY + bh, col, seed + k, 0, r2 * 0.6, detailCtx(col, seed + k, 3));
+          }
+          if (r1 < 0.22 && b.area > 320 && minDim > 9) {
+            const rot = Math.atan2(topCorners[1][1] - topCorners[0][1], topCorners[1][0] - topCorners[0][0]);
+            const cs = Math.cos(rot), sn = Math.sin(rot);
+            const solarCtx = detailCtx(C('#16233f'), seed, 6);
+            const P = (px: number, pz: number, a: number, b2: number, up: number, uvx: number, uvy: number): BV => ({ x: px + a * cs - b2 * sn, y: topY + 0.22 + up, z: pz + a * sn + b2 * cs, u: 0, v: 0, aux: [uvx, uvy] });
+            for (let row = -1; row <= 1; row++) {
+              for (let ci = -2; ci <= 2; ci++) {
+                const px = tcx + ci * 1.12 * cs - row * 2.0 * sn, pz = tcz + ci * 1.12 * sn + row * 2.0 * cs;
+                if (!pointInPoly(px, pz, topCorners) || !pointInPoly(px + 1.2, pz + 1.2, topCorners) || !pointInPoly(px - 1.2, pz - 1.2, topCorners)) continue;
+                w.quad(P(px, pz, -0.52, -0.86, 0, 0, 0), P(px, pz, 0.52, -0.86, 0, 1, 0), P(px, pz, 0.52, 0.86, 0.3, 1, 1), P(px, pz, -0.52, 0.86, 0.3, 0, 1), 0, 1, 0, solarCtx);
+              }
+            }
+          }
+        }
       }
     }
 
@@ -2349,16 +2643,114 @@ export class CityScene {
 
   /* ================================================================ Trees ================================================================ */
 
+  /**
+   * Street trees the map data does not have: a row of trees in the kerbside "furniture zone" of ordinary streets,
+   * kept clear of junctions, facades and existing trees. Density is a city character trait.
+   */
+  private generateStreetTrees(): number[] {
+    const world = this.world;
+    const out: number[] = [];
+    const DENSITY: Record<string, number> = {
+      'new-york': 0.5, paris: 0.72, london: 0.55, tokyo: 0.42, sydney: 0.5, rio: 0.55,
+      reykjavik: 0.14, 'cape-town': 0.42, rome: 0.4, singapore: 0.8,
+    };
+    const density = DENSITY[this.arch.id] ?? 0.4;
+    let rs = this.seed * 7919 + 911;
+    const rnd = () => { rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0; return rs / 4294967296; };
+    // Occupancy grid: existing OSM trees plus the ones placed so far.
+    const CELL = 6;
+    const key = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
+    const grid = new Map<number, number[]>();
+    const add = (x: number, z: number) => {
+      const k = key(Math.floor(x / CELL), Math.floor(z / CELL));
+      let arr = grid.get(k);
+      if (!arr) { arr = []; grid.set(k, arr); }
+      arr.push(x, z);
+    };
+    const crowded = (x: number, z: number, r: number): boolean => {
+      const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const arr = grid.get(key(cx + ox, cz + oz));
+          if (!arr) continue;
+          for (let i = 0; i < arr.length; i += 2) if (Math.hypot(arr[i] - x, arr[i + 1] - z) < r) return true;
+        }
+      }
+      return false;
+    };
+    for (let i = 0; i + 1 < world.trees.length; i += 2) add(world.trees[i], world.trees[i + 1]);
+    // Junction nodes: no tree within 9 m of one.
+    const JCELL = 20;
+    const jgrid = new Map<number, number[]>();
+    for (let u = 0; u < world.nodeX.length; u++) {
+      if (world.adj[u].length < 3) continue;
+      const k = key(Math.floor(world.nodeX[u] / JCELL), Math.floor(world.nodeY[u] / JCELL));
+      let arr = jgrid.get(k);
+      if (!arr) { arr = []; jgrid.set(k, arr); }
+      arr.push(world.nodeX[u], world.nodeY[u]);
+    }
+    const nearJunction = (x: number, z: number): boolean => {
+      const cx = Math.floor(x / JCELL), cz = Math.floor(z / JCELL);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const arr = jgrid.get(key(cx + ox, cz + oz));
+          if (!arr) continue;
+          for (let i = 0; i < arr.length; i += 2) if (Math.hypot(arr[i] - x, arr[i + 1] - z) < 9) return true;
+        }
+      }
+      return false;
+    };
+    const sw = (cls: number) => (cls <= 2 ? 3.8 : cls <= 4 ? 3.15 : cls === 7 ? 2.0 : 2.55);
+    for (const r of world.roads) {
+      if (r.cls < 2 || r.cls > 6 || r.width < 6.4 || r.length < 30) continue;
+      const roadDensity = density * (r.cls <= 4 ? 1 : 0.75) * (r.width >= 11 ? 1 : 0.7);
+      if (roadDensity <= 0.01) continue;
+      const off = r.width / 2 + Math.min(1.05, sw(r.cls) * 0.36);
+      const pts = r.pts;
+      for (const side of [1, -1] as const) {
+        let next = 8 + rnd() * 9;
+        let total = 0;
+        for (let i = 0; i + 3 < pts.length; i += 2) {
+          const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
+          const dx = x2 - x1, dz = z2 - z1;
+          const segLen = Math.hypot(dx, dz);
+          if (segLen < 0.1) continue;
+          const ux = dx / segLen, uz = dz / segLen;
+          while (next <= total + segLen) {
+            const along = next - total;
+            next += 10.5 + rnd() * 6.5;
+            if (rnd() > roadDensity) continue;
+            const tx = x1 + ux * along - uz * off * side;
+            const tz = z1 + uz * along + ux * off * side;
+            if (Math.hypot(tx, tz) > world.contentRadius - 6) continue;
+            if (nearJunction(tx, tz)) continue;
+            if (world.isInsideAnyRoad(tx, tz, 0.7, r.idx) || world.isInsideAnyRoad(tx - uz * side * 1.6, tz + ux * side * 1.6, 0.4, r.idx)) continue;
+            if (world.isPointBlocked(tx, tz, 1.9)) continue;
+            if (crowded(tx, tz, 5.2)) continue;
+            add(tx, tz);
+            out.push(tx, tz);
+          }
+          total += segLen;
+        }
+      }
+    }
+    return out;
+  }
+
   private buildTrees(): void {
     const world = this.world;
     const realTreeCount = Math.floor(world.trees.length / 2);
-    const count = realTreeCount + Math.floor(this.extraTrees.length / 2);
+    const streetTreeCount = Math.floor(this.streetTrees.length / 2);
+    const count = realTreeCount + streetTreeCount + Math.floor(this.extraTrees.length / 2);
     if (count <= 0) return;
     const P = this.pbr;
     const palm = this.treeIsPalm;
-    const treeXZ = (i: number): [number, number] => i < realTreeCount
-      ? [world.trees[i * 2], world.trees[i * 2 + 1]]
-      : [this.extraTrees[(i - realTreeCount) * 2], this.extraTrees[(i - realTreeCount) * 2 + 1]];
+    const treeXZ = (i: number): [number, number] => {
+      if (i < realTreeCount) return [world.trees[i * 2], world.trees[i * 2 + 1]];
+      if (i < realTreeCount + streetTreeCount) { const k = i - realTreeCount; return [this.streetTrees[k * 2], this.streetTrees[k * 2 + 1]]; }
+      const k = i - realTreeCount - streetTreeCount;
+      return [this.extraTrees[k * 2], this.extraTrees[k * 2 + 1]];
+    };
 
     const trunkMat = new THREE.MeshStandardMaterial({
       color: palm ? '#8a7a62' : '#5b4737', roughness: 0.95, metalness: 0,
@@ -2373,6 +2765,7 @@ export class CityScene {
     for (let i = 0; i < count; i++) counts[variantOf(i)]++;
 
     let trunkGeo: THREE.BufferGeometry;
+    const variantSeed = this.seed * 0.37 + 5;
     if (palm) {
       trunkGeo = new THREE.CylinderGeometry(0.16, 0.3, 6.4, 8, 4);
       trunkGeo.translate(0, 3.2, 0);
@@ -2383,8 +2776,20 @@ export class CityScene {
       }
       trunkGeo.computeVertexNormals();
     } else {
-      trunkGeo = new THREE.CylinderGeometry(0.14, 0.27, 3.4, 7, 2);
-      trunkGeo.translate(0, 1.7, 0);
+      // Trunk plus a few scaffold branches reaching into the crown.
+      const parts: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.15, 0.26, 3.3, 8, 2).translate(0, 1.65, 0)];
+      for (let b = 0; b < 5; b++) {
+        const a = (b / 5) * Math.PI * 2 + variantSeed * 1.7 + 0.4;
+        const lean = 0.55 + rand(variantSeed * 3.1 + b * 7.7) * 0.4;
+        const len = 1.5 + rand(variantSeed * 5.3 + b * 3.3) * 0.8;
+        const br = new THREE.CylinderGeometry(0.035, 0.085, len, 5, 1, true).translate(0, len / 2, 0);
+        br.rotateZ(-lean);
+        br.rotateY(a);
+        br.translate(0, 2.75 + rand(variantSeed + b * 11.1) * 0.35, 0);
+        parts.push(br);
+      }
+      trunkGeo = mergeGeometries(parts, false) || parts[0];
+      for (const p of parts) p.dispose();
     }
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
     trunks.frustumCulled = false;
@@ -2428,8 +2833,9 @@ if (uTreeSnow > 0.001) {
     const nextIdx = new Array<number>(variants).fill(0);
     for (let i = 0; i < count; i++) {
       const [x, z] = treeXZ(i);
-      const inBelt = i >= realTreeCount;
-      const s = (palm ? 0.86 + rand(i * 23 + 5) * 0.38 : 0.78 + rand(i * 23 + 5) * 0.58) * (inBelt ? 1.28 : 1);
+      const inStreet = i >= realTreeCount && i < realTreeCount + streetTreeCount;
+      const inBelt = i >= realTreeCount + streetTreeCount;
+      const s = (palm ? 0.86 + rand(i * 23 + 5) * 0.38 : 0.78 + rand(i * 23 + 5) * 0.58) * (inBelt ? 1.28 : inStreet ? 1.12 : 1);
       const sq = palm ? 0.92 + rand(i * 29 + 11) * 0.16 : 0.9 + rand(i * 29 + 11) * 0.24;
       const rot = rand(i * 37 + 3) * Math.PI * 2;
       eul.set(0, rot, 0); q.setFromEuler(eul);
@@ -2461,6 +2867,27 @@ if (uTreeSnow > 0.001) {
     }
     trunks.computeBoundingSphere();
     this.group.add(trunks);
+
+    // Tree pits: a square of bare soil (with a cast-iron grate in some cities) under every street tree.
+    if (streetTreeCount > 0) {
+      const pos: number[] = [], uv: number[] = [], norm: number[] = [];
+      const half = palm ? 0.55 : 0.72;
+      for (let k = 0; k < streetTreeCount; k++) {
+        const tx = this.streetTrees[k * 2], tz = this.streetTrees[k * 2 + 1];
+        const q: [number, number][] = [[tx - half, tz - half], [tx + half, tz - half], [tx + half, tz + half], [tx - half, tz + half]];
+        const order = [0, 2, 1, 0, 3, 2];
+        const uvs: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+        for (const o of order) {
+          pos.push(q[o][0], 0.168, q[o][1]); uv.push(uvs[o][0], uvs[o][1]); norm.push(0, 1, 0);
+        }
+      }
+      const pitGeo = makeColoredGeo(pos, norm, null, uv);
+      const pitMat = new THREE.MeshStandardMaterial({ map: makeTreePitTexture(), roughness: 1, metalness: 0, envMapIntensity: 0.2, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      const pits = new THREE.Mesh(pitGeo, pitMat);
+      pits.name = 'tree-pits';
+      pits.receiveShadow = true;
+      this.group.add(pits);
+    }
   }
 
   /* ================================================================ Street lamps ================================================================ */
@@ -2773,6 +3200,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     this.parkPathMat.envMapIntensity = wet ? 0.7 : 0.3;
 
     // Asphalt PBR response.
+    this.roadUniforms.uWet.value = wet && !snow ? (condition === 'drizzle' ? 0.55 : 1) : 0;
     if (snow) {
       this.roadMat.roughness = 0.78; this.roadMat.metalness = 0.03; this.roadMat.envMapIntensity = 0.5;
       this.roadMat.normalScale.set(0.32, 0.32);
@@ -2836,6 +3264,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     // Two scrolling water normal layers give a more organic, directional ripple.
     this.waterNormal.offset.set(time * 0.012, time * 0.019);
     if (focus && dt > 0) this.pedestrians.update(dt, focus);
+    if (dt > 0) this.signals?.update(time);
   }
 
   dispose(): void {
@@ -2853,6 +3282,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     for (const m of mats) m.dispose();
     this.groundTextures.map.dispose(); this.groundTextures.normalMap.dispose(); this.groundTextures.roughnessMap.dispose();
     this.shopAtlas?.dispose();
+    if (this.walkTextures) { this.walkTextures.map.dispose(); this.walkTextures.normalMap.dispose(); this.walkTextures.roughnessMap.dispose(); }
   }
 }
 

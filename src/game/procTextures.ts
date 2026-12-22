@@ -46,6 +46,7 @@ const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+const step = (edge: number, x: number) => (x >= edge ? 1 : 0);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp255 = (x: number) => Math.max(0, Math.min(255, Math.round(x)));
 
@@ -186,8 +187,143 @@ function genPaving(size: number, seed: number, cols: number, rows: number, base:
   return finalizePBR(b, size, cobble ? 1.25 : 0.85);
 }
 
-function genConcrete(size: number, seed: number, base: [number, number, number]): PBRBuffers {
+interface SlabOpts {
+  cols: number;
+  rows: number;
+  stagger: boolean;
+  base: [number, number, number];
+  /** Per-slab brightness variation (0.1 = ±5%). */
+  toneVar: number;
+  /** Joint width as a fraction of the slab size. */
+  jointW: number;
+  jointDark: number;
+  /** Density of discarded chewing-gum spots (0..1). */
+  gum: number;
+  cracks: number;
+  stain: number;
+}
+
+/** Paving slabs / concrete squares / small pavers with scored joints, gum spots, hairline cracks and stains. */
+function genSlabs(size: number, seed: number, o: SlabOpts): PBRBuffers {
   const b = alloc(size);
+  const GUM = 26;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x, u = x / size, v = y / size;
+      const row = Math.floor(v * o.rows);
+      const uu = u * o.cols + (o.stagger && (row & 1) ? 0.5 : 0);
+      const col = Math.floor(uu);
+      const fu = uu - col, fv = v * o.rows - row;
+      const cid = ((col % o.cols) + o.cols) % o.cols + row * 17 + seed * 3;
+      const tone = 1 - o.toneVar * 0.5 + ihash(cid, 7, seed) * o.toneVar;
+      const fine = fbm(u, v, 52, seed + 5, 4);
+      const stain = fbm(u, v, 5, seed + 11, 4);
+      const e = Math.min(Math.min(fu, 1 - fu), Math.min(fv, 1 - fv));
+      const joint = 1 - smooth(0, o.jointW, e);
+      const jointSoft = 1 - smooth(0, o.jointW * 3.2, e);
+      // Hairline cracks: iso-lines of a noise field, gated so they only appear in some slabs.
+      const cr = Math.abs(fbm(u, v, 7, seed + 41, 4) - 0.5);
+      const gate = smooth(0.5, 0.62, fbm(u, v, 4, seed + 43, 3)) * step(0.35, ihash(cid, 19, seed));
+      const crack = (1 - smooth(0.0, 0.008, cr)) * gate * o.cracks;
+      // Chewing-gum spots: tiny dark discs scattered on a jittered grid.
+      const gx = Math.floor(u * GUM), gy = Math.floor(v * GUM);
+      let gum = 0;
+      if (ihash(gx, gy, seed + 61) < o.gum) {
+        const cx = (gx + 0.2 + ihash(gx, gy, seed + 62) * 0.6) / GUM, cy = (gy + 0.2 + ihash(gx, gy, seed + 63) * 0.6) / GUM;
+        const rad = 0.004 + ihash(gx, gy, seed + 64) * 0.004;
+        const d = Math.hypot(u - cx, v - cy);
+        gum = 1 - smooth(rad * 0.7, rad, d);
+      }
+      const val = tone * (0.9 + (fine - 0.5) * 0.2 + (stain - 0.5) * o.stain) * (1 - crack * 0.55) * (1 - joint * o.jointDark) * (1 - gum * 0.5);
+      let r = o.base[0] * val, g = o.base[1] * val, bl = o.base[2] * val;
+      const hue = ihash(cid, 13, seed + 3) - 0.5;
+      r += hue * 8; g += hue * 6; bl += hue * 5;
+      // Dirt gathers in and beside the joints.
+      const dirt = Math.max(joint, jointSoft * 0.35) * (0.4 + stain * 0.5);
+      r = mix(r, 46 + o.base[0] * 0.12, dirt * 0.5);
+      g = mix(g, 45 + o.base[1] * 0.12, dirt * 0.5);
+      bl = mix(bl, 40 + o.base[2] * 0.11, dirt * 0.5);
+      const h = 0.72 - joint * 0.5 - crack * 0.4 + (fine - 0.5) * 0.14;
+      put(b, i, r, g, bl, h, 0.8 + stain * 0.14 - gum * 0.25 + joint * 0.1);
+    }
+  }
+  return finalizePBR(b, size, 0.8);
+}
+
+/** Portuguese pavement: black-and-white wave mosaic (Rio's Copacabana / Ipanema promenade). */
+function genMosaic(size: number, seed: number): PBRBuffers {
+  const b = alloc(size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x, u = x / size, v = y / size;
+      // Two interleaved wave bands per tile, period-matched so the texture tiles.
+      const wave = Math.sin(u * Math.PI * 4 + Math.sin(v * Math.PI * 2) * 1.9);
+      const band = smooth(-0.18, 0.18, wave);
+      // Individual stones: a small irregular grid whose cell brightness jitters.
+      const sx = u * 44, sy = v * 44 + Math.sin(u * Math.PI * 4) * 1.2;
+      const cxi = Math.floor(sx), cyi = Math.floor(sy);
+      const stone = ihash(cxi, cyi, seed + 3);
+      const grout = 1 - smooth(0.0, 0.12, Math.min(Math.min(sx - cxi, 1 - (sx - cxi)), Math.min(sy - cyi, 1 - (sy - cyi))));
+      const fine = fbm(u, v, 40, seed + 5, 3);
+      const stain = fbm(u, v, 4, seed + 11, 3);
+      const lum = mix(58, 214, band) * (0.84 + stone * 0.26) * (0.9 + (fine - 0.5) * 0.16) * (0.92 + (stain - 0.5) * 0.16) * (1 - grout * 0.38);
+      put(b, i, lum * 1.01, lum, lum * 0.97, 0.6 + stone * 0.2 - grout * 0.5, 0.7 + stone * 0.2);
+    }
+  }
+  return finalizePBR(b, size, 0.7);
+}
+
+/**
+ * Tileable macro-detail mask for road surfaces.
+ * R: large tonal patches · G: crack / sealed-joint lines · B: rectangular repair patches · A: fine speckle.
+ */
+function makeAsphaltDetail(W: number): THREE.DataTexture {
+  const data = new Uint8Array(W * W * 4);
+  const G = 6;
+  const has = new Uint8Array(G * G);
+  const rx0 = new Float32Array(G * G), rx1 = new Float32Array(G * G), ry0 = new Float32Array(G * G), ry1 = new Float32Array(G * G);
+  for (let gy = 0; gy < G; gy++) {
+    for (let gx = 0; gx < G; gx++) {
+      const k = gy * G + gx;
+      has[k] = ihash(gx, gy, 977) > 0.7 ? 1 : 0;
+      rx0[k] = 0.1 + ihash(gx, gy, 978) * 0.2; rx1[k] = 0.9 - ihash(gx, gy, 979) * 0.2;
+      ry0[k] = 0.1 + ihash(gx, gy, 980) * 0.2; ry1[k] = 0.9 - ihash(gx, gy, 981) * 0.2;
+    }
+  }
+  for (let y = 0; y < W; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, u = x / W, v = y / W;
+      const macro = fbm(u, v, 4, 811, 5);
+      const c1 = Math.abs(fbm(u, v, 5, 823, 4) - 0.5);
+      const c2 = Math.abs(fbm(u, v, 12, 829, 3) - 0.5);
+      const gate = smooth(0.44, 0.6, fbm(u, v, 3, 837, 3));
+      let crack = Math.max((1 - smooth(0.0, 0.008, c1)) * gate, (1 - smooth(0.0, 0.014, c2)) * gate * 0.6);
+      const gx = Math.floor(u * G), gy = Math.floor(v * G), k = gy * G + gx;
+      let patch = 0;
+      if (has[k]) {
+        const fx = u * G - gx, fy = v * G - gy;
+        const d = Math.min(Math.min(fx - rx0[k], rx1[k] - fx), Math.min(fy - ry0[k], ry1[k] - fy));
+        patch = smooth(0.0, 0.012, d);
+        crack = Math.max(crack, (1 - smooth(0.0, 0.016, Math.abs(d))) * 0.9);
+      }
+      data[i] = clamp255(macro * 255);
+      data[i + 1] = clamp255(crack * 255);
+      data[i + 2] = clamp255(patch * 255);
+      data[i + 3] = clamp255(ihash(x, y, 853) * 255);
+    }
+  }
+  const tex = new THREE.DataTexture(data, W, W, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function genConcrete(size: number, seed: number, base: [number, number, number]): PBRBuffers {  const b = alloc(size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const i = y * size + x, u = x / size, v = y / size;
@@ -246,6 +382,13 @@ export interface ProcTextureSet {
   concrete: PBRSet;
   grass: PBRSet;
   field: PBRSet;
+  /** Pavement variants (chosen per city). */
+  walkConcrete: PBRSet;
+  walkSlabs: PBRSet;
+  walkPavers: PBRSet;
+  walkMosaic: PBRSet;
+  /** Macro-detail mask for the road shader (tone / cracks / repair patches / speckle). */
+  asphaltDetail: THREE.DataTexture;
   waterNormal: THREE.DataTexture;
   leafCards: THREE.CanvasTexture[];
   frondCard: THREE.CanvasTexture;
@@ -263,15 +406,20 @@ export function getProcTextures(): ProcTextureSet {
   });
 
   const S = 512;
-  // Asphalt is a normalised (light) detail map; vertex/instance colours supply the actual tarmac tone.
-  const asphalt = pack(genAsphalt(S, 11, 202, 205, 210, 1), S);
-  const asphaltFine = pack(genAsphalt(S, 71, 208, 210, 213, 0.55), S);
+  // Asphalt is a near-white detail map; vertex colours supply the actual tarmac tone.
+  const asphalt = pack(genAsphalt(S, 11, 228, 230, 233, 1), S);
+  const asphaltFine = pack(genAsphalt(S, 71, 232, 234, 236, 0.55), S);
   const cobble = pack(genPaving(S, 31, 12, 9, [146, 138, 128], 0.62, true, true), S);
   const paving = pack(genPaving(S, 17, 4, 4, [176, 169, 158], 0.42, true, false), S);
   const concrete = pack(genConcrete(S, 43, [166, 163, 157]), S);
   const grass = pack(genGrass(S, 59, 0, true), S);
   const field = pack(genGrass(S, 83, 0.26, false), S);
+  const walkConcrete = pack(genSlabs(S, 101, { cols: 3, rows: 3, stagger: false, base: [172, 170, 165], toneVar: 0.09, jointW: 0.011, jointDark: 0.5, gum: 0.1, cracks: 0.5, stain: 0.2 }), S);
+  const walkSlabs = pack(genSlabs(S, 113, { cols: 4, rows: 6, stagger: true, base: [166, 163, 157], toneVar: 0.15, jointW: 0.016, jointDark: 0.55, gum: 0.2, cracks: 0.25, stain: 0.22 }), S);
+  const walkPavers = pack(genSlabs(S, 127, { cols: 21, rows: 10, stagger: true, base: [178, 174, 166], toneVar: 0.2, jointW: 0.05, jointDark: 0.45, gum: 0.05, cracks: 0.0, stain: 0.16 }), S);
+  const walkMosaic = pack(genMosaic(S, 131), S);
 
+  const asphaltDetail = makeAsphaltDetail(S);
   const waterNormal = makeWaterNormal(256);
 
   // Leaf-cluster alpha cards (three distinct silhouettes) for realistic street tree canopies.
@@ -280,7 +428,11 @@ export function getProcTextures(): ProcTextureSet {
 
   const api = Object.assign(
     ((key: string) => (api as unknown as Record<string, PBRSet>)[key]) as ProcTextureSet,
-    { asphalt, asphaltFine, cobble, paving, concrete, grass, field, waterNormal, leafCards, frondCard },
+    {
+      asphalt, asphaltFine, cobble, paving, concrete, grass, field,
+      walkConcrete, walkSlabs, walkPavers, walkMosaic, asphaltDetail,
+      waterNormal, leafCards, frondCard,
+    },
   );
   cached = api;
   return api;
@@ -362,52 +514,57 @@ function makeLeafCard(variant: number): THREE.CanvasTexture {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
-  const hues = variant === 2 ? [88, 74, 60, 102] : variant === 1 ? [104, 118, 86, 70] : [118, 104, 132, 92];
-  const drawLeaf = (cx: number, cy: number, len: number, wid: number, ang: number, hue: number, shade: number) => {
-    g.save();
-    g.translate(cx, cy);
-    g.rotate(ang);
-    const grd = g.createLinearGradient(-len, 0, len, 0);
-    grd.addColorStop(0, `hsl(${hue} 42% ${shade * 0.7}%)`);
-    grd.addColorStop(0.55, `hsl(${hue + 8} 46% ${shade}%)`);
-    grd.addColorStop(1, `hsl(${hue + 14} 50% ${shade * 1.12}%)`);
-    g.fillStyle = grd;
+  // Each variant is a different species: its own hue family and leaf size.
+  const hueBase = [96, 84, 108][variant % 3];
+  const hueSpread = [16, 22, 14][variant % 3];
+  const leafLen = [9.5, 8, 11][variant % 3];
+  // Ragged clump outline: the radius wobbles with angle so no card reads as a disc.
+  const lobes = 7 + variant;
+  const phase = rnd() * 6.28;
+  const radiusAt = (a: number) => 90 + Math.sin(a * lobes + phase) * 13 + Math.sin(a * (lobes * 2 + 1) + phase * 2.3) * 7;
+
+  // Twigs radiating from the centre (mostly hidden, visible through gaps).
+  g.strokeStyle = 'rgba(46, 36, 24, 0.9)';
+  for (let i = 0; i < 9; i++) {
+    const a = rnd() * Math.PI * 2, r = 40 + rnd() * 50;
+    g.lineWidth = 1.5 + rnd() * 2;
     g.beginPath();
-    g.moveTo(-len, 0);
-    g.quadraticCurveTo(-len * 0.2, -wid, len, 0);
-    g.quadraticCurveTo(-len * 0.2, wid, -len, 0);
-    g.fill();
-    // midrib
-    g.strokeStyle = `hsla(${hue + 16} 40% ${Math.min(72, shade * 1.3)}% / 0.55)`;
-    g.lineWidth = Math.max(1, wid * 0.09);
-    g.beginPath(); g.moveTo(-len * 0.85, 0); g.lineTo(len * 0.85, 0); g.stroke();
-    g.restore();
-  };
-  // Clustered leaf sprays around several sub-branches so the card reads as a full spray, not one leaf.
-  const clumps = 9;
-  for (let cIdx = 0; cIdx < clumps; cIdx++) {
-    const a = (cIdx / clumps) * Math.PI * 2 + rnd() * 0.6;
-    const rad = 28 + rnd() * 62;
-    const bx = 128 + Math.cos(a) * rad, by = 128 + Math.sin(a) * rad;
-    const leaves = 7 + Math.floor(rnd() * 5);
-    // twig
-    g.strokeStyle = 'rgba(48, 38, 24, 0.85)';
-    g.lineWidth = 2.4;
-    g.beginPath(); g.moveTo(128 + Math.cos(a) * rad * 0.15, 128 + Math.sin(a) * rad * 0.15); g.lineTo(bx, by); g.stroke();
-    for (let k = 0; k < leaves; k++) {
-      const la = a + (rnd() - 0.5) * 2.6;
-      const lr = 8 + rnd() * 32;
-      const lx = bx + Math.cos(la) * lr, ly = by + Math.sin(la) * lr;
-      const len = 15 + rnd() * 17, wid = 6.5 + rnd() * 6.5;
-      const hue = hues[Math.floor(rnd() * hues.length)];
-      const shade = 25 + rnd() * 17;
-      drawLeaf(lx, ly, len, wid, la + (rnd() - 0.5) * 0.9, hue, shade);
-    }
+    g.moveTo(128, 128);
+    g.quadraticCurveTo(128 + Math.cos(a + 0.3) * r * 0.5, 128 + Math.sin(a + 0.3) * r * 0.5, 128 + Math.cos(a) * r, 128 + Math.sin(a) * r);
+    g.stroke();
   }
-  // Fill centre with a few larger leaves for density.
-  for (let k = 0; k < 16; k++) {
-    const a = rnd() * Math.PI * 2, r = rnd() * 46;
-    drawLeaf(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, 18 + rnd() * 15, 8 + rnd() * 6, a, hues[Math.floor(rnd() * hues.length)], 22 + rnd() * 16);
+
+  // Three passes from the dark interior outwards: the first fills the mass, the later ones add lit rim foliage.
+  const passes = [
+    { n: 170, fill: 0.78, bright: 0.0 },
+    { n: 230, fill: 0.92, bright: 0.45 },
+    { n: 280, fill: 1.02, bright: 1.0 },
+  ];
+  for (const pass of passes) {
+    for (let i = 0; i < pass.n; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = Math.sqrt(rnd()) * radiusAt(a) * pass.fill;
+      const x = 128 + Math.cos(a) * rr, y = 128 + Math.sin(a) * rr * 0.94;
+      const rim = Math.min(1, rr / 96);
+      const top = Math.min(1, Math.max(0, (128 - y) / 110));
+      // Baked occlusion: deep leaves are dark, rim and upper leaves catch the light.
+      const k = (0.34 + 0.66 * rim * (0.45 + 0.55 * pass.bright)) * (0.8 + 0.3 * top) * (0.82 + rnd() * 0.36);
+      const hue = hueBase + (rnd() - 0.5) * hueSpread + rim * 6;
+      const sat = 38 + rnd() * 14;
+      const lum = Math.max(9, Math.min(46, 13 + 30 * k));
+      const len = leafLen * (0.75 + rnd() * 0.5), wid = len * (0.36 + rnd() * 0.12);
+      const ang = a + (rnd() - 0.5) * 2.2;
+      g.save();
+      g.translate(x, y);
+      g.rotate(ang);
+      g.fillStyle = `hsl(${hue} ${sat}% ${lum}%)`;
+      g.beginPath();
+      g.moveTo(-len, 0);
+      g.quadraticCurveTo(-len * 0.15, -wid, len, 0);
+      g.quadraticCurveTo(-len * 0.15, wid, -len, 0);
+      g.fill();
+      g.restore();
+    }
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

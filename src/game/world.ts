@@ -24,6 +24,9 @@ export interface Road {
   maxY: number;
   length: number;
   hash: number;
+  /** Kerbside parking exists on the left / right of the point order (filled in by buildParkedCars). */
+  parkL: boolean;
+  parkR: boolean;
 }
 
 export interface Building {
@@ -104,6 +107,10 @@ export interface AdjEdge {
   cls: number;
   w: number;
   roadIdx: number;
+  /** 0 = two-way, +1 = this directed edge follows a one-way road, -1 = it runs against one. */
+  oneway: number;
+  /** True when this directed edge runs in the road's own point order. */
+  fwd: boolean;
 }
 
 export interface Route {
@@ -296,24 +303,63 @@ export class CityWorld {
     this.buildWaterways(raw);
     this.buildSpatial();
     this.computePlayRadius();
-    this.buildParkedCars(raw);
     this.buildGraph(raw);
+    this.buildParkedCars(raw);
     this.resolveLandmarks(raw);
   }
 
-  /** Deterministic kerbside parking on wide avenues: one car every ~12–15 m in the outer lane, clear of junctions. */
+  /**
+   * Deterministic kerbside parking: cars lined up along both kerbs of ordinary streets, clear of junctions,
+   * crossings and buildings. Density depends on the city and street class; the resulting parkL / parkR flags
+   * tell the traffic system how much of the carriageway is left for driving.
+   */
   private buildParkedCars(raw: RawCityData) {
     const LEFT_HAND_CITIES = new Set(['london', 'tokyo', 'sydney', 'singapore', 'cape-town']);
     const leftHand = LEFT_HAND_CITIES.has(raw.id);
+    // Share of the kerb length that is occupied, by city.
+    const DENSITY: Record<string, number> = {
+      'new-york': 0.86, paris: 0.8, london: 0.72, tokyo: 0.62, sydney: 0.7, rio: 0.66,
+      reykjavik: 0.5, 'cape-town': 0.6, rome: 0.78, singapore: 0.5,
+    };
+    const density = DENSITY[raw.id] ?? 0.65;
     let seed = hashString(raw.id || 'worlddrive') % 100000 + 7;
     const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const PCELL = 14;
+    // Junction nodes (degree >= 3): nothing parks within 8.5 m of one.
+    const JCELL = 20;
+    const jgrid = new Map<number, number[]>();
+    for (let u = 0; u < this.nodeX.length; u++) {
+      if (this.adj[u].length < 3) continue;
+      const k = ckey(Math.floor(this.nodeX[u] / JCELL), Math.floor(this.nodeY[u] / JCELL));
+      let arr = jgrid.get(k);
+      if (!arr) { arr = []; jgrid.set(k, arr); }
+      arr.push(u);
+    }
+    const nearJunction = (x: number, y: number, radius: number): boolean => {
+      const cx = Math.floor(x / JCELL), cy = Math.floor(y / JCELL);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          const arr = jgrid.get(ckey(cx + ox, cy + oy));
+          if (!arr) continue;
+          for (const u of arr) if (Math.hypot(this.nodeX[u] - x, this.nodeY[u] - y) < radius) return true;
+        }
+      }
+      return false;
+    };
     for (const r of this.roads) {
-      if (r.cls < 2 || r.cls > 6 || r.width < 12.2 || r.length < 28) continue;
+      if (r.cls < 2 || r.cls > 7 || r.width < 7.2 || r.length < 24) continue;
+      const dens = density * (r.cls === 7 ? 0.3 : r.cls === 6 ? 0.62 : 1);
       const pts = r.pts;
-      for (const side of [1, -1] as const) {
-        let next = r.width * 0.55 + 5.5 + rnd() * 6;
+      // Two-way streets need 11 m to park on both sides and still leave a lane each way; narrower ones park on
+      // one side only, and below 9 m not at all. One-way streets can park both sides down to 8.8 m.
+      let sides: (1 | -1)[] = [1, -1];
+      if (r.oneway) { if (r.width < 8.8) sides = [rnd() < 0.5 ? 1 : -1]; }
+      else if (r.width < 9) sides = [];
+      else if (r.width < 11) sides = [rnd() < 0.5 ? 1 : -1];
+      for (const side of sides) {
+        let next = 7 + rnd() * 8;
         let total = 0;
+        let placed = 0;
         for (let i = 0; i + 3 < pts.length; i += 2) {
           const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
           const dx = x2 - x1, dz = z2 - z1;
@@ -327,16 +373,20 @@ export class CityWorld {
             const lat = side * (r.width / 2 - 1.04);
             const cx = x1 + ux * along + nx * lat;
             const cz = z1 + uz * along + nz * lat;
-            next += 11.2 + rnd() * 4.4;
+            next += 5.9 + rnd() * 1.6;
             if (Math.hypot(cx, cz) > this.contentRadius - 3) continue;
-            const dirSign = side === -1 ? (leftHand ? -1 : 1) : (leftHand ? 1 : -1);
+            if (rnd() > dens) { next += 5 + rnd() * 9; continue; } // an empty stretch of kerb
+            if (nearJunction(cx, cz, 8.5)) continue;
+            // On a one-way street every car faces the direction of travel; otherwise each kerb faces its own lane.
+            const dirSign = r.oneway ? 1 : side === -1 ? (leftHand ? -1 : 1) : (leftHand ? 1 : -1);
             const hx = ux * dirSign, hz = uz * dirSign;
             // Keep the whole car clear of side roads, buildings and existing parked cars.
-            const fx = Math.cos(Math.atan2(hz, hx)), fz = Math.sin(Math.atan2(hz, hx));
             let ok = !this.isPointBlocked(cx, cz, 1.15);
-            for (const off of [-2.1, 0, 2.1]) {
-              const px = cx + fx * off, pz = cz + fz * off;
-              if (this.isInsideAnyRoad(px, pz, 0.35, r.idx) || this.isPointBlocked(px, pz, 0.55)) { ok = false; break; }
+            if (ok) {
+              for (const off of [-2.1, 0, 2.1]) {
+                const px = cx + hx * off, pz = cz + hz * off;
+                if (this.isInsideAnyRoad(px, pz, 0.35, r.idx) || this.isPointBlocked(px, pz, 0.55)) { ok = false; break; }
+              }
             }
             if (!ok) continue;
             let tooClose = false;
@@ -347,7 +397,7 @@ export class CityWorld {
                 if (!arr) continue;
                 for (const pi of arr) {
                   const p = this.parkedCars[pi];
-                  if (Math.hypot(p.x - cx, p.y - cz) < 5.6) { tooClose = true; break; }
+                  if (Math.hypot(p.x - cx, p.y - cz) < 5.4) { tooClose = true; break; }
                 }
               }
             }
@@ -360,6 +410,7 @@ export class CityWorld {
             };
             const pi = this.parkedCars.length;
             this.parkedCars.push(car);
+            placed++;
             const reach = 2.5;
             for (let gx = Math.floor((cx - reach) / PCELL); gx <= Math.floor((cx + reach) / PCELL); gx++) {
               for (let gz = Math.floor((cz - reach) / PCELL); gz <= Math.floor((cz + reach) / PCELL); gz++) {
@@ -372,6 +423,7 @@ export class CityWorld {
           }
           total += segLen;
         }
+        if (side === 1) r.parkL = placed > 0; else r.parkR = placed > 0;
       }
     }
   }
@@ -464,7 +516,7 @@ export class CityWorld {
       const hash = hashString(`${r.p[0]},${r.p[1]},${r.c},${r.n}`);
       return {
         idx, cls: r.c, width: r.w, nameIdx: r.n, name, oneway: r.o === 1, pts: r.p,
-        path: makeLinePath(r.p), ...bb, length: polyLength(r.p), hash,
+        path: makeLinePath(r.p), ...bb, length: polyLength(r.p), hash, parkL: false, parkR: false,
       };
     });
   }
@@ -585,8 +637,10 @@ export class CityWorld {
         const a = nodeOf(ax, ay), b = nodeOf(bx, by);
         const len = Math.hypot(bx - ax, by - ay);
         const cost = len * CLASS_COST[r.cls];
-        this.adj[a].push({ to: b, len, cost, cls: r.cls, w: r.width, roadIdx: r.idx });
-        this.adj[b].push({ to: a, len, cost, cls: r.cls, w: r.width, roadIdx: r.idx });
+        // oneway: +1 = this directed edge follows a one-way road, -1 = it runs against one, 0 = two-way.
+        const oneway = r.oneway ? 1 : 0;
+        this.adj[a].push({ to: b, len, cost, cls: r.cls, w: r.width, roadIdx: r.idx, oneway, fwd: true });
+        this.adj[b].push({ to: a, len, cost, cls: r.cls, w: r.width, roadIdx: r.idx, oneway: -oneway, fwd: false });
       }
     }
     // Connected components

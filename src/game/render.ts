@@ -919,7 +919,7 @@ export class Renderer {
     this.camera.position.set(0, 12, 20);
 
     /* ------------------------------ City ------------------------------ */
-    this.city = new CityScene(game.world);
+    this.city = new CityScene(game.world, { detail: this.quality === 'high' ? 'high' : this.quality === 'medium' ? 'medium' : 'low' });
     this.scene.add(this.city.group);
 
     /* ------------------------------ Sky dome ------------------------------ */
@@ -1415,8 +1415,9 @@ export class Renderer {
     }
     if (this.gradePass) {
       const gu = this.gradePass.uniforms;
-      gu.uSaturation.value = this.isNight ? 1.02 : this.isSnow ? 0.96 : 1.07;
-      gu.uContrast.value = this.isNight ? 1.045 : 1.03;
+      // AgX is deliberately flat: add back a little contrast and colour so daylight reads like a photograph.
+      gu.uSaturation.value = this.isNight ? 1.1 : this.isSnow ? 1.02 : 1.2;
+      gu.uContrast.value = this.isNight ? 1.08 : 1.1;
       gu.uVignette.value = this.isNight ? 0.42 : 0.32;
       gu.uGrain.value = this.isNight ? 0.028 : 0.02;
     }
