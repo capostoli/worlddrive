@@ -1179,6 +1179,22 @@ function buildLouvre(b: LandmarkBatch): void {
   // west corner pavilions (both wings)
   pavilion(XW + 11.5, -WZ, 23, 23.5, 23.5, 8.2, 0.5);
   pavilion(XW + 11.5, WZ, 23, 23.5, 23.5, 8.2, 0.5);
+  // Projecting west pavilions face both the Carrousel and the courtyard.
+  for (const side of [-1, 1]) {
+    for (const [x, z, rot] of [[XW, side * WZ, -Math.PI / 2], [XW + 11.5, side * (WZ - 11.75), side > 0 ? Math.PI : 0]]) {
+      b.windows(x, 16, z, 21, 11.8, 5, 2, rot, { wall: STONE_L, pad: .2 });
+      for (let k = -2; k <= 2; k++) {
+        const [px, pz] = fu(x, z, rot, k * 4.2, .32);
+        archWin(b, px, .35, pz, rot, 2.8, 7.8, GLASS, 'glass', .06, false, STONE_D);
+      }
+      b.entrance(x + Math.sin(rot) * .42, z + Math.cos(rot) * .42, rot, 2.6, 4.4, { trim: STONE_L, y0: .1 });
+      b.box('matte', STONE_D, x, 9, z, 23.2, .55, .88, rot);
+      for (let k = -2.5; k <= 2.5; k++) {
+        const [px, pz] = fu(x, z, rot, k * 4.2, .19);
+        b.box('matte', STONE_P, px, .2, pz, .65, 22, .65, rot);
+      }
+    }
+  }
   // east wing central pavilion (Sully) with pediment & sign
   pavilion(XE - 2.5, 0, 13, 28, 25.5, 9.0, 0.55, STONE_L);
   fpoly(b, 'matte', STONE_L, XE - 9.05, 25.5, 0, -Math.PI / 2, [[-8.4, 0], [8.4, 0], [0, 4.4]], 0.02);
@@ -1396,6 +1412,11 @@ function buildOrsay(b: LandmarkBatch): void {
     archWin(b, u, 3.4, -39.06, Math.PI, 9.6, 13.4, lit ? '#8f7440' : GLASS, lit ? 'emissive' : 'glass', 0.05, false, ST_D, 0.62, 9);
     for (const i of [-1, 0, 1]) frect(b, 'matte', IRON, u + i * 2.3, 3.4, -39.12, Math.PI, -0.08, 0, 0.08, 15.6, 0.08);
     for (const y of [7.4, 11.0, 14.4]) frect(b, 'matte', IRON, u, y, -39.12, Math.PI, -4.6, -0.08, 4.6, 0.08, 0.08);
+    b.entrance(u, -39.28, Math.PI, 7.6, 4.3, { trim: ST_L, door: IRON, leaves: 5, y0: .04 });
+    for (const side of [-1, 1]) {
+      b.box('matte', ST_L, u + side * 5.7, .12, -39.2, 1.05, 20.2, .92);
+      b.box('matte', ST_D, u + side * 5.7, 16.2, -39.2, 1.42, .8, 1.3);
+    }
     b.box('metal', IRON, u, 5.3, -40.7, 10.6, 0.14, 3.1, 0, { bottom: true });
     b.box('glass', '#6a879c', u, 5.44, -40.7, 10.2, 0.06, 2.8);
     for (const sd of [-1, 1]) b.tube('metal', IRON, [u + sd * 5.0, 5.4, -42.1], [u + sd * 5.0, 7.9, -39.1], 0.07, 4);
