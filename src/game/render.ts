@@ -12,7 +12,7 @@ import type { Condition } from '../types';
 import type { ParkedCar } from './world';
 import type { Game } from './engine';
 import { CityScene } from './city3d';
-import { CAR_PAINTS, TRAFFIC_VARIANT_COUNT, buildCarModel, animateCarModel, buildTrafficVariant, type BuiltCar } from './carModel';
+import { CAR_PAINTS, TRAFFIC_VARIANT_COUNT, buildCarModel, animateCarModel, buildTrafficVariant, vehicleContact, type BuiltCar } from './carModel';
 import { TRAFFIC_COLORS } from './traffic';
 import { TAU, angleDelta, clamp, damp, lerp, rand, smoothstep } from '../utils';
 
@@ -615,6 +615,7 @@ void main() {
   vec4 src = texture2D(tDiffuse, vUv);
   vec3 col = src.rgb;
   float depth = texture2D(tDepth, vUv).x;
+  float shaftWeight = 1.;
   if (depth < 0.999999) {
     // Ambient occlusion first, so contact shading sits under the haze rather than on top of it.
     col *= mix(1.0, texture2D(tAo, vUv).r, uAoStrength);
@@ -629,12 +630,14 @@ void main() {
     vec3 ray = (uViewInv * vec4(vp.xyz, 1.0)).xyz - uCamPos;
     float dist = length(ray);
     vec3 rd = ray / max(dist, 1e-4);
+    // Limit veiling light to the air between the camera and each surface.
+    shaftWeight = 1. - exp(-dist * .009);
     float fogAmt = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
     float s = max(dot(rd, uSunDir), 0.0);
     // Forward scattering: haze lying toward the sun glows warm and bright.
     col += uSunScatter * fogAmt * (pow(s, 5.0) * 0.9 + pow(s, 48.0) * 1.8);
   }
-  col += texture2D(tShafts, vUv).r * uShaftColor;
+  col += texture2D(tShafts, vUv).r * uShaftColor * shaftWeight;
   gl_FragColor = vec4(col, src.a);
 }`;
 
@@ -658,7 +661,7 @@ class AtmospherePass extends Pass {
   private readonly sunWorld = new THREE.Vector3(0, 1, 0);
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpD = new THREE.Vector3();
-  private shaftsOn = false;
+  private readonly shaftColor = new THREE.Color(0, 0, 0);
   private fullW = 1;
   private fullH = 1;
   aoEnabled = true;
@@ -733,9 +736,8 @@ class AtmospherePass extends Pass {
     this.uniforms.uSunDir.value.copy(this.sunWorld);
     this.uniforms.uSunScatter.value.copy(sunScatter);
     this.uniforms.uFogDensity.value = fogDensity;
-    this.uniforms.uShaftColor.value.copy(shaftColor);
+    this.shaftColor.copy(shaftColor);
     this.uniforms.uAoStrength.value = aoStrength;
-    this.shaftsOn = shaftColor.r + shaftColor.g + shaftColor.b > 0.002;
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
@@ -765,7 +767,10 @@ class AtmospherePass extends Pass {
       // Sun position in screen space; shafts fade out as the sun leaves the view.
       const sc = u.uShaftColor.value as THREE.Color;
       const facing = this.sunWorld.dot(this.camera.getWorldDirection(this.tmpD));
-      const vis = this.shaftsOn ? THREE.MathUtils.smoothstep(facing, 0.05, 0.45) : 0;
+      // Always start from the configured light. The last frame may have
+      // faced another direction and its occlusion texture may still be bound.
+      sc.setRGB(0, 0, 0);
+      const vis = this.shaftColor.r > 0 ? THREE.MathUtils.smoothstep(facing, 0.25, 0.8) : 0;
       if (vis > 0.01) {
         const v = this.tmpV.copy(this.sunWorld).multiplyScalar(1000).add(u.uCamPos.value).project(this.camera);
         const su = v.x * 0.5 + 0.5, sv = v.y * 0.5 + 0.5;
@@ -776,7 +781,7 @@ class AtmospherePass extends Pass {
         this.maskQuad.render(renderer);
         renderer.setRenderTarget(this.blurRT);
         this.blurQuad.render(renderer);
-        sc.multiplyScalar(vis);
+        sc.copy(this.shaftColor).multiplyScalar(vis);
         renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
         this.compQuad.render(renderer);
         return;
@@ -799,25 +804,20 @@ function makeRouteTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
   const g = c.getContext('2d')!;
-  // Slightly translucent coral paint with a centre chevron and soft edge rails.
-  const grad = g.createLinearGradient(0, 0, 128, 0);
-  grad.addColorStop(0, 'rgba(255,255,255,0.0)');
-  grad.addColorStop(0.18, 'rgba(255,244,226,0.82)');
-  grad.addColorStop(0.28, 'rgba(255,96,48,0.96)');
-  grad.addColorStop(0.72, 'rgba(255,90,44,0.96)');
-  grad.addColorStop(0.82, 'rgba(255,244,226,0.82)');
-  grad.addColorStop(1, 'rgba(255,255,255,0.0)');
+  // U scrolls along the route. Fade across V so drivers can see the
+  // pavement through the guide, with narrow coral rails for contrast.
+  const grad = g.createLinearGradient(0, 0, 0, 128);
+  for (const [stop, alpha] of [[0, 0], [.09, .72], [.16, .32], [.5, .22], [.84, .32], [.91, .72], [1, 0]]) {
+    grad.addColorStop(stop, 'rgba(255,83,30,' + alpha + ')');
+  }
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
-  // Subtle darker centre strip adds depth without turning the ribbon into a carpet.
-  g.fillStyle = 'rgba(168, 42, 14, 0.18)';
-  g.fillRect(43, 0, 42, 128);
   g.strokeStyle = 'rgba(255,250,240,0.96)';
   g.lineWidth = 13;
   g.lineCap = 'round';
   g.lineJoin = 'round';
   g.beginPath();
-  g.moveTo(42, 24); g.lineTo(86, 64); g.lineTo(42, 104);
+  g.moveTo(53, 26); g.lineTo(75, 64); g.lineTo(53, 102);
   g.stroke();
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -900,19 +900,6 @@ function makeTrafficBeams(capacity: number): THREE.InstancedMesh {
   return beams;
 }
 
-function makeTrafficShadowTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 96;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(64, 48, 4, 64, 48, 56);
-  grad.addColorStop(0, 'rgba(0,0,0,0.62)');
-  grad.addColorStop(0.55, 'rgba(0,0,0,0.3)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.save(); g.translate(64, 48); g.scale(1, 0.72); g.translate(-64, -48);
-  g.fillStyle = grad; g.fillRect(0, 0, 128, 96);
-  g.restore();
-  return new THREE.CanvasTexture(c);
-}
 
 /* ================================================================ Renderer ================================================================ */
 
@@ -996,11 +983,9 @@ export class Renderer {
   private readonly beaconGem: THREE.Mesh;
   private readonly beaconSprite: THREE.Sprite;
   private readonly beaconBeamMat: THREE.ShaderMaterial;
-  private routeGroup: THREE.Group | null = null;
+  private routeMesh: THREE.Mesh | null = null;
   private routeCoreMat: THREE.MeshBasicMaterial | null = null;
-  private routeCasingMat: THREE.MeshBasicMaterial | null = null;
   private routeRef: unknown = null;
-  private routeCasingGeo: THREE.BufferGeometry | null = null;
   private routeCoreGeo: THREE.BufferGeometry | null = null;
   private routeTex: THREE.CanvasTexture | null = null;
 
@@ -1021,7 +1006,6 @@ export class Renderer {
   private trafficHeadMat: THREE.MeshBasicMaterial | null = null;
 
   private readonly trailGlowTex: THREE.CanvasTexture;
-  private readonly trailBlobTex: THREE.CanvasTexture;
   private readonly smokeMat: THREE.ShaderMaterial;
   private readonly sparkMat: THREE.ShaderMaterial;
 
@@ -1205,7 +1189,6 @@ export class Renderer {
 
     /* ------------------------------ Beacon ------------------------------ */
     this.trailGlowTex = makeGlowTexture();
-    this.trailBlobTex = makeTrafficShadowTexture();
     this.beacon = new THREE.Group();
     const beaconTex = makeBeaconTexture();
     const ringMat = new THREE.MeshBasicMaterial({
@@ -1421,13 +1404,10 @@ export class Renderer {
     const rimMat = new THREE.MeshStandardMaterial({ color: '#aeb4ba', roughness: 0.3, metalness: 0.88 });
     const headMat = new THREE.MeshBasicMaterial({ color: '#fff0c4', toneMapped: false });
     const tailMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
-    const shadowMat = new THREE.MeshBasicMaterial({ map: makeTrafficShadowTexture(), transparent: true, opacity: 0.58, depthWrite: false, toneMapped: false });
     rollingMaterial(tireMat);
     rollingMaterial(rimMat);
     this.beams = makeTrafficBeams(cars.length);
     this.scene.add(this.beams);
-    const shadowGeo = new THREE.PlaneGeometry(5.7, 3.0);
-    shadowGeo.rotateX(-Math.PI / 2);
 
     // Group moving traffic and kerbside-parked cars by body variant. Each variant owns one set of instanced
     // meshes: the first slots hold the moving cars, the tail slots are refreshed each frame with only the
@@ -1461,7 +1441,8 @@ export class Renderer {
       const rims = rolling(geo.rims, rimMat);
       const head = new THREE.InstancedMesh(geo.head, headMat, cap);
       const tail = new THREE.InstancedMesh(geo.tail, tailMat, cap);
-      const shadow = new THREE.InstancedMesh(shadowGeo, shadowMat, cap);
+      const contact = vehicleContact(geo);
+      const shadow = new THREE.InstancedMesh(contact.geometry, contact.material, cap);
       body.castShadow = this.quality !== 'low';
       for (const m of [body, glass, dark, wheels, rims, head, tail, shadow]) {
         m.frustumCulled = false;
@@ -1486,14 +1467,14 @@ export class Renderer {
       const fx = document.getElementById('fx-canvas'); if (fx) fx.style.display = 'none';
     }
     if (this.playerCar?.root) this.playerCar.root.visible = false;
-    if (this.routeGroup) this.routeGroup.visible = false;
+    if (this.routeMesh) this.routeMesh.visible = false;
     if (this.beacon) this.beacon.visible = false;
   }
 
   clearDebugCamera(): void {
     this.debugCam = null;
     if (this.playerCar?.root) this.playerCar.root.visible = true;
-    if (this.routeGroup) this.routeGroup.visible = true;
+    if (this.routeMesh) this.routeMesh.visible = true;
     if (this.beacon) this.beacon.visible = true;
     const fx = document.getElementById('fx-canvas'); if (fx) fx.style.display = '';
   }
@@ -1991,35 +1972,26 @@ export class Renderer {
     const route = game.route;
     if (route !== this.routeRef) {
       this.routeRef = route;
-      if (this.routeGroup) { this.scene.remove(this.routeGroup); this.routeGroup = null; }
-      this.routeCasingGeo?.dispose(); this.routeCoreGeo?.dispose();
-      this.routeCasingGeo = null; this.routeCoreGeo = null;
+      if (this.routeMesh) { this.scene.remove(this.routeMesh); this.routeMesh = null; }
+      this.routeCoreGeo?.dispose();
+      this.routeCoreGeo = null;
       if (route && route.pts.length >= 4) {
         if (!this.routeTex) {
           this.routeTex = makeRouteTexture();
           this.routeTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
         }
-        this.routeCasingGeo = this.buildRouteGeometry(route.pts, 0.78, 0.098);
-        this.routeCoreGeo = this.buildRouteGeometry(route.pts, 0.74, 0.103);
-        this.routeCasingMat = new THREE.MeshBasicMaterial({
-          color: '#fff5e3', transparent: true, opacity: 0.36, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
-          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-        });
-        this.routeCoreMat = new THREE.MeshBasicMaterial({
+        this.routeCoreGeo = this.buildRouteGeometry(route.pts, 0.61, 0.092);
+        this.routeCoreMat ??= new THREE.MeshBasicMaterial({
           map: this.routeTex, transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
           polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
         });
-        this.routeGroup = new THREE.Group();
-        const casing = new THREE.Mesh(this.routeCasingGeo, this.routeCasingMat);
-        const core = new THREE.Mesh(this.routeCoreGeo, this.routeCoreMat);
-        casing.renderOrder = 3; core.renderOrder = 4;
-        casing.frustumCulled = false; core.frustumCulled = false;
-        this.routeGroup.add(casing, core);
-        this.scene.add(this.routeGroup);
+        this.routeMesh = new THREE.Mesh(this.routeCoreGeo, this.routeCoreMat);
+        this.routeMesh.renderOrder = 4;
+        this.scene.add(this.routeMesh);
       }
     }
-    const visible = !this.debugCam && Boolean(route && this.routeGroup && !game.finishing && game.legPause <= 0);
-    if (this.routeGroup) this.routeGroup.visible = visible;
+    const visible = !this.debugCam && Boolean(route && this.routeMesh && !game.finishing && game.legPause <= 0);
+    if (this.routeMesh) this.routeMesh.visible = visible;
     if (this.routeTex && visible) {
       this.routeTex.offset.x = -((this.time * 0.85) % 1);
     }
@@ -2800,9 +2772,10 @@ export class Renderer {
       else if (mat) disposeOne(mat);
     });
     this.city.dispose();
+    this.routeCoreGeo?.dispose();
+    this.routeCoreMat?.dispose();
     this.routeTex?.dispose();
     this.trailGlowTex.dispose();
-    this.trailBlobTex.dispose();
     this.envTarget.rt?.dispose();
     for (const pass of this.composer?.passes ?? []) pass.dispose();
     this.composer?.dispose?.();

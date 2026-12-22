@@ -69,22 +69,32 @@ function makePlateTexture(text: string, accent: string): THREE.CanvasTexture {
   return tex;
 }
 
-function makeBlobShadowTexture(): THREE.CanvasTexture {
+/** Bake soft underbody occlusion and four tighter contact patches into one
+ * plane per vehicle style. Axles stay aligned even on long buses and vans. */
+export function vehicleContact(geo: { length: number; wheel: { xf: number; xr: number; z: number; w: number } }) {
+  const wheel = geo.wheel;
+  const length = geo.length + 1.2, width = 2 * wheel.z + wheel.w + 1.2;
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 160;
+  c.width = 128; c.height = 64;
   const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(128, 80, 10, 128, 80, 92);
-  grad.addColorStop(0, 'rgba(0,0,0,0.66)');
-  grad.addColorStop(0.5, 'rgba(0,0,0,0.34)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.save();
-  g.translate(128, 80);
-  g.scale(1, 0.6);
-  g.translate(-128, -80);
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 256, 160);
-  g.restore();
-  return new THREE.CanvasTexture(c);
+  const img = g.createImageData(c.width, c.height);
+  for (let j = 0; j < c.height; j++) {
+    const z = Math.abs(((j + .5) / c.height - .5) * width);
+    for (let i = 0; i < c.width; i++) {
+      const x = ((i + .5) / c.width - .5) * length;
+      const ax = Math.min(Math.abs(x - wheel.xf), Math.abs(x - wheel.xr));
+      const tyre = Math.exp(-((ax / .29) ** 2 + ((z - wheel.z) / wheel.w) ** 2));
+      const dx = Math.max(0, Math.abs(x) - geo.length / 2 + .55);
+      const dz = Math.max(0, z - wheel.z + .22);
+      const body = .66 * Math.exp(-((dx / .64) ** 2 + (dz / .49) ** 2));
+      img.data[4 * (j * c.width + i) + 3] = 255 * Math.min(.94, body + .54 * tyre);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false });
+  material.userData.ownTextures = [map];
+  return { geometry: new THREE.PlaneGeometry(length, width).rotateX(-Math.PI / 2), material };
 }
 
 /** Tiny tiling normal map: metallic flake sparkle under the clear coat. */
@@ -110,7 +120,6 @@ function makeFlakeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-let blobShadowTex: THREE.CanvasTexture | null = null;
 let flakeTex: THREE.CanvasTexture | null = null;
 
 const _wm = new THREE.Matrix4();
@@ -254,13 +263,9 @@ export function buildCarModel(paintIdx: number, opts: { plateText?: string; head
   }
 
   /* ------------------------------- Soft contact shadow ------------------------------- */
-  if (!blobShadowTex) blobShadowTex = makeBlobShadowTexture();
-  const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.2, 2.7),
-    new THREE.MeshBasicMaterial({ map: blobShadowTex, transparent: true, opacity: 0.58, depthWrite: false, toneMapped: false }),
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.set(-0.02, 0.012, 0.04);
+  const contact = vehicleContact(geo);
+  const shadow = new THREE.Mesh(contact.geometry, contact.material);
+  shadow.position.y = .012;
   shadow.renderOrder = 2;
   root.add(shadow);
 
@@ -285,7 +290,7 @@ export function buildCarModel(paintIdx: number, opts: { plateText?: string; head
  * ------------------------------------------------------------------ */
 
 export interface TrafficVariantGeo {
-  wheel: { xf: number; xr: number; r: number };
+  wheel: { xf: number; xr: number; r: number; z: number; w: number };
   body: THREE.BufferGeometry;
   glass: THREE.BufferGeometry;
   dark: THREE.BufferGeometry;
