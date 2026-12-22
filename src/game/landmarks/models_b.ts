@@ -1282,13 +1282,34 @@ const MODELS_SYDNEY: LandmarkModelMap = {
         b.box('matte', sandL, x, 8.4, HD + 0.32, 1.15, 0.42, 1.0);
         b.box('matte', sandL, x, 10.0, HD + 0.25, 0.95, 15.5, 0.5);
       }
+      // Dark iron shop canopies wrap the Market Street end of the arcade.
+      for (const side of [-1, 1]) {
+        const rot = side * HPI;
+        b.box('metal', '#34413d', side * 90.1, 4.55, 0, 3.8, .28, 32, 0, { bottom: true });
+        b.box('metal', gold, side * 92, 4.73, 0, .1, .12, 32);
+        for (const z of [-12, -6, 0, 6, 12]) {
+          b.entrance(side * 88.6, z, rot, 4.4, 3.95, { trim: sandL, door: '#39362f', leaves: 3, y0: .08 });
+          if (z) {
+            archPanel(b, 'matte', sandD, side * 88.6, 10, z, 4.3, 7.5, rot, .05, 10);
+            archPanel(b, 'glass', glass, side * 88.6, 10.2, z, 3.6, 6.8, rot, .1, 10);
+            for (const dz of [-.65, .65]) b.box('metal', copper, side * 88.78, 10.2, z + dz, .09, 6.55, .1);
+            b.box('matte', sandL, side * 88.8, 14.8, z, .26, .26, 3.8);
+          }
+          b.tube('metal', '#45433b', [side * 91.8, 4.75, z], [side * 88.5, 7.9, z], .05, 5);
+        }
+        for (const y of [9.25, 18.5]) b.box('matte', sandD, side * 88.8, y, 0, .75, .45, 29.4);
+        b.box('metal', '#34413d', side * 92, 4.15, 0, .18, .5, 32);
+        b.sign('QUEEN VICTORIA BUILDING', side * 92.12, 4.45, 0, 11, .6, rot, { bg: '#223530', fg: '#f5dc9a', font: 'serif' });
+        b.box('metal', '#34413d', 0, 4.55, side * 15.2, 176.4, .28, 3.6, 0, { bottom: true });
+        b.box('metal', gold, 0, 4.73, side * 17, 176.4, .12, .1);
+      }
       // end facades (x = +-88): pale gable with arch window
       for (const s of [-1, 1]) {
         b.box('matte', sandL, s * 88.25, 1.4, 0, 0.5, 19.0, 28.6);
         gableFront(b, 'matte', sand, s * 88.4, 20.0, 0, 26, 4.6, s * HPI, 0.0);
         archPanel(b, 'matte', sandD, s * 88.55, 11.5, 0, 6.2, 8.6, s * HPI, 0.04, 6);
         archPanel(b, s > 0 ? 'glass' : 'emissive', s > 0 ? glass : lit, s * 88.55, 11.5, 0, 4.4, 7.5, s * HPI, 0.1, 6);
-        b.windows(s * 88.35, 6.0, 0, 20, 4.6, 4, 1, s * HPI, { glass, lit, litChance: 0.5, pad: 0.2, offset: 0.05, seed: 90 + s });
+        b.windows(s * 88.6, 7.1, 0, 25, 4.2, 4, 1, s * HPI, { glass, lit, litChance: 0.5, pad: 0.2, offset: 0.05, seed: 90 + s });
       }
       // steep slate roofs: 3 sections
       b.hipRoof('matte', slate, 0, 20.4, 0, 60, 6.2, 26, 0, 0.6);
@@ -1320,7 +1341,7 @@ const MODELS_SYDNEY: LandmarkModelMap = {
       b.sign('QUEEN VICTORIA BUILDING', 0, 9.72, HD + 1.68, 20.4, 1.2, 0, {
         bg: '#26221b', bg2: '#17140f', fg: '#f3e3bf', accent: '#d2a654', font: 'serif', weight: 800, border: true,
       });
-      b.roundelSign('QVB', 88.6, 17.2, 0, 2.1, HPI, { bg: '#26221b', bg2: '#17140f', fg: '#f3e3bf', accent: '#d2a654', font: 'serif' });
+      b.roundelSign('QVB', 88.91, 17.2, 0, 2.1, HPI, { bg: '#26221b', bg2: '#17140f', fg: '#f3e3bf', accent: '#d2a654', font: 'serif' });
 
       // central copper dome
       b.box('matte', sandL, 0, 20.2, 0, 23, 5.6, 19);
@@ -2663,7 +2684,6 @@ const MODELS_ROME: LandmarkModelMap = {
 
   /* 20. Vittoriano / Altare della Patria — white marble monument with colonnade, propylaea, quadrigae and equestrian statue. */
   vittoriano: {
-    yaw: 0, // override registry PI: local +Z (grand front) faces south toward Piazza Venezia
     build(b) {
       const marble = '#e6e1d5', marbleL = '#f2efe7', marbleD = '#cfc9bb', bronze = '#3c4a3d', bronzeD = '#2f3b32', gold = '#c9a24a', glass = '#2c3a48', lit = '#ffd489';
       // piazza paving in front

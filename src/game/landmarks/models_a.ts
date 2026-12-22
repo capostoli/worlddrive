@@ -1562,7 +1562,10 @@ function buildPompidou(b: LandmarkBatch): void {
       b.windows(s * 74.3, cy, 1, 45, hh, 7, 2, rot, { glass: GLASS, lit: LIT, litChance: 0.12, frame: WHITE, pad: 0.06, offset: 0.03, seed: 70 + f });
     }
   }
-  b.windows(0, 23.0, -23.6, 146, 34, 24, 8, Math.PI, { glass: GLASS, lit: LIT, litChance: 0.1, frame: WHITE, pad: 0.12, offset: 0.03, seed: 81 });
+  b.windows(0, 23, -25.75, 152, 37, 44, 6, Math.PI, { style: 2, wall: STEEL, pad: .04, seed: 81 });
+  for (let i = -3; i <= 3; i++) {
+    b.entrance(i * 22, -25.56, Math.PI, 5.8, 3.3, { trim: STEEL, door: GLASS, leaves: 4, y0: .06 });
+  }
 
   /* --- giant white structural columns (poteaux) + gerberette brackets + facade beams --- */
   const colX = [-77, -55, -33, -11, 11, 33, 55, 77];
@@ -1584,6 +1587,44 @@ function buildPompidou(b: LandmarkBatch): void {
 
   /* --- external mechanical services: blue air, green water, yellow electricity, red escalator --- */
   const RED = '#d92b2b', BLUE = '#1f6fd9', GREEN = '#2e9e58', YEL = '#f2c11d', CYAN = '#22a7c9';
+  // Rue Beaubourg looks onto the service side. Carry the exposed structure
+  // across this elevation too, with supply risers behind steel X braces.
+  const services = [BLUE, BLUE, CYAN, GREEN, BLUE];
+  for (let i = 0; i < colX.length - 1; i++) {
+    const x = colX[i];
+    for (let j = 0; j < 5; j++) {
+      const px = x + 2 + j * 3.8 + (j > 2 ? 2 : 0), top = 42 - (j % 3) * 8;
+      const color = services[(i + j) % services.length];
+      const radius = j === 0 ? 1.05 : .4;
+      b.tube('gloss', color, [px, j === 2 ? 4 : .2, -26.9], [px, top, -26.9], radius, 8);
+      b.tube('gloss', color, [px, top, -26.9], [px, top, -23], radius, 8);
+      for (const y of [4, 12, 20]) b.cyl('metal', STEEL, px, -26.9, radius + .09, radius + .09, y, .24, 8);
+    }
+    // Paired air intakes bend back up from a low return on the street side.
+    for (const offset of [3.6, 14.6]) {
+      const mid = x + offset;
+      const pipe = (a: number, h: number, c: number, t: number) =>
+        b.tube('gloss', BLUE, [mid + a, h, -29.7], [mid + c, t, -29.7], .63, 10);
+      for (const side of [-1, 1]) {
+        const px = mid + side * 1.55, top = side < 0 ? 17 : 11;
+        pipe(side * 1.55, 6, side * 1.55, top);
+        b.cyl('metal', STEEL, px, -29.7, .72, .72, top - .22, .24, 12);
+        b.cyl('matte', '#1e3340', px, -29.7, .57, .57, top + .02, .02, 12);
+      }
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 8, c = (k + 1) * Math.PI / 8;
+        pipe(1.55 * Math.cos(a), 6 - 1.55 * Math.sin(a), 1.55 * Math.cos(c), 6 - 1.55 * Math.sin(c));
+      }
+    }
+    for (let k = 0; k < floors.length - 1; k++) {
+      const y = floors[k], top = floors[k + 1];
+      for (const side of [-1, 1]) {
+        b.tube('gloss', WHITE, [x + 11 - side * 11, y, -28.3], [x + 11 + side * 11, top, -28.3], .14, 5);
+      }
+    }
+  }
+  for (const x of colX) b.cyl('gloss', WHITE, x, -28.5, .54, .54, 0, 43, 8);
+  for (const y of floors) b.box('gloss', WHITE, 0, y, -28.5, 155, .52, .82);
   // Blue air ducts (left)
   b.tube('gloss', BLUE, [-70.5, 4.4, 28.0], [-70.5, 43.2, 28.0], 1.15, 7);
   b.tube('gloss', BLUE, [-70.5, 41.0, 28.0], [-52, 41.0, 28.0], 1.05, 7);
@@ -3889,7 +3930,7 @@ export const MODELS_A: LandmarkModelMap = {
   'louvre': { build: (b) => buildLouvre(b) },
   'orsay': { build: (b) => buildOrsay(b) },
   'sainte-chapelle': { build: (b) => buildSainteChapelle(b) },
-  'centre-pompidou': { yaw: -Math.PI / 2, build: (b) => buildPompidou(b) },
+  'centre-pompidou': { build: (b) => buildPompidou(b) },
   'big-ben': { build: (b) => buildBigBen(b) },
   'london-eye': { yaw: Math.PI / 2, build: (b) => buildLondonEye(b) },
   'buckingham': { build: (b) => buildBuckingham(b) },

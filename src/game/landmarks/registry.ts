@@ -36,10 +36,10 @@ export const LANDMARKS: LandmarkDef[] = [
 
   // ------------------------------------------------------------ Paris
   { id: 'notre-dame', city: 'paris', name: 'Notre-Dame Cathedral', kind: 'cathedral', snapshotId: 'notre-dame', clear: [78, 78], yaw: -Math.PI / 2 - 0.426 },
-  { id: 'louvre', city: 'paris', name: 'The Louvre', kind: 'museum', snapshotId: 'louvre', clear: [120, 105], dx: 48.4, dy: 51.6, yaw: -0.391 },
+  { id: 'louvre', city: 'paris', name: 'The Louvre', kind: 'museum', snapshotId: 'louvre', clear: [160, 130], dx: 48.4, dy: 51.6, yaw: -0.391 },
   { id: 'orsay', city: 'paris', name: "Musée d'Orsay", kind: 'museum', snapshotId: 'orsay', clear: [112, 70], yaw: -0.433 },
   { id: 'sainte-chapelle', city: 'paris', name: 'Sainte-Chapelle', kind: 'chapel', lat: 48.8553933, lon: 2.3449941, clear: 32, yaw: -Math.PI / 2 },
-  { id: 'centre-pompidou', city: 'paris', name: 'Centre Pompidou', kind: 'museum', lat: 48.8604964, lon: 2.3524221, clear: [55, 90], yaw: 0 },
+  { id: 'centre-pompidou', city: 'paris', name: 'Centre Pompidou', kind: 'museum', lat: 48.8604964, lon: 2.3524221, clear: [55, 90], yaw: -Math.PI / 2 - 0.344 },
 
   // ------------------------------------------------------------ London
   { id: 'big-ben', city: 'london', name: 'Big Ben', kind: 'clocktower', snapshotId: 'big-ben', clear: 15, yaw: 0 },
@@ -59,7 +59,7 @@ export const LANDMARKS: LandmarkDef[] = [
   { id: 'opera-house', city: 'sydney', name: 'Sydney Opera House', kind: 'opera-house', snapshotId: 'opera-house', clear: [72, 95], yaw: -Math.PI / 2 },
   { id: 'harbour-bridge', city: 'sydney', name: 'Sydney Harbour Bridge', kind: 'bridge', snapshotId: 'harbour-bridge', yaw: 0 },
   { id: 'sydney-tower', city: 'sydney', name: 'Sydney Tower Eye', kind: 'tower', snapshotId: 'sydney-tower', clear: 32, yaw: 0 },
-  { id: 'qvb', city: 'sydney', name: 'Queen Victoria Building', kind: 'arcade', lat: -33.8714355, lon: 151.2066693, clear: [26, 96], yaw: Math.PI / 2 },
+  { id: 'qvb', city: 'sydney', name: 'Queen Victoria Building', kind: 'arcade', lat: -33.8714355, lon: 151.2066693, clear: [26, 96], dx: 1.5, dy: 36.5, yaw: Math.PI / 2 + 0.043 },
   { id: 'st-marys-cathedral', city: 'sydney', name: "St Mary's Cathedral", kind: 'cathedral', lat: -33.8712437, lon: 151.2133629, clear: [56, 62], yaw: 0 },
 
   // ------------------------------------------------------------ Rio de Janeiro
@@ -88,7 +88,7 @@ export const LANDMARKS: LandmarkDef[] = [
   { id: 'pantheon', city: 'rome', name: 'Pantheon', kind: 'temple', snapshotId: 'pantheon', clear: [34, 46], yaw: Math.PI },
   { id: 'trevi', city: 'rome', name: 'Trevi Fountain', kind: 'fountain', snapshotId: 'trevi', clear: 40, yaw: 0 },
   { id: 'roman-forum', city: 'rome', name: 'Roman Forum', kind: 'ruins', lat: 41.8916414, lon: 12.4867296, clear: [55, 35], yaw: 0 },
-  { id: 'vittoriano', city: 'rome', name: 'Vittoriano', kind: 'monument', lat: 41.8946867, lon: 12.4830664, clear: [84, 86], yaw: Math.PI },
+  { id: 'vittoriano', city: 'rome', name: 'Vittoriano', kind: 'monument', lat: 41.8946867, lon: 12.4830664, clear: [84, 86], yaw: Math.PI + 0.29 },
 
   // ------------------------------------------------------------ Singapore
   { id: 'chinatown', city: 'singapore', name: 'Chinatown', kind: 'neighbourhood', snapshotId: 'chinatown', clear: [55, 34], yaw: 0 },

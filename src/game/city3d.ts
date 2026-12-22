@@ -2089,6 +2089,9 @@ export class CityScene {
       }
       return false;
     };
+    // Keep the paved Rue Beaubourg service apron clear of generated trees.
+    const museum = this.resolvedLandmarks.find(r => r.def.id === 'centre-pompidou');
+    const cos = Math.cos(museum?.yaw ?? 0), sin = Math.sin(museum?.yaw ?? 0);
     const sw = (cls: number) => (cls <= 2 ? 3.8 : cls <= 4 ? 3.15 : cls === 7 ? 2.0 : 2.55);
     for (const r of world.roads) {
       if (r.cls < 2 || r.cls > 6 || r.width < 6.4 || r.length < 30) continue;
@@ -2115,6 +2118,11 @@ export class CityScene {
             if (nearJunction(tx, tz)) continue;
             if (world.isInsideAnyRoad(tx, tz, 0.7, r.idx) || world.isInsideAnyRoad(tx - uz * side * 1.6, tz + ux * side * 1.6, 0.4, r.idx)) continue;
             if (world.isPointBlocked(tx, tz, 1.9)) continue;
+            if (museum) {
+              const dx = tx - museum.x, dz = tz - museum.y;
+              const depth = dx * sin + dz * cos;
+              if (depth < -25 && depth > -48 && Math.abs(dx * cos - dz * sin) < 78) continue;
+            }
             if (crowded(tx, tz, 5.2)) continue;
             add(tx, tz);
             out.push(tx, tz);
