@@ -285,6 +285,7 @@ export function buildCarModel(paintIdx: number, opts: { plateText?: string; head
  * ------------------------------------------------------------------ */
 
 export interface TrafficVariantGeo {
+  wheel: { xf: number; xr: number; r: number };
   body: THREE.BufferGeometry;
   glass: THREE.BufferGeometry;
   dark: THREE.BufferGeometry;
@@ -305,6 +306,7 @@ export function buildTrafficVariant(kind: number): TrafficVariantGeo {
   const v = buildVariantGeo(k);
   const g = v.g;
   const out: TrafficVariantGeo = {
+    wheel: v.wheel,
     body: mergeBuckets(g, ['body', 'roof']).build({ index: false }),
     glass: g.glass.build({ index: false }),
     dark: mergeBuckets(g, ['trim', 'dark', 'lens', 'interior', 'caliper']).build({ index: false }),

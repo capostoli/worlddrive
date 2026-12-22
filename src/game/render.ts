@@ -863,6 +863,43 @@ function makeGlowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(c);
 }
 
+// Traffic tires and rims are baked into two meshes per body style. Rotate
+// around each axle in local space, sharing one phase attribute per car.
+function rollingMaterial(mat: THREE.MeshStandardMaterial): void {
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec2 axle; attribute float phase;\n' + shader.vertexShader
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        float c = cos(phase), s = sin(phase);
+        mat2 spin = mat2(c,s,-s,c);
+        objectNormal.xy = spin * objectNormal.xy;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed.xy = axle + spin * (transformed.xy - axle);`);
+  };
+}
+
+function makeTrafficBeams(capacity: number): THREE.InstancedMesh {
+  const plane = new THREE.PlaneGeometry(13, 7);
+  plane.rotateX(-Math.PI / 2);
+  plane.translate(6.5, 0, 0);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 v;
+      void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.); }`,
+    fragmentShader: `varying vec2 v;
+      void main(){
+        float spread = .055 + .26*v.x;
+        float side = (abs(v.y-.5)-.105) / spread;
+        float glow = exp(-side*side) * smoothstep(0.,.13,v.x) * (1.-smoothstep(.12,1.,v.x));
+        gl_FragColor = vec4(.95,.78,.52,.16*glow);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const beams = new THREE.InstancedMesh(plane, mat, capacity);
+  beams.frustumCulled = false;
+  beams.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  return beams;
+}
+
 function makeTrafficShadowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 128; c.height = 96;
@@ -889,7 +926,10 @@ interface TrafficGroup {
   variant: number;
   carIdx: number[];
   parked: ParkedCar[];
-  trafficCount: number;
+  phase: THREE.InstancedBufferAttribute;
+  angles: Float32Array;
+  radius: number;
+  nose: number;
   parkedCap: number;
   body: THREE.InstancedMesh;
   glass: THREE.InstancedMesh;
@@ -974,6 +1014,9 @@ export class Renderer {
   private precipMat: THREE.ShaderMaterial;
   private precipTime = 0;
 
+  private beams?: THREE.InstancedMesh;
+  private readonly trafficView = new THREE.Frustum();
+  private readonly trafficBounds = new THREE.Sphere();
   private readonly trafficGroups: TrafficGroup[] = [];
   private trafficHeadMat: THREE.MeshBasicMaterial | null = null;
 
@@ -1379,6 +1422,10 @@ export class Renderer {
     const headMat = new THREE.MeshBasicMaterial({ color: '#fff0c4', toneMapped: false });
     const tailMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
     const shadowMat = new THREE.MeshBasicMaterial({ map: makeTrafficShadowTexture(), transparent: true, opacity: 0.58, depthWrite: false, toneMapped: false });
+    rollingMaterial(tireMat);
+    rollingMaterial(rimMat);
+    this.beams = makeTrafficBeams(cars.length);
+    this.scene.add(this.beams);
     const shadowGeo = new THREE.PlaneGeometry(5.7, 3.0);
     shadowGeo.rotateX(-Math.PI / 2);
 
@@ -1401,8 +1448,17 @@ export class Renderer {
       const body = new THREE.InstancedMesh(geo.body, bodyMat, cap);
       const glass = new THREE.InstancedMesh(geo.glass, glassMat, cap);
       const dark = new THREE.InstancedMesh(geo.dark, darkMat, cap);
-      const wheels = new THREE.InstancedMesh(geo.wheels, tireMat, cap);
-      const rims = new THREE.InstancedMesh(geo.rims, rimMat, cap);
+      const phase = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage);
+      const rolling = (source: THREE.BufferGeometry, mat: THREE.Material) => {
+        const geometry = source.clone(), pos = geometry.getAttribute('position');
+        const axle = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+        for (let i = 0; i < pos.count; ++i) axle.setXY(i, pos.getX(i) > 0 ? geo.wheel.xf : geo.wheel.xr, geo.wheel.r);
+        geometry.setAttribute('axle', axle);
+        geometry.setAttribute('phase', phase);
+        return new THREE.InstancedMesh(geometry, mat, cap);
+      };
+      const wheels = rolling(geo.wheels, tireMat);
+      const rims = rolling(geo.rims, rimMat);
       const head = new THREE.InstancedMesh(geo.head, headMat, cap);
       const tail = new THREE.InstancedMesh(geo.tail, tailMat, cap);
       const shadow = new THREE.InstancedMesh(shadowGeo, shadowMat, cap);
@@ -1416,14 +1472,7 @@ export class Renderer {
       shadow.renderOrder = 1;
       body.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
       tail.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
-      idxs.forEach((carIdx, slot) => {
-        const car = cars[carIdx];
-        body.setColorAt(slot, _c1.set(TRAFFIC_COLORS[car.colorIdx % TRAFFIC_COLORS.length]));
-        tail.setColorAt(slot, _c1.setRGB(1.5, 0.12, 0.06));
-      });
-      if (body.instanceColor) body.instanceColor.needsUpdate = true;
-      if (tail.instanceColor) tail.instanceColor.needsUpdate = true;
-      groups.push({ variant: v, carIdx: idxs, parked, trafficCount: idxs.length, parkedCap: PARKED_CAP, body, glass, dark, wheels, rims, head, tail, shadow });
+      groups.push({ variant: v, carIdx: idxs, parked, phase, angles: new Float32Array(idxs.length), radius: geo.wheel.r, nose: geo.length / 2, parkedCap: PARKED_CAP, body, glass, dark, wheels, rims, head, tail, shadow });
     }
     return { groups, headMat };
   }
@@ -2092,13 +2141,26 @@ export class Renderer {
 
   /* ================================================================ Traffic ================================================================ */
 
-  private syncTraffic(): void {
+  private syncTraffic(dt: number): void {
     if (!this.trafficGroups.length) return;
     const cars = this.game.traffic.cars;
     const night = this.isNight;
+    const beams = this.beams!;
+    beams.count = 0;
+    this.camera.updateMatrixWorld();
+    this.trafficView.setFromProjectionMatrix(_m1.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    const bounds = this.trafficBounds;
     for (const g of this.trafficGroups) {
-      for (let slot = 0; slot < g.carIdx.length; slot++) {
-        const c = cars[g.carIdx[slot]];
+      let moving = 0;
+      for (let i = 0; i < g.carIdx.length; i++) {
+        const c = cars[g.carIdx[i]];
+        g.angles[i] = (g.angles[i] - c.speed * dt / (g.radius * c.scale)) % (2 * Math.PI);
+        bounds.center.set(c.x, 1, c.y);
+        bounds.radius = night ? 21 : 9;
+        if (!this.trafficView.intersectsSphere(bounds) && bounds.center.distanceToSquared(this.camera.position) > 32 ** 2) continue;
+        const slot = moving++;
+        g.phase.setX(slot, g.angles[i]);
+        g.body.setColorAt(slot, _c1.set(TRAFFIC_COLORS[c.colorIdx % TRAFFIC_COLORS.length]));
         _q1.setFromAxisAngle(UP, -c.heading);
         _s1.set(c.scale, c.scale, c.scale);
         _v1.set(c.x, 0.043, c.y);
@@ -2113,6 +2175,11 @@ export class Renderer {
         _v2.set(c.x, 0.057, c.y);
         _m1.compose(_v2, _q1, _s1);
         g.shadow.setMatrixAt(slot, _m1);
+        if (night) {
+          const nose = c.scale * g.nose;
+          _v2.set(c.x + nose * Math.cos(c.heading), .066, c.y + nose * Math.sin(c.heading));
+          beams.setMatrixAt(beams.count++, _m1.compose(_v2, _q1, _s1));
+        }
         const b = c.braking;
         if (night) _c1.setRGB(b ? 3.9 : 1.55, b ? 0.3 : 0.11, b ? 0.16 : 0.06);
         else _c1.setRGB(b ? 2.0 : 0.82, b ? 0.2 : 0.08, b ? 0.1 : 0.045);
@@ -2126,7 +2193,11 @@ export class Renderer {
         if (pCount >= g.parkedCap) break;
         const dx = p.x - px, dz = p.y - pz;
         if (dx * dx + dz * dz > R2) continue;
-        const slot = g.trafficCount + pCount;
+        bounds.center.set(p.x, 1, p.y);
+        bounds.radius = 9;
+        if (!this.trafficView.intersectsSphere(bounds) && dx*dx + dz*dz > 32 ** 2) continue;
+        const slot = moving + pCount;
+        g.phase.setX(slot, 0);
         _q1.setFromAxisAngle(UP, -p.heading);
         _s1.set(p.scale, p.scale, p.scale);
         _v1.set(p.x, 0.043, p.y);
@@ -2140,7 +2211,8 @@ export class Renderer {
         g.tail.setColorAt(slot, _c1.setRGB(0.3, 0.03, 0.02));
         pCount++;
       }
-      const total = g.trafficCount + pCount;
+      g.phase.needsUpdate = true;
+      const total = moving + pCount;
       for (const m of [g.body, g.glass, g.dark, g.wheels, g.rims, g.head, g.tail, g.shadow]) {
         m.count = total;
         m.instanceMatrix.needsUpdate = true;
@@ -2148,6 +2220,8 @@ export class Renderer {
       if (g.body.instanceColor) g.body.instanceColor.needsUpdate = true;
       if (g.tail.instanceColor) g.tail.instanceColor.needsUpdate = true;
     }
+    beams.visible = beams.count > 0;
+    if (beams.visible) beams.instanceMatrix.needsUpdate = true;
   }
 
   /* ================================================================ Main render ================================================================ */
@@ -2163,7 +2237,7 @@ export class Renderer {
     this.updateCamera(adt);
     this.updatePlayerCar(adt);
     this.city.update(adt, this.time, { x: game.car.x, y: game.car.y });
-    this.syncTraffic();
+    this.syncTraffic(adt);
     this.updateRoute();
     this.updateBeacon(adt);
     this.updateSkids();
