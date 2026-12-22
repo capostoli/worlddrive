@@ -147,7 +147,10 @@ src/
     engine.ts              Game loop, arcade physics with substepped hull collision, traffic hooks, style chain, routing, missions, hazards
     traffic.ts             graph-following ambient traffic, lane side by country, yielding, collisions
     cityStyle.ts           ten city-specific architecture palettes, facade mixes, roof/lamp/tree identities
-    procTextures.ts        tileable procedural PBR sets (asphalt, cobbles, paving, concrete, meadow), water normals, leaf/frond cards
+    surfaceAssets.ts       loads the authored ground materials, wall weathering map and Blender foliage in public/assets
+    vegetation.ts          leaf and bark materials: wind, translucency, crown shading, alpha-to-coverage
+    peopleBody.ts          lofted pedestrian anatomy (heads, garments, limbs, hands, hair)
+    procTextures.ts        procedural PBR fallbacks for every authored material, meadow, water normals
     streetLife.ts          instanced animated pedestrians with pavement paths and proximity respawns
     city3d.ts              Three.js static city builder: PBR facades/buildings, clipped sidewalks, roads/markings, water, park belt, trees, lamps, pedestrians, skyline
     carModel.ts            procedural lofted hero hatchback, four traffic vehicle variants, paint palettes, animation
@@ -196,7 +199,7 @@ Road classes: `0 motorway · 1 trunk · 2 primary · 3 secondary · 4 tertiary �
   - *Buildings & facades*: every footprint is extruded into wall quads + triangulated roof with setback tiers for towers, mansard zinc roofs and dormers, clay hip roofs, slate roofs, corrugated metal roofs, projecting cornices and string courses, rooftop plant, wooden water tanks, antennas, landmark crowns and spires. One custom `MeshStandardMaterial` shader evaluates city-specific facade archetypes (Haussmann limestone, brick, glass curtain wall, ribbon concrete, stucco with shutters, tile/panel, corrugated metal) with ashlar/brick/tile relief, bump-mapped frames/sills/lintels, balconies, anti-aliased glass panes with blinds and varied reflections, ground-floor shopfronts with joinery, signs, striped awnings and occasional roll-down grilles, warm night interior emission and snow. City palettes and mixing rules live in `cityStyle.ts`.
   - *Roads, pavements & crossings*: mitred asphalt ribbons with a normalised PBR asphalt map multiplied by per-class tarmac tones, cobbled lanes in old-town cities, raised sidewalk strips clipped with `polygon-clipping` against flat-ended neighbouring road corridors (clean curb returns at junctions instead of stair-step holes), concrete curb faces, PBR paving slabs, lane dividers, double-yellow or dashed centres, kerb edge lines, zebra crossings and stop bars generated from the real road graph.
   - *Water & boundary belt*: merged real water polygons and waterway ribbons with vertex-colour tint and scrolling procedural normals, the visible 260 m-wide boundary river ring, quay promenade, organic green-belt park with winding paths and clustered trees, distant outer land and a hazy procedural skyline across the river.
-  - *Trees, lamps & street life*: three 46-card leaf-canopy variants (or palm fronds / Nordic foliage) over instanced trunks, snow-frosted foliage in winter; up to 2,600 instanced 6-sided street lamps in classic lantern, modern or cobra styles with HDR heads and ground pools; instanced residents walking the pavements (animated limbs, varied coats/hair/skin, proximity respawns).
+  - *Trees, lamps & street life*: space-colonised trees (linden, plane, locust, birch and two palms) with Cycles-rendered leaf sprays, two levels of detail, wind and backlit leaves, snow-frosted foliage in winter; up to 2,600 instanced 6-sided street lamps in classic lantern, modern or cobra styles with HDR heads and ground pools; instanced residents walking the pavements (animated limbs, varied coats/hair/skin, proximity respawns).
 - **Renderer (`render.ts`)** — Three.js WebGL 2, ACES Filmic tone mapping, HalfFloat HDR pipeline, 4× MSAA (high), **GTAO ambient occlusion**, selective UnrealBloom, a custom filmic colour-grade pass (subtle S-curve, split toning, vignette, film grain, edge chromatic aberration), tighter 3072 px PCF directional shadows following the car, PMREM sky environment for wet-road/glass/car-paint reflections, a layered shader sky dome (deep zenith, sun/Mie scattering, cumulus vs heavy overcast cloud decks, moon/stars, lightning), practical point lights at the nearest street lamps, GPU-wrapped rain/snow, additive beacon pillar, slimmer translucent coral route ribbon with scrolling chevrons, dynamic skid quads, smoke/sparks, and a 2D overlay canvas for DOM-speed landmark pins, off-screen target arrows, popups, delivery bursts, speed streaks and confetti.
 - **Vehicles (`carModel.ts`)** — the hero car is built from lofted superellipse body shells and a wrapped tinted greenhouse, with A/B/C pillars, contrast roof skin, panel shut lines, mirrors, LED head/tail units, detailed alloys, working steering pivots and a spot light. Ambient and parked traffic use four lofted variants (hatchback, saloon, SUV, van/taxi), refreshed per frame with moving slots and dynamically culled parked slots near the player. The same hero builder drives the home-page paint turntable.
 - **Minimap** — rotatable circular 2D minimap drawn from the same data: parks/water, roads, route, landmarks, car arrow and a north marker.
@@ -232,7 +235,23 @@ Landmark resolution is name-driven: `src/data/cities.json` lists aliases and loc
 
 ---
 
+## Rebuilding the visual assets
+
+`public/assets` holds about 6 MB of generated materials and tree meshes. To regenerate them (Python with NumPy, SciPy and Pillow, plus Blender 5.1):
+
+```sh
+python tools/assets/surfaces.py
+blender -b --factory-startup -P tools/assets/foliage_blender.py -- <tmp-dir>
+python tools/assets/trees.py <tmp-dir>
+```
+
+No third-party textures or models are used. If an asset fails to load, the game falls back to its procedural version.
+
+---
+
 ## QA and verification
+
+The latest realism passes, with before/after captures and Chrome and Firefox results, are in [`docs/realism-audit-5.md`](docs/realism-audit-5.md).
 
 Exercised in headless Chrome (real RTX 4060 GPU via ANGLE/D3D11) with Playwright against both the dev server and the production build:
 
@@ -253,7 +272,7 @@ Exercised in headless Chrome (real RTX 4060 GPU via ANGLE/D3D11) with Playwright
 - **Landmarks are hand-authored procedural models, not photogrammetry.** The 50 curated snapshot landmarks (30 postcard stops + 20 bonus icons) are recognisable, correctly proportioned low-poly interpretations with real signage, colours and massing — compared landmark-by-landmark against Google Maps Street View in [`docs/realism-audit.md`](docs/realism-audit.md). Surrounding city blocks and live-fetched cities still use procedural facades, and landmark interiors are not modelled. Google Maps imagery is used only as offline reference in the audit document and is never shipped with the game.
 - **Traffic and pedestrians are ambient, not simulated agents.** Moving cars follow the real road graph, keep correct side by country, yield and collide with the player, but they don't negotiate traffic lights, indicate or honk. Parked cars are solid static obstacles; pedestrians walk pavements with simple animation but don't path-find around obstacles, wait at crossings or collide with the car (they respawn near you when you drive away).
 - **The boundary is a designed park belt + river, not real terrain.** Real OSM data ends around 1.3–1.8 km from each city centre; from there a procedural green belt, winding paths, quay, visible river ring and hazy skyline extend the world so streets never open onto an empty plane or invisible wall. Live-fetched cities use the same treatment with a generic architecture palette.
-- **Everything is procedural, not photogrammetry or scanned assets.** Buildings, textures, vehicles, people, trees and signs are generated in code; the look is a detailed stylised-realistic city rather than scanned reality.
+- **Everything is synthesised, not photogrammetry or scanned assets.** Buildings, vehicles, people and signs are generated in code; ground materials, foliage and trees are baked offline by the scripts in `tools/assets`; the look is a detailed stylised-realistic city rather than scanned reality.
 - **One-way streets aren't enforced for the player.** The router and player treat the graph as undirected so a badly mapped one-way loop can never strand you. Streets look real; traffic law is arcade.
 - **Snapshots are snapshots.** The ten cities reflect OpenStreetMap in December 2026. Search a city live to get today's data.
 - **Point-of-interest selection for live cities is heuristic.** With no curated list, WorldDrive scores named tourism/historic/amenity/park/square features with spread selection. It favours well-known, named, Wikidata-tagged sights, but it can't guarantee your favourite museum makes the three-stop cut in every town.

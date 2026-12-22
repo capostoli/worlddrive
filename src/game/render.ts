@@ -130,10 +130,10 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
       set({ zenith: col('#040a14'), mid: col('#0c1829'), horizon: col('#192a3e'), cloudColor: col('#203046'), cloud: 0.9, sunIntensity: 0.25, hemiIntensity: 0.58, fogColor: col('#0f1c2d'), fogDensity: 0.005, bloom: 0.52, moon: 0 });
       break;
     case 'rain':
-      set({ zenith: col('#040a14'), mid: col('#0b1626'), horizon: col('#18283b'), cloudColor: col('#1f2e42'), cloud: 0.96, sunIntensity: 0.22, hemiSky: col('#3a4f78'), hemiGround: col('#0f1724'), hemiIntensity: 0.58, exposure: 1.15, fogColor: col('#0e1b2b'), fogDensity: 0.0062, bloom: 0.55, moon: 0 });
+      set({ zenith: col('#040a14'), mid: col('#0b1626'), horizon: col('#18283b'), cloudColor: col('#1f2e42'), cloud: 0.96, sunIntensity: 0.22, hemiSky: col('#3a4f78'), hemiGround: col('#0f1724'), hemiIntensity: 0.58, exposure: 1.05, fogColor: col('#0e1b2b'), fogDensity: 0.0062, bloom: 0.55, moon: 0 });
       break;
     case 'thunder':
-      set({ zenith: col('#02060d'), mid: col('#07101c'), horizon: col('#111d2c'), cloudColor: col('#182435'), cloud: 0.99, sunIntensity: 0.16, hemiSky: col('#33466c'), hemiGround: col('#0d141f'), hemiIntensity: 0.46, exposure: 1.16, fogColor: col('#0a1420'), fogDensity: 0.009, bloom: 0.58, moon: 0 });
+      set({ zenith: col('#02060d'), mid: col('#07101c'), horizon: col('#111d2c'), cloudColor: col('#182435'), cloud: 0.99, sunIntensity: 0.16, hemiSky: col('#33466c'), hemiGround: col('#0d141f'), hemiIntensity: 0.46, exposure: 1.02, fogColor: col('#0a1420'), fogDensity: 0.009, bloom: 0.58, moon: 0 });
       break;
     case 'snow':
       set({ zenith: col('#111c2f'), mid: col('#283850'), horizon: col('#56677c'), cloudColor: col('#4b5d74'), cloud: 0.84, sunDir: new THREE.Vector3(0.32, 0.58, 0.26).normalize(), sunColor: col('#c5d6ff'), sunIntensity: 0.55, hemiSky: col('#647999'), hemiGround: col('#2a3547'), hemiIntensity: 0.8, exposure: 1.08, fogColor: col('#35475d'), fogDensity: 0.0065, bloom: 0.4, moon: 0, envGround: col('#17202d') });
@@ -1647,7 +1647,7 @@ export class Renderer {
     }
     if (this.playerCar.headLight) {
       const l = this.playerCar.headLight;
-      if (this.isNight) l.intensity = 620;
+      if (this.isNight) l.intensity = 300;
       else if (cfg.headlights) l.intensity = 95;
       else l.intensity = 0;
       l.visible = l.intensity > 1;
@@ -1687,7 +1687,7 @@ export class Renderer {
       if (nearest.length < this.lampLights.length) { nearest.push(item); nearest.sort((a, b) => a.d - b.d); }
       else if (d < nearest[nearest.length - 1].d) { nearest[nearest.length - 1] = item; nearest.sort((a, b) => a.d - b.d); }
     }
-    const base = this.isNight ? 175 : this.isStorm ? 46 : 32;
+    const base = this.isNight ? 95 : this.isStorm ? 46 : 32;
     for (let i = 0; i < this.lampLights.length; i++) {
       const pl = this.lampLights[i];
       const n = nearest[i];
@@ -2202,7 +2202,23 @@ export class Renderer {
 
   /* ================================================================ Main render ================================================================ */
 
-  render(dt: number): void {
+  /**
+   * Compile all scene materials through KHR_parallel_shader_compile. The synchronous path links ~80 programs one after
+   * another on the main thread, which froze the loading screen for about ten seconds on a cold shader cache.
+   */
+  async compileAll(): Promise<void> {
+    // Firefox does not expose the extension; its first frame compiles on demand, as before.
+    if (!this.renderer.getContext().getExtension('KHR_parallel_shader_compile')) return;
+    this.render(0, true);
+    // Programs depend on the target they draw into (linear HDR for the composer, tone-mapped sRGB for the canvas).
+    const previous = this.renderer.getRenderTarget();
+    if (this.composer) this.renderer.setRenderTarget(this.composer.readBuffer);
+    const done = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(previous);
+    await done;
+  }
+
+  render(dt: number, setupOnly = false): void {
     const game = this.game;
     // Count every pass (shadow, beauty, GTAO, bloom, grade, output) in the diagnostic frame stats.
     this.renderer.info.reset();
@@ -2263,6 +2279,7 @@ export class Renderer {
     this.updateLampLights(car.x, car.y);
     if (this.gradePass) this.gradePass.uniforms.uTime.value = this.time;
 
+    if (setupOnly) return;
     if (this.useComposer && this.composer) {
       this.composer.render();
     } else {

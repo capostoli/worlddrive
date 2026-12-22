@@ -230,9 +230,14 @@ export class Game {
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
-    // Draw one warm-up frame synchronously while the loading card is still on screen. GPU pipeline/shader
-    // setup then happens before the countdown starts instead of freezing the first seconds of play.
-    try { this.renderer.render(0); } catch { /* non-fatal */ }
+  }
+
+  /** Build every GPU pipeline while the loading card is still up. Resolves once the first full frame has been drawn. */
+  async prepare(): Promise<void> {
+    try {
+      await this.renderer.compileAll();
+      if (!this.destroyed) this.renderer.render(0);
+    } catch { /* non-fatal: the frame loop compiles whatever is missing */ }
   }
 
   start() {

@@ -777,18 +777,19 @@ function cityPaving(P: ProcTextureSet, id: string): { set: PBRSet; repeat: numbe
 }
 
 /** Lawn and meadow shading: blade-scale tile broken up by world-space growth, wear and clover patches. */
-function hookTurf(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, base: string, byKind: boolean, paving: { set: PBRSet; repeat: number }): void {
+function hookTurf(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, base: string, byKind: boolean, paving: { set: PBRSet; repeat: number }, snow: { value: number }): void {
   const tint = { value: new THREE.Color(base) };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uDetail = { value: detail };
     shader.uniforms.uTurf = tint;
+    shader.uniforms.uLying = snow;
     shader.uniforms.uPaving = { value: paving.set.map };
     shader.uniforms.uPavingRep = { value: paving.repeat };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWPosT;\nvarying float vTurf;${byKind ? '\nattribute float aKind;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWPosT = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTurf = ${byKind ? 'abs(aKind - 5.0) < 0.5 ? -1.0 : abs(aKind - 7.0) < 0.5 ? 0.0 : 1.0' : '1.0'};`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPosT;\nvarying float vTurf;\nuniform sampler2D uDetail;\nuniform sampler2D uPaving;\nuniform float uPavingRep;\nuniform vec3 uTurf;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPosT;\nvarying float vTurf;\nuniform sampler2D uDetail;\nuniform sampler2D uPaving;\nuniform float uPavingRep;\nuniform float uLying;\nuniform vec3 uTurf;')
       .replace('#include <map_fragment>', /* glsl */`
   vec2 wdP = vWPosT.xz;
   float wdA = texture2D(uDetail, wdP / 43.0).r, wdB = texture2D(uDetail, wdP.yx / 11.0 + 0.3).r, wdC = texture2D(uDetail, wdP / 3.1).r;
@@ -803,9 +804,13 @@ function hookTurf(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, base: 
     wdBare = vec3(0.70) * (0.80 + 0.30 * wdC + 0.16 * wdA) * (1.0 + 0.035 * wdRip) * (0.95 + 0.10 * texture2D(uDetail, wdP / 0.7).a);
   }
   diffuseColor.rgb *= mix(wdBare, wdLawn, max(vTurf, 0.0));`)
+      // Lying snow: nearly complete cover with the odd tuft showing through where it blew thin.
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  float wdLie = uLying * (0.55 + 0.45 * smoothstep(0.18, 0.5, wdB * 0.6 + wdC * 0.4));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.89) * (0.9 + 0.2 * wdA), wdLie);`)
       .replace('#include <normal_fragment_maps>', `vec3 wdFlat = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(wdFlat, normal, max(vTurf, 0.0)));`);
   };
-  mat.customProgramCacheKey = () => `worlddrive-turf2-${byKind}`;
+  mat.customProgramCacheKey = () => `worlddrive-turf3-${byKind}`;
 }
 
 const ROAD_FRAG_COLOR = /* glsl */`
@@ -1101,7 +1106,7 @@ export class CityScene {
         for (const t of [turf.map, turf.normalMap, turf.roughnessMap]) t.repeat.set(205 / 1.5, 205 / 1.5);
         Object.assign(this.parkMat, turf);
         this.parkMat.normalScale.set(0.7, 0.7);
-        hookTurf(this.parkMat, P.asphaltDetail, '#697d48', false, cityPaving(P, this.arch.id));
+        hookTurf(this.parkMat, P.asphaltDetail, '#697d48', false, cityPaving(P, this.arch.id), this.treeSnowUniform);
       }
       {
         const pos: number[] = [], uv: number[] = [], norm: number[] = [];
@@ -1242,7 +1247,7 @@ export class CityScene {
         vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.25,
       });
       this.areaMat.normalScale.set(0.7, 0.7);
-      if (lawn !== P.grass) hookTurf(this.areaMat, P.asphaltDetail, '#ffffff', true, cityPaving(P, this.arch.id));
+      if (lawn !== P.grass) hookTurf(this.areaMat, P.asphaltDetail, '#ffffff', true, cityPaving(P, this.arch.id), this.treeSnowUniform);
       const areaGeo = makeColoredGeo(areaPos, null, areaCol, areaUv, { aKind: { array: areaKinds, size: 1 } });
       this.areaMesh = new THREE.Mesh(areaGeo, this.areaMat);
       this.areaMesh.name = 'areas';
@@ -1549,6 +1554,8 @@ export class CityScene {
           mark.pos.push(x, y, z); mark.norm.push(0, 1, 0); mark.uv.push(x / 1.7, z / 1.7);
         }
       };
+      // Close junction nodes would paint several crossings on top of one another at different angles.
+      const painted: [number, number][] = [];
       for (let u = 0; u < world.nodeX.length; u++) {
         if (world.nodeComp[u] !== world.mainComp) continue;
         const adj = world.adj[u];
@@ -1577,6 +1584,8 @@ export class CityScene {
           const ccz = uz + dz * dist;
           const usable = Math.min(e.w - 0.9, 13.5);
           if (usable < 2.4) continue;
+          if (painted.some(([x, z]) => (x - ccx) ** 2 + (z - ccz) ** 2 < 5.5 ** 2)) continue;
+          painted.push([ccx, ccz]);
           const step = 0.92;
           const count = Math.max(2, Math.min(16, Math.floor(usable / step)));
           const y = roadY(e.cls) + 0.011;
@@ -2326,7 +2335,9 @@ export class CityScene {
         // Geometry lives in the shared asset store; clone the handle so disposing a city never frees another city's buffers.
         const mesh = new THREE.InstancedMesh(foliage.trees[kind][part].clone(), leafy ? leafMat : isPalm ? palmBark : bark, list.length);
         mesh.name = `trees-${kind}-${part}`;
-        mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
+        mesh.frustumCulled = false; mesh.receiveShadow = true;
+        // The sun's shadow box ends 74 m from the car, so distant trees only need to cast when there is no near level.
+        mesh.castShadow = !far || near < 80;
         list.forEach((i, k) => {
           const own = i < 0 ? planted[-1 - i] : null;
           const [x, z] = own ?? treeXZ(i);

@@ -477,10 +477,8 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
     }
     await delay(240);
     if (seq !== launchSeq) return;
-    updateLoading('Lights green. Enjoy the drive.', 100);
-    await delay(120);
-    if (seq !== launchSeq) return;
-    startDriveSession(meta, raw, world, weather);
+    updateLoading('Developing the street scene…', 94);
+    if (!await startDriveSession(meta, raw, world, weather, () => seq === launchSeq)) return;
     hideLoading();
   } catch (err) {
     if (seq !== launchSeq) return;
@@ -496,7 +494,7 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
   }
 }
 
-function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWorld, weather: WeatherNow) {
+async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWorld, weather: WeatherNow, current: () => boolean): Promise<boolean> {
   if (game) { game.destroy(); game = null; }
   window.clearTimeout(hintsTimer);
   currentMeta = meta;
@@ -545,12 +543,17 @@ function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWorld, w
     onCamera: (mode) => updateCameraUI(mode),
   };
   game = new Game(gameCanvas, minimapCanvas, meta, world, weather, audio, { paintIdx: save.paint, skyMode }, callbacks);
-  game.start();
+  const session = game;
+  await session.prepare();
+  // Another launch (or leaving to the atlas) may have replaced this session while shaders were compiling.
+  if (!current() || game !== session) return false;
+  session.start();
 
   if (!document.body.classList.contains('is-touch')) {
     hudHints.classList.remove('is-dim');
     hintsTimer = window.setTimeout(() => hudHints.classList.add('is-dim'), 9000);
   }
+  return true;
 }
 
 /* ------------------------------- Weather UI ------------------------------- */
