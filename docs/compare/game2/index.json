@@ -19,7 +19,7 @@
   "heading": 15.1,
   "pitch": 10,
   "fallback": false,
-  "movedBackM": 28
+  "movedBackM": 0
  },
  {
   "city": "new-york",
@@ -63,7 +63,7 @@
   "heading": 246.4,
   "pitch": 15,
   "fallback": false,
-  "movedBackM": 56
+  "movedBackM": 0
  },
  {
   "city": "paris",
@@ -85,7 +85,20 @@
   "heading": 258,
   "pitch": 8,
   "fallback": false,
-  "movedBackM": 4
+  "movedBackM": 0
+ },
+ {
+  "city": "paris",
+  "id": "orsay",
+  "name": "Musée d'Orsay (supplementary)",
+  "file": "paris__orsay--extra.jpg",
+  "sourceType": "official-street-view",
+  "heading": 289,
+  "pitch": 8,
+  "fallback": false,
+  "movedBackM": 0,
+  "extra": true,
+  "note": "same point, heading 289 deg along the quay facade"
  },
  {
   "city": "paris",
@@ -206,7 +219,7 @@
   "heading": 45,
   "pitch": 0,
   "fallback": false,
-  "movedBackM": 24
+  "movedBackM": 0
  },
  {
   "city": "tokyo",
@@ -217,7 +230,20 @@
   "heading": 170,
   "pitch": 28,
   "fallback": false,
-  "movedBackM": 24
+  "movedBackM": 12
+ },
+ {
+  "city": "tokyo",
+  "id": "ginza-wako",
+  "name": "Ginza Wako (supplementary)",
+  "file": "tokyo__ginza-wako--extra.jpg",
+  "sourceType": "photo-sphere",
+  "heading": 170,
+  "pitch": 28,
+  "fallback": false,
+  "movedBackM": 0,
+  "extra": true,
+  "note": "street in front of the rounded corner; the mapped point lies inside the building in OSM too"
  },
  {
   "city": "sydney",
@@ -261,7 +287,7 @@
   "heading": 190.5,
   "pitch": 10,
   "fallback": false,
-  "movedBackM": 0
+  "movedBackM": 12
  },
  {
   "city": "sydney",
@@ -294,7 +320,7 @@
   "heading": 85,
   "pitch": 8,
   "fallback": false,
-  "movedBackM": 8
+  "movedBackM": 0
  },
  {
   "city": "rio",
@@ -470,7 +496,20 @@
   "heading": 0,
   "pitch": 0,
   "fallback": false,
-  "movedBackM": 52
+  "movedBackM": 0
+ },
+ {
+  "city": "rome",
+  "id": "trevi",
+  "name": "Trevi Fountain (supplementary)",
+  "file": "rome__trevi--extra.jpg",
+  "sourceType": "photo-sphere",
+  "heading": 0,
+  "pitch": 0,
+  "fallback": false,
+  "movedBackM": 0,
+  "extra": true,
+  "note": "from the piazza edge of the basin; the mapped point is the fountain centre"
  },
  {
   "city": "rome",
