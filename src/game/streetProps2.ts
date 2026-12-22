@@ -332,7 +332,16 @@ const art = {
     return (c, w, h) => {
       c.fillStyle = bg; c.fillRect(0, 0, w, h);
       c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(0, 0, w, h * 0.06);
-      const chars = Array.from(text).slice(0, 5);
+      if (!jp) {
+        // A rotated word keeps long names intact on the narrow cloth.
+        c.save();
+        c.translate(w / 2, h / 2);
+        c.rotate(-Math.PI / 2);
+        label(c, text, 0, 0, w * 0.72, fg, 800, false, h * 0.89);
+        c.restore();
+        return;
+      }
+      const chars = Array.from(text);
       const n = chars.length;
       for (let i = 0; i < n; i++) {
         label(c, chars[i], w / 2, h * (0.12 + (i + 0.5) * (0.84 / n)), Math.min(w * 0.8, (h * 0.84 / n) * 0.92), fg, 800, jp);

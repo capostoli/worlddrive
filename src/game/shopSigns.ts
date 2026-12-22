@@ -150,7 +150,22 @@ const BG_EXTRA = ['#f1ede2', '#16191d', '#1c2a48', '#7a1f1c', '#0f3b2c', '#2b2b2
 const FG = ['#ffffff', '#f4ecd8', '#111315', '#d9b45c', '#f7f3ea'];
 
 function pick<T>(arr: T[], i: number, salt: number): T {
-  return arr[((i * 7 + salt * 13) % arr.length + arr.length) % arr.length];
+  // Avoid short palette cycles when its size is a multiple of the stride.
+  const n = Math.imul(i + 1, 0x9e3779b1) ^ Math.imul(salt, 0x85ebca6b);
+  return arr[((n ^ (n >>> 16)) >>> 0) % arr.length];
+}
+
+// Shape cues remain readable at distances where the lettering drops below a pixel per stroke.
+function tradeMark(name: string): string | null {
+  if (/^(PHARMAC[YIE]+|CHEMIST|FARM[ÁA]CIA|APÓTEK|APTEEK|薬局?|药房|中药|DRUG)$/.test(name))
+    return 'M-6 -17H6V-6H17V6H6V17H-6V6H-17V-6H-6Z';
+  if (/^(COFFEE|CAF[ÉE]|CAFFÈ|KOPI(TIAM)?|TEA( ROOMS)?|KAFFIHÚS|KOFFIE|カフェ|喫茶|咖啡)$/.test(name))
+    return 'M-16 -5H10V0Q10 12 -3 12Q-16 12 -16 0Z M10 -4H12Q23 -4 17 4Q15 7 8 7L9 4Q16 4 15 0Q15 -1 10 -1Z M-18 14H15V17H-18Z M-9 -8L-11 -17H-7L-5 -8Z M-1 -8L1 -17H5L3 -8Z';
+  if (/^(BOOKS(HOP)?|LIBRAIRIE|LIBRERIA|LIVRARIA|BÓKABÚÐ|BOEKWINKEL|本|书店)$/.test(name))
+    return 'M-18 -14Q-9 -16 -2 -10V15Q-8 10 -18 11Z M18 -14Q9 -16 2 -10V15Q8 10 18 11Z';
+  if (/^(OPTICAL|OPTIQUE|OPTICIAN|OPTOMETRIST|OTTICA|ÓTICA|GLERAUGU|眼鏡|眼镜)$/.test(name))
+    return 'M-20 0Q0 -25 20 0Q0 25 -20 0Z M-8 0A8 8 0 1 0 8 0A8 8 0 1 0 -8 0 M-4 0A4 4 0 1 0 4 0A4 4 0 1 0 -4 0';
+  return null;
 }
 
 function hasNonLatin(s: string): 'jp' | 'cjk' | null {
@@ -177,9 +192,11 @@ export function makeShopSignAtlas(arch: CityArchStyle): THREE.CanvasTexture | nu
   const bgs = [...arch.shopSigns, ...BG_EXTRA];
   const count = SHOP_ATLAS_COLS * SHOP_ATLAS_ROWS;
   for (let i = 0; i < count; i++) {
-    const name = names[i % names.length];
+    // Spread longer bilingual directories over all available cells.
+    const name = names[names.length > count ? Math.floor(i * names.length / count) : i % names.length];
     const x = (i % SHOP_ATLAS_COLS) * CELL_W, y = Math.floor(i / SHOP_ATLAS_COLS) * CELL_H;
-    const style = (i * 5 + 3) % 5; // 0 fascia, 1 lightbox, 2 serif dark, 3 script, 4 heavy block
+    const style = (i * 3 + Math.floor(i / 5) * 2) % 5; // fascia, lightbox, serif, script, block
+    const mark = tradeMark(name);
     let bg = pick(bgs, i, 1);
     let fg = pick(FG, i, 2);
     const script = hasNonLatin(name);
@@ -190,7 +207,13 @@ export function makeShopSignAtlas(arch: CityArchStyle): THREE.CanvasTexture | nu
     else if (style === 4 && !script) { font = pick(['700 42px "Impact", "Arial Narrow", sans-serif', '900 40px "Arial Black", Arial, sans-serif', '700 42px "Bahnschrift", "Arial Narrow", sans-serif'], i, 9); }
     // Contrast guard: keep the lettering readable against its panel.
     const lum = (hex: string) => { const c = new THREE.Color(hex); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; };
-    if (Math.abs(lum(bg) - lum(fg)) < 0.22) fg = lum(bg) > 0.35 ? '#111315' : '#f7f3ea';
+    const dark = lum(bg) < 0.2;
+    if ((Math.max(lum(bg), lum(fg)) + 0.05) / (Math.min(lum(bg), lum(fg)) + 0.05) < 3.5)
+      fg = dark ? '#ffffff' : '#111315';
+    g.save();
+    g.beginPath();
+    g.rect(x, y, CELL_W, CELL_H);
+    g.clip();
     g.fillStyle = bg;
     g.fillRect(x, y, CELL_W, CELL_H);
     // Subtle panel shading: lighter top edge, darker bottom edge and a hairline border.
@@ -209,8 +232,8 @@ export function makeShopSignAtlas(arch: CityArchStyle): THREE.CanvasTexture | nu
     g.font = font;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    let size = 40;
-    const maxW = CELL_W - 34;
+    let size = Number(font.match(/(\d+)px/)?.[1] ?? 40);
+    const maxW = CELL_W - (mark ? 90 : 34);
     for (let k = 0; k < 12; k++) {
       const m = g.measureText(name);
       if (m.width <= maxW) break;
@@ -218,14 +241,28 @@ export function makeShopSignAtlas(arch: CityArchStyle): THREE.CanvasTexture | nu
       g.font = font.replace(/\d+px/, `${size}px`);
     }
     g.fillStyle = fg;
-    if (style === 2) {
+    if (mark) {
+      const left = x + (CELL_W - Math.min(maxW, g.measureText(name).width) - 56) / 2;
+      g.save();
+      g.translate(left + 20, y + CELL_H / 2);
+      g.fill(new Path2D(mark), 'evenodd');
+      g.restore();
+    } else if (style === 2) {
       // Small-caps look with flanking rules.
       const m = g.measureText(name);
       const half = m.width / 2 + 12;
       g.fillRect(x + 18, y + CELL_H / 2 - 1, Math.max(0, CELL_W / 2 - half - 18), 2);
       g.fillRect(x + CELL_W / 2 + half, y + CELL_H / 2 - 1, Math.max(0, CELL_W / 2 - half - 18), 2);
     }
-    g.fillText(name, x + CELL_W / 2, y + CELL_H / 2 + 2);
+    if (style === 4) {
+      // Painted enamel bands and a shallow shadow below raised block lettering.
+      g.fillRect(x, y + 3, CELL_W, 3);
+      g.fillRect(x, y + CELL_H - 6, CELL_W, 3);
+      g.shadowColor = 'rgba(0,0,0,0.45)';
+      g.shadowOffsetY = 2;
+    }
+    g.fillText(name, x + CELL_W / 2 + (mark ? 28 : 0), y + CELL_H / 2 + 2, maxW);
+    g.restore();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

@@ -1815,25 +1815,89 @@ export function buildHydrant(g: Geo, body: Col = '#b23a2b', cap: Col = '#c9c4b8'
   m.box(cap, 0, 0.335, 0.135, 0.16, 0.16, 0.04);
 }
 
-/** Sidewalk newsstand kiosk with awning, magazine rows and an atlas fascia sign. */
-export function buildNewsstand(g: Geo, cell: number, bodyCol: Col, awningCol: Col, trimCol: Col, rnd: () => number): void {
-  g.matte.box(bodyCol, 0, 0, 0, 2.2, 2.08, 1.25);
+/** Magazine covers share the same atlas as the street signs. */
+function periodical(atlas: Atlas, title: string, ink: string, i: number): number {
+  return atlas.add('press-' + title, {
+    text: title, bg: '#efeada', fg: ink, cw: 80, ch: 96,
+    art(c, w, h) {
+      c.fillStyle = '#efeada';
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = ink;
+      c.fillRect(0, 0, w, 22);
+      c.fillStyle = '#fffaf1';
+      c.font = '900 18px Arial, sans-serif';
+      c.textAlign = 'center';
+      c.fillText(title, w / 2, 18, w - 6);
+      const sky = c.createLinearGradient(0, 25, 0, 72);
+      sky.addColorStop(0, '#779cba'); sky.addColorStop(1, '#f9d092');
+      c.fillStyle = sky; c.fillRect(4, 25, w - 8, 47);
+      c.fillStyle = '#fff5cc';
+      c.beginPath(); c.arc(15 + (i * 19) % 48, 38, 8, 0, Math.PI * 2); c.fill();
+      for (let k = 0; k < 9; ++k) {
+        const height = 7 + (k * 13 + i * 11) % 32;
+        c.fillStyle = k % 2 ? ink : '#24333d';
+        c.fillRect(4 + 8 * k, 72 - height, 8, height);
+      }
+      c.fillStyle = '#343639';
+      for (let k = 0; k < 4; ++k) c.fillRect(4, 76 + k * 4, k === 3 ? 35 : w - 8, 2);
+    },
+  });
+}
+
+/** Sidewalk newsstand with a recessed sales hatch between two magazine racks. */
+export function buildNewsstand(g: Geo, cell: number, bodyCol: Col, awningCol: Col, trimCol: Col, rnd: () => number, italian = false): void {
+  g.matte.box(bodyCol, 0, 0, -0.14, 2.2, 2.08, 0.97);
+  g.matte.box(bodyCol, 0, 0, 0.48, 2.2, 0.94, 0.29);
+  g.matte.box(bodyCol, 0, 1.8, 0.48, 2.2, 0.28, 0.29);
+  g.matte.vquad('#171d20', 0, 0.94, 0.35, 1.02, 0.86, 0, 1);
+  g.metal.box('#828681', 0, 0.94, 0.53, 2.24, 0.055, 0.38);
   g.matte.box(tint(typeof bodyCol === 'string' ? bodyCol : '#3d4a3c', 0.84), 0, 2.08, 0, 2.32, 0.14, 1.36);
   g.matte.box(awningCol, 0, 2.2, 0.82, 2.36, 0.07, 0.62);
   g.matte.box(trimCol, 0, 2.14, 1.11, 2.38, 0.13, 0.05);
-  const mags = ['#d94f4f', '#e8b23a', '#e9e3d3', '#3f7fb5', '#4f9a5a', '#c95f8a', '#2f3f5c', '#e0783a'];
-  const seed = Math.floor(rnd() * 8);
-  for (let row = 0; row < 2; row++) for (let cidx = 0; cidx < 6; cidx++) {
-    g.matte.vquad(mags[(cidx + row * 3 + seed) % mags.length], -0.85 + cidx * 0.34, 1.04 + row * 0.36, 0.632, 0.28, 0.31, 0, 1);
+  const titles = italian ? ['SERA', 'VIAGGI', 'CITTÀ', 'SPORT'] : ['DAILY', 'TRIPS', 'CITY', 'SPORT'];
+  const covers = titles.map((title, i) => periodical(g.atlas, title, ['#ad302c', '#12675b', '#222f48', '#d58224'][i], i));
+  const seed = Math.floor(rnd() * 4);
+  for (const side of [-1, 1]) {
+    g.matte.box(bodyCol, side * 0.77, 0.99, 0.48, 0.66, 0.82, 0.29);
+    for (let row = 0; row < 2; row++) {
+      for (let j = 0; j < 2; j++) {
+        g.sign(covers[(seed + row * 2 + j + side + 1) % 4], false, side * (0.62 + j * 0.3), 1.19 + row * 0.39, 0.638, 0.28, 0.34, 0, 1);
+      }
+      g.metal.box(trimCol, side * 0.77, 1.01 + row * 0.39, 0.645, 0.66, 0.037, 0.045);
+    }
+    g.sign(covers[(seed + side + 1) % 4], false, side * 1.112, 1.17, -0.1, 0.72, 0.88, side, 0);
   }
   g.metal.box('#14191b', 0, 1.82, 0.63, 1.3, 0.34, 0.045);
   g.signPanel(cell, false, 0, 1.99, 0.63, 1.24, 0.29, 0.045, 0, 1);
-  g.matte.vquad('#1f2a2a', 1.105, 1.05, 0, 0.72, 0.66, 1, 0);
-  g.matte.vquad('#1f2a2a', -1.105, 1.05, 0, 0.72, 0.66, -1, 0);
+}
+
+/** Stylised area diagram for the shelter information case. */
+function areaBoard(atlas: Atlas, singapore: boolean): number {
+  const places = singapore ? ['Orchard', 'Dhoby Ghaut', 'City Hall', 'Marina Bay'] : ['The Rocks', 'Circular Quay', 'Town Hall', 'Central'];
+  return atlas.add('area-board', {
+    text: '', bg: '#eeede1', fg: '#13293f', cw: 128, ch: 192,
+    art(c, w, h) {
+      c.fillStyle = '#eeede1'; c.fillRect(0, 0, w, h);
+      c.fillStyle = singapore ? '#236551' : '#184985'; c.fillRect(0, 0, w, 28);
+      c.fillStyle = '#ffffff'; c.font = 'bold 16px Arial, sans-serif';
+      c.fillText(singapore ? 'SINGAPORE' : 'SYDNEY', 8, 20, w - 16);
+      c.lineWidth = 4; c.strokeStyle = '#2874a0';
+      c.beginPath(); c.moveTo(19, 46); c.lineTo(19, 124); c.stroke();
+      c.font = 'bold 12px Arial, sans-serif';
+      places.forEach((place, i) => {
+        const y = 46 + i * 26;
+        c.fillStyle = '#fff'; c.beginPath(); c.arc(19, y, 5, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.fillStyle = '#24333d'; c.fillText(place, 32, y + 4, w - 36);
+      });
+      c.fillStyle = '#e39b31'; c.fillRect(7, 139, 114, 6);
+      c.fillStyle = '#77776e';
+      for (let i = 0; i < 6; ++i) for (const x of [7, 66]) c.fillRect(x, 151 + i * 6, i % 3 ? 54 : 39, 2);
+    },
+  });
 }
 
 /** Glass-and-steel bus shelter with bench and atlas flag sign. */
-export function buildBusShelter(g: Geo, cell: number, frameCol: Col, roofCol: Col, glassCol: Col, flagCol: Col, benchCol: Col): void {
+export function buildBusShelter(g: Geo, cell: number, frameCol: Col, roofCol: Col, glassCol: Col, flagCol: Col, benchCol: Col, singapore = false): void {
   const m = g.metal, t = g.matte;
   // posts
   for (const sx of [-1, 1]) {
@@ -1845,10 +1909,17 @@ export function buildBusShelter(g: Geo, cell: number, frameCol: Col, roofCol: Co
   t.box(roofCol, 0, 2.52, -0.06, 3.72, 0.06, 1.48);
   m.box(frameCol, 0, 2.47, 0.6, 3.74, 0.09, 0.08);
   m.box(frameCol, 0, 2.47, -0.72, 3.74, 0.09, 0.08);
-  // back glass + safety rails
-  t.vquad(glassCol, 0, 0.58, -0.53, 3.12, 1.5, 0, 1);
-  m.box(frameCol, 0, 0.55, -0.56, 3.2, 0.06, 0.06);
-  m.box(frameCol, 0, 1.28, -0.56, 3.2, 0.05, 0.05);
+  // The transparent bucket already has depth writes disabled. Separate the
+  // rear panes with mullions and mark eye height with a broken safety stripe.
+  for (const x of [-1.12, 0, 1.12]) {
+    g.steam.vquad(glassCol, x, 0.25, -0.5, 1.08, 2.2, 0, 1);
+    for (let i = -2; i <= 2; ++i) t.vquad('#eeeae0', x + i * 0.21, 1.4, -0.49, 0.15, 0.055, 0, 1);
+  }
+  for (const x of [-0.56, 0.56]) m.box(frameCol, x, 0.2, -0.5, 0.042, 2.32, 0.042);
+  for (const y of [0.2, 1.25]) m.box(frameCol, 0, y, -0.5, 3.36, 0.05, 0.06);
+  const board = areaBoard(g.atlas, singapore);
+  m.box(frameCol, 1.68, 0.66, -0.07, 0.08, 1.26, 0.84);
+  g.signPanel(board, false, 1.68, 1.29, -0.07, 0.78, 1.17, 0.08, 1, 0);
   // bench
   m.box(benchCol, 0, 0.42, -0.24, 1.9, 0.06, 0.36);
   m.box(frameCol, -0.72, 0, -0.24, 0.09, 0.42, 0.32);
@@ -2442,7 +2513,7 @@ function propsRome(g: Geo, world: CityWorld, P: PropCtx): void {
     const spots = P.place('rome-4', { count: 3, halfW: 1.2, halfD: 0.72, offMin: 0.98, offMax: 1.14, minGap: 100, minWidth: 9, maxCls: 4, step: 7, focus: P.focus });
     for (const s of spots) {
       g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
-      buildNewsstand(g, cell, '#3d4a3c', '#7a2f25', '#5a4634', rnd);
+      buildNewsstand(g, cell, '#3d4a3c', '#7a2f25', '#5a4634', rnd, true);
     }
   }
 }
@@ -2455,7 +2526,7 @@ function propsSingapore(g: Geo, world: CityWorld, P: PropCtx): void {
     const spots = P.place('singapore-1', { count: 4, halfW: 1.86, halfD: 0.74, offMin: 1.04, offMax: 1.22, minGap: 95, minWidth: 9, maxCls: 4, focus: P.focus });
     for (const s of spots) {
       g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
-      buildBusShelter(g, cell, '#d8dde0', '#c3d0d6', '#9db6bf', '#1b5fa8', '#8d979c');
+      buildBusShelter(g, cell, '#d8dde0', '#c3d0d6', '#9db6bf', '#1b5fa8', '#8d979c', true);
     }
   }
   /* 2 — Lush tropical planters outside shophouses. */
