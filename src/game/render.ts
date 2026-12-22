@@ -71,8 +71,8 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   };
   const nightBase: ThemeCfg = {
     zenith: col('#030812'), mid: col('#08182d'), horizon: col('#17304f'), cloudColor: col('#2a3b55'), cloud: 0.25,
-    sunDir: new THREE.Vector3(0.36, 0.52, 0.32).normalize(), sunColor: col('#a7c0ff'), sunIntensity: 0.42,
-    hemiSky: col('#46649c'), hemiGround: col('#1e283b'), hemiIntensity: 0.5, exposure: 1.1,
+    sunDir: new THREE.Vector3(0.36, 0.52, 0.32).normalize(), sunColor: col('#b9c6e2'), sunIntensity: 0.36,
+    hemiSky: col('#5a6c94'), hemiGround: col('#4a4038'), hemiIntensity: 0.95, exposure: 1.3,
     fogColor: col('#0d1a2d'), fogDensity: 0.0019, bloom: 0.48, bloomThreshold: 1.03, bloomRadius: 0.38, moon: 1,
     lampsOn: true, envGround: col('#060b14'), headlights: true,
     envGain: 0.7, sunScatter: col('#000000'), shaft: col('#000000'), cityGlow: 1,
@@ -503,12 +503,16 @@ uniform float uRadius;
 uniform float uIntensity;
 varying vec2 vUv;
 vec3 viewPos(vec2 uv) {
+  // Rebuild from the exact depth texel: at half resolution the pixel centre falls on a texel corner, and the rounding
+  // flips along certain rows, which used to show up as dark horizontal bands across flat ground.
+  uv = (floor(uv / uTexel) + 0.5) * uTexel;
   float d = texture2D(tDepth, uv).x;
   vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   return p.xyz / p.w;
 }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
+  vec2 vUv = vUv + 0.5 * uTexel;
   float d0 = texture2D(tDepth, vUv).x;
   if (d0 >= 0.999999) { gl_FragColor = vec4(1.0); return; }
   vec3 P = viewPos(vUv);
@@ -1399,7 +1403,7 @@ export class Renderer {
     if (!cars.length) return { groups: [], headMat: null };
     const bodyMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.32, metalness: 0.46, clearcoat: 0.88, clearcoatRoughness: 0.09, envMapIntensity: 1.15 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: '#0b1118', roughness: 0.06, metalness: 0.8, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.55 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#181b1f', roughness: 0.68, metalness: 0.2 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: '#181b1f', roughness: 0.68, metalness: 0.2, side: THREE.DoubleSide });
     const tireMat = new THREE.MeshStandardMaterial({ color: '#0e1012', roughness: 0.9, metalness: 0.02 });
     const rimMat = new THREE.MeshStandardMaterial({ color: '#aeb4ba', roughness: 0.3, metalness: 0.88 });
     const headMat = new THREE.MeshBasicMaterial({ color: '#fff0c4', toneMapped: false });
@@ -1641,7 +1645,7 @@ export class Renderer {
     }
     if (this.playerCar.headLight) {
       const l = this.playerCar.headLight;
-      if (this.isNight) l.intensity = 260;
+      if (this.isNight) l.intensity = 620;
       else if (cfg.headlights) l.intensity = 95;
       else l.intensity = 0;
       l.visible = l.intensity > 1;

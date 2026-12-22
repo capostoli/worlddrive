@@ -54,26 +54,27 @@ function computeLookColors(look: CityLook): LookColors {
 
   // Road colours are multiplied with the normalised asphalt texture, so these are the final tarmac tones.
   const dayRoads = ['#696969', '#6c6c6c', '#6f6f6f', '#727271', '#757574', '#787877', '#7a7a79', '#7d7d7b', '#797977', '#6e6e6d'].map(C);
-  const nightRoads = ['#222933', '#242b35', '#262d37', '#28303a', '#2b333d', '#2d353f', '#2f3741', '#313943', '#2e3640', '#252c36'].map(C);
+  // Surfaces keep nearly their daytime albedo after dark; lamps, headlights and sky glow do the rest.
+  const nightRoads = ['#5c5d60', '#5f6063', '#626366', '#646568', '#67686a', '#696a6c', '#6b6c6e', '#6d6e70', '#6a6b6d', '#606164'].map(C);
   const dayAreas = ['#697d48', '#566a3e', '#72824b', '#78894e', '#617a49', '#d3c19a', '#6f7f58', '#a39d92'].map(C);
-  const nightAreas = ['#244432', '#1d382c', '#274a35', '#2b4f39', '#244833', '#4a4c52', '#203c31', '#31363f'].map(C);
+  const nightAreas = ['#566640', '#465637', '#5d6b45', '#626f46', '#506441', '#a5987c', '#5b684b', '#7c7872'].map(C);
 
   // Concrete map is mid-grey, so the material tint is kept fairly light to land on warm urban paving.
-  const ground = C(day ? '#dcd7cd' : '#525b6a');
+  const ground = C(day ? '#dcd7cd' : '#a8a49e');
   const outerLand = C(day ? '#f2f2e8' : '#26313e');
   const park = C(day ? '#f3f6ee' : '#5a6979');
-  const sidewalkTint = C(day ? '#e4dfd6' : '#5b6577');
-  const curb = C(day ? '#a7a299' : '#474f5c');
+  const sidewalkTint = C(day ? '#e4dfd6' : '#b0aca5');
+  const curb = C(day ? '#a7a299' : '#807c76');
   const roads = day ? dayRoads : nightRoads;
   const areas = day ? dayAreas : nightAreas;
-  const cobble = C(day ? '#f2e9dc' : '#596273');
+  const cobble = C(day ? '#f2e9dc' : '#b9b3aa');
   let water = C(day ? '#2f6f92' : '#0c2740');
   let waterway = C(day ? '#357a9d' : '#0f304c');
   const marking = C(day ? '#ebe8df' : '#cfc8b8');
   let markingOpacity = day ? 0.86 : 0.7;
   let trees = (day
     ? ['#ffffff', '#f2f6e6', '#e8f0dc', '#f7f3e2']
-    : ['#8a9aa2', '#7f919c', '#94a3a5', '#7a8c92']).map(C);
+    : ['#d6dad4', '#ccd2c8', '#dadcd2', '#c8cec6']).map(C);
 
   if (foggy) {
     if (day) {
@@ -86,12 +87,12 @@ function computeLookColors(look: CityLook): LookColors {
   }
 
   if (wet) {
-    const wetRoad = C(day ? '#2f363e' : '#141c27');
+    const wetRoad = C(day ? '#2f363e' : '#2c3036');
     for (const r of roads) r.lerp(wetRoad, (day ? 0.46 : 0.3) * wetK);
-    ground.lerp(C(day ? '#4e5357' : '#101824'), 0.35 * wetK);
-    sidewalkTint.lerp(C(day ? '#d3d9dd' : '#68778b'), 0.35 * wetK);
-    cobble.lerp(C(day ? '#cfd6dd' : '#7d899a'), 0.35 * wetK);
-    for (const a of areas) a.lerp(C(day ? '#5f7d70' : '#17312f'), 0.22 * wetK);
+    ground.lerp(C(day ? '#4e5357' : '#4a4c50'), 0.35 * wetK);
+    sidewalkTint.lerp(C(day ? '#d3d9dd' : '#9aa0a6'), 0.35 * wetK);
+    cobble.lerp(C(day ? '#cfd6dd' : '#a0a6ad'), 0.35 * wetK);
+    for (const a of areas) a.lerp(C(day ? '#5f7d70' : '#46584c'), 0.22 * wetK);
     water.lerp(C(day ? '#2a6585' : '#0a2139'), 0.25 * wetK);
     waterway.lerp(C(day ? '#2f6f91' : '#0c2740'), 0.25 * wetK);
     outerLand.lerp(C(day ? '#d9dfe0' : '#1e2a37'), 0.3 * wetK);
@@ -237,9 +238,18 @@ interface RibbonSink {
 }
 
 /** Append a flat, mitred ribbon along a polyline into a sink. */
-function addRibbon(pts: number[], width: number, sink: RibbonSink): void {
-  const n = pts.length / 2;
+function addRibbon(line: number[], width: number, sink: RibbonSink, extend = 0): void {
+  const n = line.length / 2;
   if (n < 2) return;
+  let pts = line;
+  if (extend > 0) {
+    // Run past both ends so ways that meet at a slight angle overlap instead of leaving a wedge of bare ground.
+    pts = line.slice();
+    for (const [a, b] of [[0, 1], [n - 1, n - 2]]) {
+      const dx = line[a * 2] - line[b * 2], dz = line[a * 2 + 1] - line[b * 2 + 1], l = Math.hypot(dx, dz);
+      if (l > 1e-3) { pts[a * 2] += dx / l * extend; pts[a * 2 + 1] += dz / l * extend; }
+    }
+  }
   const half = width / 2;
   const ox = new Float32Array(n), oz = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -1270,8 +1280,9 @@ export class CityScene {
         const ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
         const hw = rr.width / 2 + 0.04;
         const ring: CRing = [
-          [ax + nx * hw, az + nz * hw], [bx + nx * hw, bz + nz * hw],
-          [bx - nx * hw, bz - nz * hw], [ax - nx * hw, az - nz * hw],
+          // Overlap consecutive segments a little, otherwise kerb slivers survive across the carriageway at every joint.
+          [ax + nx * hw - ux * 0.12, az + nz * hw - uz * 0.12], [bx + nx * hw + ux * 0.12, bz + nz * hw + uz * 0.12],
+          [bx - nx * hw + ux * 0.12, bz - nz * hw + uz * 0.12], [ax - nx * hw - ux * 0.12, az - nz * hw - uz * 0.12],
         ];
         const minX = Math.min(ax, bx) - hw, maxX = Math.max(ax, bx) + hw;
         const minZ = Math.min(az, bz) - hw, maxZ = Math.max(az, bz) + hw;
@@ -1309,7 +1320,14 @@ export class CityScene {
       // Result: each polygon's first ring is its outer boundary; holes are extremely rare on kerbs and can be ignored.
       const out: CRing[][] = [];
       for (const poly of pieces) {
-        if (poly.length && poly[0].length >= 3) out.push([poly[0]]);
+        if (!poly.length || poly[0].length < 3) continue;
+        let area = 0, edge = 0;
+        poly[0].forEach(([x, z], k) => {
+          const [px, pz] = poly[0][(k + 1) % poly[0].length];
+          area += x * pz - px * z; edge += Math.hypot(px - x, pz - z);
+        });
+        // Mean width of the leftover piece: hairline strips are clipping residue, not pavement.
+        if (Math.abs(area) / Math.max(edge, 1e-6) > 0.09) out.push([poly[0]]);
       }
       return out;
     };
@@ -1477,9 +1495,9 @@ export class CityScene {
       const count = r.oneway ? Math.max(1, Math.floor(usable / 3.15)) : 2 * Math.max(1, Math.floor(usable / 6.25));
       const lanes = { start, width: usable / count };
       if (cob) {
-        addRibbon(r.pts, r.width, { pos: cobblePos, uv: cobbleUv, uvScale: 2.8, y });
+        addRibbon(r.pts, r.width, { pos: cobblePos, uv: cobbleUv, uvScale: 2.8, y }, 0.5);
       } else {
-        addRibbon(r.pts, r.width, { pos: roadPos, color: roadCol, uv: roadUv, uvScale: 7.2, kinds: roadKinds, kind: clamp(r.cls, 0, 9), road: roadRoad, lanes, y });
+        addRibbon(r.pts, r.width, { pos: roadPos, color: roadCol, uv: roadUv, uvScale: 7.2, kinds: roadKinds, kind: clamp(r.cls, 0, 9), road: roadRoad, lanes, y }, 0.5);
       }
       const sw = r.cls <= 2 ? 3.8 : r.cls <= 4 ? 3.15 : r.cls === 7 ? 2.0 : 2.55;
       addSidewalkSide(r, 1, sw);

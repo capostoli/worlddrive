@@ -191,23 +191,7 @@ def turf():
     shoot(s, m.build(leaf_material(.6)), 'turf')
 
 
-def tuft():
-    """Side-on clump of blades for the near-field grass cards."""
-    s, cam = reset(512); cam.data.ortho_scale = 1; cam.location = (0, .5, 5)
-    rnd = random.Random(12); m = Mesh()
-    for i in range(170):
-        x = rnd.gauss(0, .19); L = rnd.uniform(.35, .95) * math.exp(-x * x * 4); lean = rnd.gauss(x * 1.3, .28); w = rnd.uniform(.006, .011)
-        g = rnd.uniform(.7, 1.3); col = (.29 * g, .23 * g, .10 * g) if rnd.random() < .1 else ((.08 + rnd.random() * .04) * g, .165 * g, .03 * g)
-        v, c = [], []
-        for k in range(7):
-            u = k / 6; px = x + math.sin(lean * u) * L * u; py = L * u * math.cos(lean * u * .7); ww = w * (1 - .95 * u ** 1.7)
-            for q in (-1, 1):
-                v.append(Vector((max(-.49, min(.49, px + q * ww)), min(.985, py), i * .002 + q * .002))); c.append(tuple(e * (.35 + .8 * u) for e in col))
-        m.add(v, [(2 * k, 2 * k + 1, 2 * k + 3, 2 * k + 2) for k in range(6)], c)
-    shoot(s, m.build(leaf_material(.6)), 'tuft')
-
-
 sprig('linden', 1, 'linden', .098, (.060, .118, .026), 18, 5)
 sprig('plane', 2, 'plane', .132, (.080, .135, .034), 15, 4)
 sprig('small', 3, 'small', .086, (.088, .150, .038), 21, 7)
-frond(); turf(); tuft()
+frond(); turf()

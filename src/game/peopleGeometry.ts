@@ -81,85 +81,6 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 /* ------------------------------ part geometry ------------------------------ */
 
-// slot 0 = top colour, slot 1 = skin
-function headAndNeck(): THREE.BufferGeometry[] {
-  return [
-    cyl(0.046, 0.056, 0.11, 0, 1.485, 0, 1, 0, 6),
-    sph(0.105, 0.012, 1.6, 0, 1, 0, 0.95, 1.1, 0.92, 9, 7),
-  ];
-}
-
-export function bodyCoatGeometry(): THREE.BufferGeometry {
-  return merge([
-    box(0.24, 0.8, 0.41, 0.09, -0.004, 1.04, 0, 0),       // coat 0.64 .. 1.44
-    cap(0.105, 0.26, 0, 1.39, 0, 0, 0, true),             // shoulders
-    cyl(0.08, 0.092, 0.07, 0, 1.458, 0, 0),               // collar
-    ...headAndNeck(),
-  ]);
-}
-
-export function bodyTeeGeometry(): THREE.BufferGeometry {
-  return merge([
-    box(0.215, 0.57, 0.385, 0.085, 0, 1.155, 0, 0),      // torso 0.87 .. 1.44
-    cap(0.1, 0.25, 0, 1.39, 0, 0, 0, true),
-    ...headAndNeck(),
-  ]);
-}
-
-export function bodyDressGeometry(): THREE.BufferGeometry {
-  const skirt = new THREE.CylinderGeometry(0.185, 0.34, 0.5, 10);
-  skirt.scale(0.84, 1, 1);
-  skirt.translate(0, 0.73, 0);
-  return merge([
-    box(0.2, 0.5, 0.36, 0.08, 0, 1.19, 0, 0),            // bodice 0.94 .. 1.44
-    tag(skirt, 0),                                        // skirt 0.48 .. 0.98
-    cap(0.095, 0.24, 0, 1.39, 0, 0, 0, true),
-    ...headAndNeck(),
-  ]);
-}
-
-// slot 0 = trousers, slot 1 = shoes. Geometry hangs below the hip pivot.
-export function legTrouserGeometry(): THREE.BufferGeometry {
-  return merge([
-    cap(0.078, 0.69, 0, -0.42, 0, 0),
-    slab(0.25, 0.09, 0.115, 0.055, -0.855, 0, 1),
-  ]);
-}
-
-// slot 0 = shorts / thigh, slot 1 = skin, slot 2 = shoes.
-export function legBareGeometry(): THREE.BufferGeometry {
-  return merge([
-    cap(0.088, 0.2, 0, -0.185, 0, 0),
-    cap(0.056, 0.42, 0, -0.585, 0, 1),
-    slab(0.25, 0.09, 0.115, 0.055, -0.855, 0, 2),
-  ]);
-}
-
-// slot 0 = sleeve, slot 1 = skin (hand). Geometry hangs below the shoulder pivot.
-export function armSleeveGeometry(): THREE.BufferGeometry {
-  return merge([
-    cap(0.052, 0.46, 0, -0.282, 0, 0),
-    sph(0.047, 0, -0.59, 0, 1, 0, 1, 1, 1, 6, 4),
-  ]);
-}
-
-export function armBareGeometry(): THREE.BufferGeometry {
-  return merge([
-    cap(0.056, 0.1, 0, -0.106, 0, 0),
-    cap(0.042, 0.34, 0, -0.392, 0, 1),
-    sph(0.045, 0, -0.62, 0, 1, 0, 1, 1, 1, 6, 4),
-  ]);
-}
-
-// part 0 = short cap, part 1 = long back hair, part 2 = bun. slot 0 = hair colour.
-export function hairGeometry(): THREE.BufferGeometry {
-  return merge([
-    dome(0.113, 0.002, 1.616, 0, 0, 0, 0.97, 1.04, 0.99),
-    slab(0.1, 0.36, 0.22, -0.068, 1.46, 0, 0, 1),
-    sph(0.052, -0.088, 1.69, 0, 0, 2, 1, 1, 1, 6, 4),
-  ]);
-}
-
 // part 0 = peaked cap, part 1 = sun hat. slot 0 = hat colour.
 export function hatGeometry(): THREE.BufferGeometry {
   return merge([
@@ -199,16 +120,41 @@ attribute vec3 pal1;
 attribute vec3 pal2;
 attribute vec3 pal3;
 attribute vec4 pscale;
-varying vec3 vPal;`)
+attribute vec3 shade;
+varying vec3 vPal;
+varying vec4 vCloth;`)
       .replace('#include <begin_vertex>', `vec3 transformed = vec3( position );
 float pScale = part < 0.5 ? pscale.x : ( part < 1.5 ? pscale.y : ( part < 2.5 ? pscale.z : pscale.w ) );
 transformed *= pScale;
-vPal = slot < 0.5 ? pal0 : ( slot < 1.5 ? pal1 : ( slot < 2.5 ? pal2 : pal3 ) );`);
+vPal = slot < 0.5 ? pal0 : ( slot < 1.5 ? pal1 : ( slot < 2.5 ? pal2 : pal3 ) );
+vPal *= shade;
+vCloth = vec4( position * 1.0, slot < 0.5 ? 1.0 : 0.0 );`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPal;')
+      .replace('#include <common>', `#include <common>
+varying vec3 vPal;
+varying vec4 vCloth;
+float pHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float pNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(pHash(i), pHash(i + vec3(1,0,0)), f.x), mix(pHash(i + vec3(0,1,0)), pHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(pHash(i + vec3(0,0,1)), pHash(i + vec3(1,0,1)), f.x), mix(pHash(i + vec3(0,1,1)), pHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`)
+      // Cloth creases: stretched noise used as a height field, faded out before it can shimmer.
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  float pFade = vCloth.w * (1.0 - smoothstep(6.0, 22.0, length(vViewPosition)));
+  if (pFade > 0.01) {
+    vec3 q = vCloth.xyz * vec3(17.0, 9.0, 17.0) + vec3(0.0, vCloth.x * 26.0, 0.0);
+    float h = (pNoise(q) + 0.45 * pNoise(q * 2.3)) * 0.016 * pFade;
+    vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+    vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+    float det = dot(dpx, r1);
+    normal = normalize(abs(det) * normal - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+  }
+}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vPal;');
   };
-  m.customProgramCacheKey = () => 'wd-people-v1';
+  m.customProgramCacheKey = () => 'wd-people-v2';
   return m;
 }
 
@@ -228,6 +174,7 @@ export interface PartMesh {
  *                  accessory meshes whose variants are picked per instance.
  */
 export function makePartMesh(geo: THREE.BufferGeometry, mat: THREE.Material, cap: number, shadows: boolean, partScale = 1): PartMesh {
+  if (!geo.getAttribute('shade')) geo.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3).fill(1), 3));
   const mesh = new THREE.InstancedMesh(geo, mat, cap);
   mesh.frustumCulled = false;
   mesh.castShadow = shadows;

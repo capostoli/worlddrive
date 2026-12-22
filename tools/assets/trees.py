@@ -1,6 +1,6 @@
 """Pack the Blender foliage renders and grow the street-tree meshes.   python tools/assets/trees.py <tmp-dir>
 Broadleaf skeletons come from space colonisation (branches grow toward free crown volume), radii from the pipe model.
-Output: foliage_{c,n}.webp, tuft_c.webp, grass_{c,n,r}.webp, bark_{c,n}.webp and trees.bin / trees.json"""
+Output: foliage_{c,n}.webp, grass_{c,n,r}.webp, bark_{c,n}.webp and trees.bin / trees.json"""
 import json, sys
 import numpy as np
 from pathlib import Path
@@ -37,8 +37,6 @@ def pack():
         at[y:y + C, x:x + C] = c; an[y:y + C, x:x + C] = m[..., :3]
     Image.fromarray(at).save(OUT / 'foliage_c.webp', quality=88, alpha_quality=95, method=6, exact=True)
     Image.fromarray(an).save(OUT / 'foliage_n.webp', quality=82, method=6)
-    t = np.array(Image.open(TMP / 'tuft_c.png').convert('RGBA').resize((256, 256), Image.LANCZOS))
-    Image.fromarray(bleed(t)).save(OUT / 'tuft_c.webp', quality=88, method=6, exact=True)
     # Turf: normalise to a bright neutral-green detail map; the land-use colour supplies the final hue.
     g = srgb2lin(np.array(Image.open(TMP / 'turf_c.png').convert('RGB')) / 255.)
     lum = g @ [.2126, .7152, .0722]

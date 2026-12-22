@@ -200,7 +200,7 @@ export function makeLook(rnd: () => number, cityId: string, arch?: CityArchStyle
   const hair = elder ? pickWeighted(rnd, HAIR, [0, 0, 0, 1, 2, 2, 4, 3]) : pickWeighted(rnd, HAIR, p.hair);
   const skin = pickWeighted(rnd, SKIN, p.skin);
 
-  let hatV = rnd() < p.hat ? (rnd() < 0.55 ? 1 : 2) : 0;
+  let hatV = rnd() < p.hat ? (rnd() < 0.88 ? 1 : 2) : 0;
   if (child && hatV === 2) hatV = 1;
   const bagRoll = rnd();
   const bagV = child ? (bagRoll < 0.5 ? 1 : 0) : bagRoll < p.bag ? (bagRoll < p.bag * 0.4 ? 1 : bagRoll < p.bag * 0.7 ? 2 : 3) : 0;

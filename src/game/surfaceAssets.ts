@@ -22,7 +22,6 @@ export interface FoliageAssets {
   trees: Record<TreeKind, TreeGeometry>;
   map: THREE.Texture; normalMap: THREE.Texture;
   bark: THREE.Texture; barkNormal: THREE.Texture;
-  tuft: THREE.Texture;
 }
 let foliage: FoliageAssets | null = null;
 export const getFoliage = (): FoliageAssets | null => foliage;
@@ -34,13 +33,13 @@ async function loadFoliage(): Promise<void> {
     if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
     return r;
   };
-  const [meta, bin, map, normalMap, bark, barkNormal, tuft] = await Promise.all([
+  const [meta, bin, map, normalMap, bark, barkNormal] = await Promise.all([
     grab('trees.json').then((r) => r.json() as Promise<Record<TreeKind, Record<TreePart, PartMeta>>>),
     grab('trees.bin').then((r) => r.arrayBuffer()),
     loadTexture('foliage_c.webp', true), loadTexture('foliage_n.webp', false),
-    loadTexture('bark_c.webp', true), loadTexture('bark_n.webp', false), loadTexture('tuft_c.webp', true),
+    loadTexture('bark_c.webp', true), loadTexture('bark_n.webp', false),
   ]);
-  for (const t of [map, normalMap, tuft]) { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; }
+  for (const t of [map, normalMap]) { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; }
   const trees = {} as Record<TreeKind, TreeGeometry>;
   for (const kind of Object.keys(meta) as TreeKind[]) {
     const parts = {} as TreeGeometry;
@@ -62,7 +61,7 @@ async function loadFoliage(): Promise<void> {
     }
     trees[kind] = parts;
   }
-  foliage = { trees, map, normalMap, bark, barkNormal, tuft };
+  foliage = { trees, map, normalMap, bark, barkNormal };
 }
 
 let masonry: THREE.Texture | null = null;

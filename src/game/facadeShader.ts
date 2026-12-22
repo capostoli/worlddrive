@@ -121,13 +121,16 @@ vec3 wdRoom(vec2 p, vec2 slope, vec2 size, float depth, float rid, float shop, f
   if (back > 0.5) {
     if (shop > 0.5) {
       // Shelving: rows of product blocks above a dark kick plate.
-      float ry = hp.y / 0.46;
+      float ry = hp.y / 0.40;
       float row = floor(ry);
-      float sx = hp.x / 0.5 + row * 0.37;
+      float sx = hp.x / (0.13 + 0.16 * wdHash21(vec2(row, rid * 13.0))) + row * 0.37;
       vec3 goods = 0.5 + 0.5 * cos(6.2831 * (wdHash21(vec2(floor(sx), row) + rid * 91.0) + vec3(0.0, 0.33, 0.67)));
       float shelfGap = smoothstep(0.05, 0.12, fract(ry)) * (1.0 - smoothstep(0.86, 0.95, fract(ry)));
       float itemGap = smoothstep(0.04, 0.1, fract(sx));
-      alb = mix(vec3(0.16, 0.15, 0.14), mix(vec3(0.86, 0.84, 0.8), goods, 0.72) * (0.55 + 0.45 * itemGap), shelfGap);
+      // Stock is mostly pale packaging with a few coloured labels, and each item stands to its own height.
+      float tall = 0.55 + 0.4 * wdHash21(vec2(floor(sx) + 7.0, row + rid * 31.0));
+      vec3 stock = mix(vec3(0.62, 0.59, 0.54), goods, 0.32) * (0.45 + 0.75 * wdHash21(vec2(floor(sx), row + 3.7)));
+      alb = mix(vec3(0.13, 0.12, 0.11), stock * (0.45 + 0.55 * itemGap), shelfGap * step(fract(ry), tall));
       alb = mix(alb, vec3(0.2, 0.19, 0.18), 1.0 - smoothstep(0.0, 0.35, hp.y));
     } else if (office > 0.5) {
       // Open-plan office: far partition wall with a door and a run of cabinets.
@@ -216,7 +219,7 @@ if (wdWall > 0.5) {
     float courseH = 0.46;
     float row = floor(wdV / courseH);
     float cu = wdU / 0.92 + mod(row, 2.0) * 0.5;
-    vec2 cw = vec2(fwidth(cu), fwidth(wdV / courseH));
+    vec2 cw = vec2(fwidth(wdU / 0.92), fwidth(wdV / courseH));
     float dFade = 1.0 - smoothstep(0.28, 0.82, max(cw.x, cw.y));
     float hLine = smoothstep(0.462, 0.496, abs(fract(wdV / courseH) - 0.5));
     float vLine = smoothstep(0.48, 0.497, abs(fract(cu) - 0.5));
@@ -229,7 +232,7 @@ if (wdWall > 0.5) {
     float row = floor(wdV / bh);
     float bu = wdU / bl + mod(row, 2.0) * 0.5;
     vec2 bf = vec2(fract(bu), fract(wdV / bh));
-    vec2 bw = vec2(fwidth(bu), fwidth(wdV / bh));
+    vec2 bw = vec2(fwidth(wdU / bl), fwidth(wdV / bh));
     float dFade = 1.0 - smoothstep(0.16, 0.52, max(bw.x, bw.y));
     float face = smoothstep(0.02, 0.06, min(bf.x, 1.0 - bf.x)) * smoothstep(0.05, 0.11, min(bf.y, 1.0 - bf.y));
     face = mix(0.86, face, dFade);
@@ -421,15 +424,15 @@ if (wdWall > 0.5) {
     if (isShop > .5 && wdShopStyle < .5 && rid > .18 && detailFade > .01) {
       vec2 q = wdGp + wdSlope * (.38 + .34 * hv);
       float aa = max(.012, max(aaX * cellW, aaY * floorH));
-      float unit = mix(.23, .52, hv2);
+      float unit = mix(.13, .34, hv2);
       float bay = wdRect(q.x, .24, cellW - .24, aa);
       float shelf = .84 + .28 * hv2;
       float col = floor(q.x / unit);
       float item = wdHash21(vec2(col, rid * 71.));
-      float h = shelf + .18 + .52 * item;
+      float h = shelf + .10 + .42 * item * item;
       float edge = abs(fract(q.x / unit) - .5) * unit;
       float shape = wdRect(q.y, shelf, h, aa) * (1. - smoothstep(unit*.36-aa, unit*.36+aa, edge));
-      vec3 pigment = mix(vec3(.055,.12,.15), vec3(.68,.19,.065), item);
+      vec3 pigment = mix(mix(vec3(.10,.13,.15), vec3(.58,.55,.49), step(.45, fract(item*7.))), .5+.5*cos(6.2831*(item*5.+rid+vec3(0.,.33,.67))), .28);
       pigment = mix(pigment, vec3(.94,.80,.56), wdRect(q.y, h-.15, h-.06, aa));
       float counter = 1. - smoothstep(shelf-aa, shelf+aa, q.y);
       vec3 oak = mix(vec3(.11,.058,.032), vec3(.64,.44,.23), wdRect(q.y, shelf-.09, shelf, aa));
@@ -562,7 +565,7 @@ if (wdWall > 0.5) {
       balconyMask = wdRect(fx, xmin - 0.07, xmax + 0.07, aaX) * wdRect(fy, railY0, railY1, aaY) * detailFade;
     }
     if (balconyMask > 0.001) {
-      float bars = smoothstep(0.38, 0.5, abs(fract(fx * 22.0) - 0.5));
+      float bars = mix(smoothstep(0.38, 0.5, abs(fract(fx * 22.0) - 0.5)), 0.24, smoothstep(0.2, 0.55, aaX * 22.0));
       float topRail = smoothstep(0.7, 0.9, (fy - railY0) / max(0.001, railY1 - railY0));
       float ironDensity = clamp(0.25 + bars * 0.55 + topRail, 0.0, 1.0);
       colMix = mix(colMix, vec3(0.07, 0.075, 0.08), balconyMask * ironDensity * 0.88);
@@ -600,9 +603,10 @@ if (wdWall > 0.5) {
   // Relief for the bump-normal pass (positive = proud of wall, negative = recessed). Wall masonry relief is
   // masked out beneath glass and joinery — otherwise distant brick courses would shimmer like glitter through
   // the low-roughness window reflections.
-  wdRelief = -wdJoint * 0.9 * (1.0 - winMask) * (1.0 - clamp(shutterMask + signMask, 0.0, 1.0));
+  // Joints narrower than a pixel must not reach the bump pass: their screen derivatives turn into black specks.
+  wdRelief = -wdJoint * 0.9 * (1.0 - smoothstep(0.010, 0.032, edgeW)) * (1.0 - winMask) * (1.0 - clamp(shutterMask + signMask, 0.0, 1.0));
   wdRelief += sillMask * 0.9 + shutterMask * 0.42 + signMask * 0.8 + balconyMask * 0.33;
-  wdRelief += (wdM1.r - 0.5) * 0.42 * wdSmooth * (1.0 - winMask) * (1.0 - clamp(shutterMask + signMask, 0.0, 1.0));
+  wdRelief += (wdM1.r - 0.5) * 0.24 * (1.0 - smoothstep(0.008, 0.035, edgeW)) * wdSmooth * (1.0 - winMask) * (1.0 - clamp(shutterMask + signMask, 0.0, 1.0));
   wdRelief *= detailFade;
 
   // Snow catches on sills and ledges.
@@ -656,7 +660,8 @@ if (wdWall > 0.5) {
       wdEmis += rc * uNight * 3.2;
     } else {
       // Iron railing (alpha-tested bars): vAux.x = metres along, vAux.y = 0 at the floor .. 1 at the top rail.
-      float bars = smoothstep(0.3, 0.4, abs(fract(vAux.x * 8.5) - 0.5));
+      // Too far away to resolve the bars: keep the rails and drop the balusters instead of letting them moiré.
+      float bars = smoothstep(0.3, 0.4, abs(fract(vAux.x * 8.5) - 0.5)) * step(fwidth(vAux.x * 8.5), 0.42);
       float rail = step(vAux.y, 0.06) + step(0.93, vAux.y) + step(abs(vAux.y - 0.52), 0.022);
       if (max(bars, rail) < 0.5) discard;
       rc = vec3(0.07, 0.075, 0.08);
@@ -725,8 +730,8 @@ export const FACADE_FRAG_NORMAL = /* glsl */`
     if (tl > 1e-5) {
       wdT *= inversesqrt(tl);
       vec3 wdB = normalize(cross(wdN, wdT));
-      float dhx = dFdx(wdRelief);
-      float dhy = dFdy(wdRelief);
+      float dhx = clamp(dFdx(wdRelief), -0.45, 0.45);
+      float dhy = clamp(dFdy(wdRelief), -0.45, 0.45);
       normal = normalize(wdN + wdT * (-dhx) * uBump + wdB * dhy * uBump);
     }
   }

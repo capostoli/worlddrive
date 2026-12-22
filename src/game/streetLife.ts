@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CityWorld, Road } from './world';
 import type { SignalController } from './streetFurniture';
 import { sidewalkWidthFor, sidewalkYFor, roadSurfaceY } from './streetFurniture';
@@ -7,11 +6,13 @@ import type { ResolvedLandmark } from './landmarks/index';
 import { getCityArch } from './cityStyle';
 import {
   HIP_Y, HIP_Z, SHOULDER_Y, SHOULDER_Z,
-  bodyCoatGeometry, bodyTeeGeometry, bodyDressGeometry,
-  hairGeometry, hatGeometry, bagGeometry,
+  hatGeometry, bagGeometry,
   makePeopleMaterial, makePartMesh, setPalette, setPartScale, commitLook, disposePartMesh,
   type PartMesh,
 } from './peopleGeometry';
+import {
+  bodyCoatGeometry, bodyTeeGeometry, bodyDressGeometry, thighGeometry, shinGeometry, upperArmGeometry, forearmGeometry, hairGeometry,
+} from './peopleBody';
 import { makeLook, type Look } from './peopleLooks';
 
 /* ================================================================
@@ -50,34 +51,6 @@ const CROWD_GAP = 0.62;
 // defines sleeve and trouser lengths, so articulation needs no extra draws.
 const THIGH = 0.43;
 const UPPER_ARM = 0.30;
-
-function tinted(g: THREE.BufferGeometry, slot: number): THREE.BufferGeometry {
-  const count = g.attributes.position.count;
-  g.deleteAttribute('uv');
-  g.setAttribute('slot', new THREE.BufferAttribute(new Float32Array(count).fill(slot), 1));
-  g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(count), 1));
-  return g;
-}
-
-function assembled(...parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const mesh = mergeGeometries(parts, false);
-  for (const part of parts) part.dispose();
-  if (!mesh) throw new Error('Invalid pedestrian geometry');
-  return mesh;
-}
-
-// Rings from the lower tip upward, with rounded ends overlapping at each pivot.
-function tapered(profile: number[][], slot = 0): THREE.BufferGeometry {
-  return tinted(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 6), slot);
-}
-
-function face(body: THREE.BufferGeometry): THREE.BufferGeometry {
-  const nose = tinted(new THREE.OctahedronGeometry(.022).translate(.108, 1.595, 0), 1);
-  // Octahedra have no index. Supply one to match the indexed body.
-  nose.setIndex(Array.from({ length: nose.attributes.position.count }, (_, i) => i));
-  const eye = (z: number) => tinted(new THREE.BoxGeometry(.009, .011, .021).translate(.103, 1.62, z), 2);
-  return assembled(body, nose, eye(.034), eye(-.034));
-}
 
 interface Run {
   pts: Float32Array;
@@ -304,25 +277,12 @@ export class PedestrianSystem {
     const cap = Math.max(1, this.total);
     this.material = makePeopleMaterial();
     this.bodies = [
-      makePartMesh(face(bodyCoatGeometry()), this.material, cap, true),
-      makePartMesh(face(bodyTeeGeometry()), this.material, cap, true),
-      makePartMesh(face(bodyDressGeometry()), this.material, cap, true),
+      makePartMesh(bodyCoatGeometry(), this.material, cap, true),
+      makePartMesh(bodyTeeGeometry(), this.material, cap, true),
+      makePartMesh(bodyDressGeometry(), this.material, cap, true),
     ];
-    this.legs = [
-      makePartMesh(tapered([[0, -.48], [.067, -.43], [.094, -.1], [.081, 0], [0, .04]]), this.material, cap * 2, true),
-      makePartMesh(assembled(
-        tapered([[0, -.415], [.05, -.39], [.072, -.15], [.064, 0], [0, .05]]),
-        tinted(new THREE.BoxGeometry(.24, .09, .116).translate(.045, -.425, 0), 1),
-        tinted(new THREE.BoxGeometry(.25, .019, .12).translate(.045, -.46, 0), 2),
-      ), this.material, cap * 2, true),
-    ];
-    this.arms = [
-      makePartMesh(tapered([[0, -.34], [.048, -.30], [.068, -.08], [.056, .01], [0, .05]]), this.material, cap * 2, true),
-      makePartMesh(assembled(
-        tapered([[0, -.27], [.035, -.25], [.051, -.06], [.049, 0], [0, .04]]),
-        tinted(new THREE.SphereGeometry(.045, 6, 4).scale(.95, 1.48, .8).translate(0, -.288, 0), 1),
-      ), this.material, cap * 2, true),
-    ];
+    this.legs = [makePartMesh(thighGeometry(), this.material, cap * 2, true), makePartMesh(shinGeometry(), this.material, cap * 2, true)];
+    this.arms = [makePartMesh(upperArmGeometry(), this.material, cap * 2, true), makePartMesh(forearmGeometry(), this.material, cap * 2, true)];
     this.hair = makePartMesh(hairGeometry(), this.material, cap, false);
     this.hat = makePartMesh(hatGeometry(), this.material, cap, false);
     this.bag = makePartMesh(bagGeometry(), this.material, cap, false);
