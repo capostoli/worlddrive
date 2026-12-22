@@ -1639,16 +1639,12 @@ export class CityScene {
     }
 
     /* ------------------------------ Buildings ------------------------------ */
+    const built = buildCityLandmarks(world);
+    this.landmarkBatch = built?.batch ?? null;
     this.buildBuildings();
 
     /* ------------------------------ Hand-modelled landmarks ------------------------------ */
-    {
-      const built = buildCityLandmarks(world);
-      if (built) {
-        this.landmarkBatch = built.batch;
-        built.batch.build(this.group, { shadows: true, facadeUniforms: this.buildingUniforms, lampUniforms: this.lampUniforms });
-      }
-    }
+    built?.batch.build(this.group, { shadows: true, facadeUniforms: this.buildingUniforms, lampUniforms: this.lampUniforms });
 
     /* ------------------------------ Street trees ------------------------------ */
     this.treeIsPalm = this.arch.trees === 'palm';
@@ -1689,6 +1685,8 @@ export class CityScene {
     const w = new BGeo();
     const accent = world.missions.map((m) => ({ x: m.x, y: m.y }));
     const seedBase = this.seed;
+    const square = this.resolvedLandmarks.find(l => l.def.id === 'times-square');
+    if (square) this.landmarkBatch?.begin(0, 0, 0);
     // A wall "faces the street" when the pavement and carriageway in front of it are real road space.
     const facesStreet = (e: WallEdge): boolean => {
       const mx = e.ox + e.tx * e.len * 0.5, mz = e.oz + e.tz * e.len * 0.5;
@@ -1866,6 +1864,17 @@ export class CityScene {
         // Real flat roofs are ringed by a parapet; the deck sits a little below the coping.
         const modern = isGlass || style === FACADE_STYLES.RIBBON || style === FACADE_STYLES.TILE;
         addParapet(w, topCorners, topY, modern ? 1.3 + r2 * 0.5 : 0.75 + r3 * 0.6, 0.32, wallCol.clone().multiplyScalar(0.97), flatCol, seed);
+      }
+
+      // Wrap the block at the real facade planes, below any tower setback.
+      if (square && h > 11 && Math.hypot(cx - square.x, cz - square.y) < 145) {
+        for (const e of baseEdges) {
+          const x = e.ox + e.tx * e.len / 2, z = e.oz + e.tz * e.len / 2;
+          const dx = square.x - x, dz = square.y - z;
+          if (e.len < 3 || Math.hypot(dx, dz) > 108 || dx * e.nx + dz * e.nz < -6) continue;
+          if (!facesStreet(e) && !world.isInsideAnyRoad(x + e.nx * 14, z + e.nz * 14, 1)) continue;
+          this.landmarkBatch?.ledWall(x, z, Math.atan2(e.nx, e.nz), e.len, Math.min(36, h * .78), seed);
+        }
       }
 
       // ---- Street-level and facade detail: sign fascias, awnings, balconies, fire escapes ----
@@ -2671,6 +2680,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     // Two scrolling water normal layers give a more organic, directional ripple.
     this.waterNormal.offset.set(time * 0.012, time * 0.019);
     if (focus && dt > 0) this.pedestrians.update(dt, focus);
+    this.landmarkBatch?.setTime(time);
     this.waterfront?.update(dt, time, focus);
     if (dt > 0) this.signals?.update(time);
   }

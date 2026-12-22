@@ -280,53 +280,7 @@ function buildTimesSquare(b: LandmarkBatch): void {
     billboard(b, 'TKTS', cx, 9.1, -80.2, 7.2, 3.7, 0, S_TKTS, '#3a070c');
   }
 
-  /* --- Wall billboards mounted on the canyon buildings --- */
-  const wall = (t: string, s: SignStyle, w: number, h: number, x: number, y: number, z: number, rot: number, baseY?: number): void => {
-    billboard(b, t, x, y, z, w, h, rot, s, DARK, baseY);
-  };
-  // NW block east wall (x = 16, faces +X)
-  wall('BROADWAY\nLIVE', S_BWAY, 12, 6.8, 16.12, 29.5, -102, Math.PI / 2, 17);
-  wall('THE LION\nKING', S_LION, 12, 6.8, 16.12, 29.5, -87.5, Math.PI / 2, 17);
-  wall('NEW YORK\nCITY', S_NYC, 12, 5.2, 16.12, 18.3, -102, Math.PI / 2, 17);
-  wall('WICKED', S_WICKED, 12, 3.3, 16.12, 17.6, -87.5, Math.PI / 2, 17);
-  wall('BROADWAY\nTHEATRE', S_MARQ, 12, 5.4, 16.12, 30.2, -46, Math.PI / 2, 17);
-  wall('COCA-\nCOLA', S_COKE, 11, 7.7, 16.12, 24.0, -33, Math.PI / 2, 17);
-  wall('SAMSUNG', S_SAM, 11, 2.6, 16.12, 13.4, -45.5, Math.PI / 2);
-  wall('SONY', S_SONY, 8, 3.2, 16.12, 12.4, -33, Math.PI / 2);
-  // NW block south wall (z = -26, faces +Z)
-  wall('WICKED', S_WICKED, 11, 3.0, -11, 13.5, -25.88, 0);
-  wall('NEW YORK\nCITY', S_NYC, 10, 4.3, 1, 13.5, -25.88, 0);
-  wall('THE LION\nKING', S_LION, 12, 6.8, 0, 23.8, -25.88, 0, 17);
-  // E block west wall (x = 33, faces -X)
-  wall('BROADWAY\nTHEATRE', S_MARQ, 12, 5.4, 32.88, 28.6, -50, -Math.PI / 2, 18.5);
-  wall('NASDAQ', S_NDQ, 12, 4.2, 32.88, 27.9, -32, -Math.PI / 2, 18.5);
-  wall('SAMSUNG', S_SAM, 12, 2.8, 32.88, 26.2, -13, -Math.PI / 2, 18.5);
-  wall('COCA-\nCOLA', S_COKE, 11, 7.7, 32.88, 22.6, 8, -Math.PI / 2, 18.5);
-  wall('HAMILTON', S_HAM, 11, 2.4, 32.88, 13.0, -50, -Math.PI / 2);
-  wall('SONY', S_SONY, 9, 3.6, 32.88, 12.0, -31, -Math.PI / 2);
-  wall('WICKED', S_WICKED, 11, 3.0, 32.88, 11.0, -12, -Math.PI / 2);
-  wall('M&M\'S\nWORLD', S_MM, 10, 7.0, 32.88, 9.6, 9, -Math.PI / 2);
-  // W block east wall (x = -18, faces +X)
-  wall('NEW YORK\nCITY', S_NYC, 11, 4.8, -17.88, 24.4, -27, Math.PI / 2, 19);
-  wall('M&M\'S\nWORLD', S_MM, 10, 7.0, -17.88, 23.4, -9, Math.PI / 2, 19);
-  wall('THE LION\nKING', S_LION, 11, 6.2, -17.88, 23.4, 9, Math.PI / 2, 19);
-  wall('SAMSUNG', S_SAM, 11, 2.6, -17.88, 24.0, 26, Math.PI / 2, 19);
-  wall('COCA-\nCOLA', S_COKE, 10, 7.0, -17.88, 9.2, -26, Math.PI / 2);
-  wall('NASDAQ', S_NDQ, 10, 3.5, -17.88, 8.2, -7, Math.PI / 2);
-  wall('BROADWAY\nTHEATRE', S_MARQ, 11, 4.9, -17.88, 9.6, 11, Math.PI / 2);
-  wall('WICKED', S_WICKED, 10, 2.8, -17.88, 9.2, 28, Math.PI / 2);
-  // SE block west wall (x = 3, faces -X)
-  wall('COCA-\nCOLA', S_COKE, 11, 7.7, 2.88, 17.6, 33, -Math.PI / 2);
-  wall('NEW YORK\nCITY', S_NYC, 12, 5.2, 2.88, 20.0, 51, -Math.PI / 2);
-  wall('BROADWAY\nLIVE', S_BWAY, 11, 6.2, 2.88, 20.0, 68, -Math.PI / 2);
-  wall('WICKED', S_WICKED, 10, 2.8, 2.88, 8.8, 34.5, -Math.PI / 2);
-  wall('SAMSUNG', S_SAM, 11, 2.6, 2.88, 10.4, 52.5, -Math.PI / 2);
-  wall('SONY', S_SONY, 9, 3.6, 2.88, 11.4, 69, -Math.PI / 2);
-  // SE block north wall (z = 15, faces -Z)
-  wall('SONY', S_SONY, 9, 3.6, 29.5, 18.2, 14.88, Math.PI);
-  wall('SAMSUNG', S_SAM, 11, 2.6, 40.5, 21.8, 14.88, Math.PI);
-  wall('THE LION\nKING', S_LION, 11, 6.2, 46, 17.2, 14.88, Math.PI);
-  wall('M&M\'S\nWORLD', S_MM, 10, 7.0, 29.5, 10.0, 14.88, Math.PI);
+  // The canyon screens follow actual street edges in CityScene.buildBuildings.
 
   /* --- One Times Square style slender tower (stacked screens + NYE ball) --- */
   {

@@ -70,7 +70,7 @@ function rng(seed: number): () => number {
 }
 
 interface BucketBuf { pos: number[]; nrm: number[]; col: number[]; }
-interface SignQuad { corners: V3[]; key: string; }
+interface SignQuad { led?: number; corners: V3[]; key: string; }
 
 const BUCKET_SCALE: Record<Mat, number> = { matte: 1, metal: 1, gloss: 1, glass: 1, emissive: 2.6 };
 const MAX_SIGN_CELLS = 64;
@@ -630,6 +630,28 @@ export class LandmarkBatch {
     this.signQuads.push({ corners, key });
   }
 
+  private readonly clock = { value: 0 };
+  setTime(t: number): void { this.clock.value = t; }
+
+  ledWall(x: number, z: number, rot: number, width: number, top: number, seed: number): void {
+    const ads = [
+      ['BROADWAY', '#91115d', '#340381'], ['MIDNIGHT', '#002777', '#109db2'],
+      ['LIVE', '#bd0025', '#ff4924'], ['SKYLINE', '#162043', '#462198'],
+      ['MATINEE', '#ff9326', '#c52e28'], ['ENCORE', '#03282e', '#00856f'],
+    ];
+    const nx = Math.sin(rot), nz = Math.cos(rot);
+    const rows = Math.max(1, Math.round((top - 5) / 9)), h = (top - 5) / rows;
+    const cols = Math.max(1, Math.round(width / (h * 2))), w = width / cols;
+    this.box('metal', '#171926', x + nx * .21, 5, z + nz * .21, width + .38, top - 5, .42, rot);
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      const [name, bg, bg2] = ads[(seed + i + j * 3) % ads.length];
+      const d = (j + .5) * w - width / 2;
+      this.sign(name, x + nx * .45 + nz * d, 5 + (i + .5) * h, z + nz * .45 - nx * d,
+        w - .08, h - .18, rot, { bg, bg2, fg: '#ffffff', pattern: i % 2 ? 'waves' : 'city', font: 'display' });
+      this.signQuads[this.signQuads.length - 1].led = 1 + (seed + i) % 7;
+    }
+  }
+
   /** A small pylon / roundel-style sign with icon and short text (uses the same atlas). */
   roundelSign(text: string, x: number, y: number, z: number, r: number, rot = 0, style: SignStyle = {}): void {
     const key = `◉|${text}|${JSON.stringify({ ...style, art: undefined })}`;
@@ -791,7 +813,7 @@ export class LandmarkBatch {
         tex.generateMipmaps = true;
         tex.needsUpdate = true;
 
-        const pos: number[] = [], uv: number[] = [];
+        const pos: number[] = [], uv: number[] = [], led: number[] = [];
         const inset = 0.6 / ATLAS_SIZE;
         for (const q of this.signQuads) {
           const gi = indexOf.get(q.key);
@@ -803,7 +825,7 @@ export class LandmarkBatch {
           const u0 = cc / ATLAS_GRID + inset, u1 = (cc + 1) / ATLAS_GRID - inset;
           const vTop = 1 - cr / ATLAS_GRID - inset, vBot = 1 - (cr + 1) / ATLAS_GRID + inset;
           const [bl, br, tr, tl] = q.corners;
-          const push = (p: V3, u: number, v: number) => { pos.push(p[0], p[1], p[2]); uv.push(u, v); };
+          const push = (p: V3, u: number, v: number) => { pos.push(p[0], p[1], p[2]); uv.push(u, v); led.push(q.led ?? 0); };
           push(bl, u0, vBot); push(br, u1, vBot); push(tr, u1, vTop);
           push(bl, u0, vBot); push(tr, u1, vTop); push(tl, u0, vTop);
         }
@@ -813,6 +835,26 @@ export class LandmarkBatch {
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
         geo.computeBoundingSphere();
         const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: true, toneMapped: true, color: new THREE.Color(1.22, 1.22, 1.22) });
+        if (led.some(Boolean)) {
+          geo.setAttribute('led', new THREE.Float32BufferAttribute(led, 1));
+          mat.onBeforeCompile = shader => {
+            shader.uniforms.uTime = this.clock;
+            shader.vertexShader = 'attribute float led; varying float vLed;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLed = led;');
+            shader.fragmentShader = 'uniform float uTime; varying float vLed;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+              #include <map_fragment>
+              if (vLed > 0.0) {
+                vec2 cell = vMapUv * ${ATLAS_GRID}.0;
+                vec2 p = fract(cell);
+                float t = uTime * .14 + vLed * .37;
+                float wipe = smoothstep(.68,.95,fract(t));
+                vec2 ad = vec2(fract(p.x + wipe), p.y);
+                vec3 art = texture2D(map, (floor(cell) + .008 + ad * .984) / ${ATLAS_GRID}.0).rgb;
+                float sweep = pow(max(0.,cos(6.283 * (p.x + .3*p.y - t*2.))), 12.);
+                diffuseColor.rgb = mix(art, art.brg, .34 * (1. - cos(t * 3.14159))) * (1.65 + sweep);
+              }`);
+          };
+          mat.customProgramCacheKey = () => 'animated-led';
+        }
         mat.userData.ownTextures = [tex];
         const mesh = new THREE.Mesh(geo, mat);
         mesh.name = `landmarks-signs-${page}`;
