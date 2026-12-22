@@ -1603,7 +1603,9 @@ export class CityScene {
     this.roadMat.normalScale.set(0.7, 0.7);
     this.roadUniforms.uDetail.value = P.asphaltDetail;
     this.roadMat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.roadUniforms);
+      // The lamp map must be bound too: an unassigned sampler falls back to unit 0, clashes with the shadow sampler and the
+      // driver rejects the whole road draw (GL_INVALID_OPERATION), leaving the bare ground plane on screen.
+      Object.assign(shader.uniforms, this.roadUniforms, this.lampUniforms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 aRoad;\nvarying vec4 vRoad;\nvarying vec3 vWPosR;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvWPosR = (modelMatrix * vec4(transformed, 1.0)).xyz;');
