@@ -3,7 +3,6 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -72,10 +71,10 @@ function buildTheme(day: boolean, cond: Condition): ThemeCfg {
   const nightBase: ThemeCfg = {
     zenith: col('#030812'), mid: col('#08182d'), horizon: col('#17304f'), cloudColor: col('#2a3b55'), cloud: 0.25,
     sunDir: new THREE.Vector3(0.36, 0.52, 0.32).normalize(), sunColor: col('#a7c0ff'), sunIntensity: 0.42,
-    hemiSky: col('#46649c'), hemiGround: col('#1e283b'), hemiIntensity: 0.78, exposure: 1.14,
+    hemiSky: col('#46649c'), hemiGround: col('#1e283b'), hemiIntensity: 0.5, exposure: 1.1,
     fogColor: col('#0d1a2d'), fogDensity: 0.0019, bloom: 0.48, bloomThreshold: 1.03, bloomRadius: 0.38, moon: 1,
     lampsOn: true, envGround: col('#060b14'), headlights: true,
-    envGain: 0.9, sunScatter: col('#000000'), shaft: col('#000000'), cityGlow: 1,
+    envGain: 0.7, sunScatter: col('#000000'), shaft: col('#000000'), cityGlow: 1,
   };
   const set = (o: Partial<ThemeCfg>) => Object.assign(base, o);
 
@@ -242,7 +241,7 @@ void main() {
     vec2 sp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * vec2(94.0, 116.0);
     vec2 cell = floor(sp);
     float rnd = hash21(cell);
-    float star = step(0.978, rnd) * smoothstep(0.44, 0.02, length(fract(sp) - 0.5));
+    float star = step(0.99, rnd) * smoothstep(0.3, 0.02, length(fract(sp) - 0.5));
     star *= 0.65 + 0.35 * sin(uTime * 1.8 + rnd * 80.0);
     float starVis = smoothstep(0.02, 0.24, d.y) * (1.0 - smoothstep(0.2, 0.8, uCloud)) * (1.0 - 0.6 * uCityGlow * (1.0 - hc));
     sky += vec3(0.82, 0.9, 1.0) * star * starVis * 1.8;
@@ -493,10 +492,79 @@ void main() {
   gl_FragColor = vec4(vec3(acc / wsum), 1.0);
 }`;
 
+/** Half-resolution scalable ambient obscurance from the scene depth buffer (no extra geometry pass). */
+const AO_FRAG = /* glsl */`
+uniform sampler2D tDepth;
+uniform mat4 uProjInv;
+uniform vec2 uTexel;
+uniform float uProjScale;
+uniform float uRadius;
+uniform float uIntensity;
+varying vec2 vUv;
+vec3 viewPos(vec2 uv) {
+  float d = texture2D(tDepth, uv).x;
+  vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  return p.xyz / p.w;
+}
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  float d0 = texture2D(tDepth, vUv).x;
+  if (d0 >= 0.999999) { gl_FragColor = vec4(1.0); return; }
+  vec3 P = viewPos(vUv);
+  vec3 Pr = viewPos(vUv + vec2(uTexel.x, 0.0)), Pl = viewPos(vUv - vec2(uTexel.x, 0.0));
+  vec3 Pu = viewPos(vUv + vec2(0.0, uTexel.y)), Pd = viewPos(vUv - vec2(0.0, uTexel.y));
+  vec3 dx = abs(Pr.z - P.z) < abs(P.z - Pl.z) ? Pr - P : P - Pl;
+  vec3 dy = abs(Pu.z - P.z) < abs(P.z - Pd.z) ? Pu - P : P - Pd;
+  vec3 N = normalize(cross(dx, dy));
+  float dist = max(0.1, -P.z);
+  float rPx = min(uRadius * uProjScale / dist, 120.0);
+  float R2 = uRadius * uRadius;
+  float bias = 0.02 + 0.0035 * dist;
+  float sum = 0.0;
+  float rot = ign(gl_FragCoord.xy) * 6.2831853;
+  for (int i = 0; i < 10; i++) {
+    float a = rot + float(i) * 2.3999632;
+    float rr = sqrt((float(i) + 0.5) / 10.0) * rPx;
+    vec3 v = viewPos(vUv + vec2(cos(a), sin(a)) * rr * uTexel) - P;
+    float vv = dot(v, v), vn = dot(v, N);
+    float f = max(R2 - vv, 0.0);
+    sum += f * f * f * max((vn - bias) / (vv + 0.01), 0.0);
+  }
+  float ao = max(0.0, 1.0 - sum * uIntensity / (R2 * R2 * R2) * 0.5);
+  ao = mix(ao, 1.0, smoothstep(55.0, 105.0, dist));
+  gl_FragColor = vec4(ao, ao, ao, 1.0);
+}`;
+
+/** Depth-aware 4x4 box blur that removes the sampling pattern without smearing across edges. */
+const AO_BLUR_FRAG = /* glsl */`
+uniform sampler2D tAo;
+uniform sampler2D tDepth;
+uniform vec2 uTexel;
+uniform vec2 uNearFar;
+varying vec2 vUv;
+float linZ(float d) { return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x)); }
+void main() {
+  float z0 = linZ(texture2D(tDepth, vUv).x);
+  float sum = 0.0;
+  float wsum = 0.0;
+  for (int y = -2; y <= 1; y++) {
+    for (int x = -2; x <= 1; x++) {
+      vec2 uv = vUv + (vec2(float(x), float(y)) + 0.5) * uTexel;
+      float z = linZ(texture2D(tDepth, uv).x);
+      float w = max(0.0, 1.0 - abs(z - z0) / (0.035 * z0 + 0.04)) + 0.0005;
+      sum += texture2D(tAo, uv).r * w;
+      wsum += w;
+    }
+  }
+  gl_FragColor = vec4(vec3(sum / wsum), 1.0);
+}`;
+
 const ATMOSPHERE_FRAG = /* glsl */`
 uniform sampler2D tDiffuse;
 uniform sampler2D tDepth;
 uniform sampler2D tShafts;
+uniform sampler2D tAo;
+uniform float uAoStrength;
 uniform mat4 uProjInv;
 uniform mat4 uViewInv;
 uniform vec3 uCamPos;
@@ -510,6 +578,8 @@ void main() {
   vec3 col = src.rgb;
   float depth = texture2D(tDepth, vUv).x;
   if (depth < 0.999999) {
+    // Ambient occlusion first, so contact shading sits under the haze rather than on top of it.
+    col *= mix(1.0, texture2D(tAo, vUv).r, uAoStrength);
     vec4 clip = vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     vec4 vp = uProjInv * clip;
     vp /= vp.w;
@@ -529,25 +599,39 @@ class AtmospherePass extends Pass {
   readonly uniforms: Record<string, THREE.IUniform>;
   private readonly maskMat: THREE.ShaderMaterial;
   private readonly blurMat: THREE.ShaderMaterial;
+  private readonly aoMat: THREE.ShaderMaterial;
+  private readonly aoBlurMat: THREE.ShaderMaterial;
   private readonly compMat: THREE.ShaderMaterial;
   private readonly maskRT: THREE.WebGLRenderTarget;
   private readonly blurRT: THREE.WebGLRenderTarget;
+  private readonly aoRT: THREE.WebGLRenderTarget;
+  private readonly aoBlurRT: THREE.WebGLRenderTarget;
   private readonly maskQuad: FullScreenQuad;
   private readonly blurQuad: FullScreenQuad;
+  private readonly aoQuad: FullScreenQuad;
+  private readonly aoBlurQuad: FullScreenQuad;
   private readonly compQuad: FullScreenQuad;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly sunWorld = new THREE.Vector3(0, 1, 0);
   private readonly tmpV = new THREE.Vector3();
+  private readonly tmpD = new THREE.Vector3();
   private shaftsOn = false;
+  private fullW = 1;
+  private fullH = 1;
+  aoEnabled = true;
 
   constructor(camera: THREE.PerspectiveCamera) {
     super();
     this.camera = camera;
-    const w = 64, h = 64;
-    this.maskRT = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
-    this.blurRT = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
-    this.maskRT.texture.minFilter = this.maskRT.texture.magFilter = THREE.LinearFilter;
-    this.blurRT.texture.minFilter = this.blurRT.texture.magFilter = THREE.LinearFilter;
+    const mk = (w: number, h: number) => {
+      const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
+      rt.texture.minFilter = rt.texture.magFilter = THREE.LinearFilter;
+      return rt;
+    };
+    this.maskRT = mk(64, 64);
+    this.blurRT = mk(64, 64);
+    this.aoRT = mk(64, 64);
+    this.aoBlurRT = mk(64, 64);
     this.maskMat = new THREE.ShaderMaterial({
       vertexShader: FSQ_VERT, fragmentShader: SHAFT_MASK_FRAG, depthTest: false, depthWrite: false,
       uniforms: { tDepth: { value: null }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 } },
@@ -556,8 +640,20 @@ class AtmospherePass extends Pass {
       vertexShader: FSQ_VERT, fragmentShader: SHAFT_BLUR_FRAG, depthTest: false, depthWrite: false,
       uniforms: { tMask: { value: this.maskRT.texture }, uSunUv: { value: new THREE.Vector2(0.5, 0.5) } },
     });
+    this.aoMat = new THREE.ShaderMaterial({
+      vertexShader: FSQ_VERT, fragmentShader: AO_FRAG, depthTest: false, depthWrite: false,
+      uniforms: {
+        tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uTexel: { value: new THREE.Vector2(1, 1) },
+        uProjScale: { value: 500 }, uRadius: { value: 0.9 }, uIntensity: { value: 1.0 },
+      },
+    });
+    this.aoBlurMat = new THREE.ShaderMaterial({
+      vertexShader: FSQ_VERT, fragmentShader: AO_BLUR_FRAG, depthTest: false, depthWrite: false,
+      uniforms: { tAo: { value: this.aoRT.texture }, tDepth: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNearFar: { value: new THREE.Vector2(0.25, 1400) } },
+    });
     this.uniforms = {
       tDiffuse: { value: null }, tDepth: { value: null }, tShafts: { value: this.blurRT.texture },
+      tAo: { value: this.aoBlurRT.texture }, uAoStrength: { value: 0 },
       uProjInv: { value: new THREE.Matrix4() }, uViewInv: { value: new THREE.Matrix4() },
       uCamPos: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunScatter: { value: new THREE.Color(0, 0, 0) }, uFogDensity: { value: 0.001 },
@@ -568,41 +664,66 @@ class AtmospherePass extends Pass {
     });
     this.maskQuad = new FullScreenQuad(this.maskMat);
     this.blurQuad = new FullScreenQuad(this.blurMat);
+    this.aoQuad = new FullScreenQuad(this.aoMat);
+    this.aoBlurQuad = new FullScreenQuad(this.aoBlurMat);
     this.compQuad = new FullScreenQuad(this.compMat);
   }
 
   setSize(width: number, height: number): void {
+    this.fullW = width;
+    this.fullH = height;
     const w = Math.max(16, Math.round(width / 4)), h = Math.max(16, Math.round(height / 4));
     this.maskRT.setSize(w, h);
     this.blurRT.setSize(w, h);
+    const aw = Math.max(16, Math.round(width / 2)), ah = Math.max(16, Math.round(height / 2));
+    this.aoRT.setSize(aw, ah);
+    this.aoBlurRT.setSize(aw, ah);
     this.maskMat.uniforms.uAspect.value = width / Math.max(1, height);
+    this.aoMat.uniforms.uTexel.value.set(1 / width, 1 / height);
+    this.aoBlurMat.uniforms.uTexel.value.set(1 / aw, 1 / ah);
   }
 
   /** Configure for the current frame. */
-  configure(sunDir: THREE.Vector3, sunScatter: THREE.Color, fogDensity: number, shaftColor: THREE.Color): void {
+  configure(sunDir: THREE.Vector3, sunScatter: THREE.Color, fogDensity: number, shaftColor: THREE.Color, aoStrength: number): void {
     this.sunWorld.copy(sunDir).normalize();
     this.uniforms.uSunDir.value.copy(this.sunWorld);
     this.uniforms.uSunScatter.value.copy(sunScatter);
     this.uniforms.uFogDensity.value = fogDensity;
     this.uniforms.uShaftColor.value.copy(shaftColor);
+    this.uniforms.uAoStrength.value = aoStrength;
     this.shaftsOn = shaftColor.r + shaftColor.g + shaftColor.b > 0.002;
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
     const u = this.uniforms;
+    const depthTex = readBuffer.depthTexture;
     u.tDiffuse.value = readBuffer.texture;
-    u.tDepth.value = readBuffer.depthTexture;
+    u.tDepth.value = depthTex;
     u.uProjInv.value.copy(this.camera.projectionMatrixInverse);
     u.uViewInv.value.copy(this.camera.matrixWorld);
     u.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
 
-    const depthTex = readBuffer.depthTexture;
-    if (this.shaftsOn && depthTex) {
+    if (depthTex) {
+      // Ambient occlusion from depth (half resolution) + depth-aware blur.
+      if (u.uAoStrength.value > 0.001) {
+        const au = this.aoMat.uniforms;
+        au.tDepth.value = depthTex;
+        au.uProjInv.value.copy(this.camera.projectionMatrixInverse);
+        au.uProjScale.value = (0.5 * this.fullH) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov) * 0.5);
+        renderer.setRenderTarget(this.aoRT);
+        this.aoQuad.render(renderer);
+        const bu = this.aoBlurMat.uniforms;
+        bu.tDepth.value = depthTex;
+        bu.uNearFar.value.set(this.camera.near, this.camera.far);
+        renderer.setRenderTarget(this.aoBlurRT);
+        this.aoBlurQuad.render(renderer);
+      }
       // Sun position in screen space; shafts fade out as the sun leaves the view.
-      const v = this.tmpV.copy(this.sunWorld).multiplyScalar(1000).add(u.uCamPos.value).project(this.camera);
-      const facing = this.tmpV.copy(this.sunWorld).dot(this.camera.getWorldDirection(new THREE.Vector3()));
-      const vis = THREE.MathUtils.smoothstep(facing, 0.05, 0.45);
+      const sc = u.uShaftColor.value as THREE.Color;
+      const facing = this.sunWorld.dot(this.camera.getWorldDirection(this.tmpD));
+      const vis = this.shaftsOn ? THREE.MathUtils.smoothstep(facing, 0.05, 0.45) : 0;
       if (vis > 0.01) {
+        const v = this.tmpV.copy(this.sunWorld).multiplyScalar(1000).add(u.uCamPos.value).project(this.camera);
         const su = v.x * 0.5 + 0.5, sv = v.y * 0.5 + 0.5;
         this.maskMat.uniforms.tDepth.value = depthTex;
         this.maskMat.uniforms.uSunUv.value.set(su, sv);
@@ -611,12 +732,9 @@ class AtmospherePass extends Pass {
         this.maskQuad.render(renderer);
         renderer.setRenderTarget(this.blurRT);
         this.blurQuad.render(renderer);
-        const sc = this.uniforms.uShaftColor.value as THREE.Color;
-        const keep = this.tmpV.set(sc.r, sc.g, sc.b);
         sc.multiplyScalar(vis);
         renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
         this.compQuad.render(renderer);
-        sc.setRGB(keep.x, keep.y, keep.z);
         return;
       }
     }
@@ -625,9 +743,9 @@ class AtmospherePass extends Pass {
   }
 
   override dispose(): void {
-    this.maskRT.dispose(); this.blurRT.dispose();
-    this.maskMat.dispose(); this.blurMat.dispose(); this.compMat.dispose();
-    this.maskQuad.dispose(); this.blurQuad.dispose(); this.compQuad.dispose();
+    this.maskRT.dispose(); this.blurRT.dispose(); this.aoRT.dispose(); this.aoBlurRT.dispose();
+    this.maskMat.dispose(); this.blurMat.dispose(); this.aoMat.dispose(); this.aoBlurMat.dispose(); this.compMat.dispose();
+    this.maskQuad.dispose(); this.blurQuad.dispose(); this.aoQuad.dispose(); this.aoBlurQuad.dispose(); this.compQuad.dispose();
   }
 }
 
@@ -766,7 +884,6 @@ export class Renderer {
   private readonly composer: EffectComposer | null = null;
   private readonly bloomPass: UnrealBloomPass | null = null;
   private readonly outputPass: OutputPass | null = null;
-  private readonly gtaoPass: GTAOPass | null = null;
   private readonly gradePass: ShaderPass | null = null;
   private readonly lampLights: THREE.PointLight[] = [];
   private lampArmReach = 2.0;
@@ -1129,24 +1246,10 @@ export class Renderer {
       msaaTarget.depthTexture.type = THREE.UnsignedIntType;
       const composer = new EffectComposer(gl, msaaTarget);
       composer.addPass(new RenderPass(this.scene, this.camera));
-      // Ground-truth ambient occlusion adds contact shading in window reveals, under cars and at building bases.
-      if (params.get('gtao') !== '0' && params.get('ao') !== '0') {
-        const gtao = new GTAOPass(this.scene, this.camera, 1, 1);
-        gtao.output = GTAOPass.OUTPUT.Default;
-        gtao.blendIntensity = 0.68;
-        gtao.updateGtaoMaterial({
-          radius: 0.85, distanceExponent: 1.5, thickness: 1.2, scale: 1.0,
-          samples: this.quality === 'high' ? 12 : 8, distanceFallOff: 1.0, screenSpaceRadius: false,
-        });
-        gtao.updatePdMaterial({
-          lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, radiusExponent: 1,
-          rings: 2, samples: this.quality === 'high' ? 12 : 8,
-        });
-        composer.addPass(gtao);
-        this.gtaoPass = gtao;
-      }
+      // Ambient occlusion, haze glow and light shafts are computed from the resolved depth buffer by one pass.
       if (params.get('atmo') !== '0') {
         const atmo = new AtmospherePass(this.camera);
+        if (params.get('ao') === '0') atmo.aoEnabled = false;
         composer.addPass(atmo);
         this.atmoPass = atmo;
       }
@@ -1282,6 +1385,11 @@ export class Renderer {
     };
   }
 
+  /** Traffic-signal state for a vehicle at (x, z) travelling along `heading`, or null when no signal governs it. */
+  signalState(x: number, z: number, heading: number, range?: number): 'green' | 'amber' | 'red' | null {
+    return this.city.signals?.stateFor(x, z, heading, range) ?? null;
+  }
+
   /* ================================================================ Resize / quality ================================================================ */
 
   private checkResize(): void {
@@ -1380,7 +1488,7 @@ export class Renderer {
 
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(cfg.fogColor); fog.density = cfg.fogDensity;
-    this.atmoPass?.configure(cfg.sunDir, cfg.sunScatter, cfg.fogDensity, cfg.shaft);
+    this.atmoPass?.configure(cfg.sunDir, cfg.sunScatter, cfg.fogDensity, cfg.shaft, this.atmoPass.aoEnabled ? 0.85 : 0);
     this.hemi.color.copy(cfg.hemiSky); this.hemi.groundColor.copy(cfg.hemiGround); this.hemi.intensity = cfg.hemiIntensity;
     this.sun.color.copy(cfg.sunColor); this.sun.intensity = cfg.sunIntensity;
     this.rimLight.color.set(this.isNight ? '#6d9bf0' : this.isSnow ? '#e2ecff' : '#8eb9ff');

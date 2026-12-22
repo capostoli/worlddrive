@@ -1380,6 +1380,27 @@ const FACADE_FRAG_NORMAL = /* glsl */`
 }
 `;
 
+/* ================================================================ Street-lamp light map ================================================================ */
+
+/**
+ * Thousands of street lamps cannot be real lights, so their pools are baked once into a top-down map that the
+ * road, pavement and facade shaders sample by world position. (posExpr = GLSL expression for the world position.)
+ */
+const LAMP_FRAG_PARS = /* glsl */`
+uniform sampler2D uLampMap;
+uniform float uLampSpan;
+uniform float uLampOn;
+uniform vec3 uLampColor;
+`;
+const lampLightChunk = (posExpr: string): string => /* glsl */`
+#include <lights_fragment_end>
+if (uLampOn > 0.001) {
+  float wdLl = texture2D(uLampMap, (${posExpr}).xz / uLampSpan + 0.5).r * (1.0 - smoothstep(3.5, 13.0, (${posExpr}).y));
+  vec3 wdLn = inverseTransformDirection(normal, viewMatrix);
+  reflectedLight.directDiffuse += uLampColor * (uLampOn * wdLl * (0.45 + 0.55 * max(wdLn.y, 0.0))) * BRDF_Lambert(diffuseColor.rgb);
+}
+`;
+
 /* ================================================================ Road surface shader ================================================================ */
 
 const ROAD_FRAG_COLOR = /* glsl */`
@@ -1488,6 +1509,12 @@ export class CityScene {
   private readonly groundTextures: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture };
   private walkTextures: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture } | null = null;
   private readonly roadUniforms = { uDetail: { value: null as THREE.Texture | null }, uWet: { value: 0 } };
+  readonly lampUniforms = {
+    uLampMap: { value: null as THREE.Texture | null },
+    uLampSpan: { value: 4000 },
+    uLampOn: { value: 0 },
+    uLampColor: { value: new THREE.Color(4.4, 3.1, 1.75) },
+  };
 
   private readonly buildingUniforms = {
     uNight: { value: 0 },
@@ -2058,10 +2085,11 @@ export class CityScene {
         } else if (r.width >= 8.0) {
           addPaintRibbon(r.pts, 0, lineW, 2.6, 3.8, mark, y + 0.010, 0.4);
         }
-        // kerb-side edge line on major roads.
-        if (r.cls <= 3 && r.width >= 10.5) {
-          addPaintRibbon(r.pts, -(r.width * 0.5 - 0.45), 0.1, 1e6, 1, mark, y + 0.010, 0);
-          addPaintRibbon(r.pts, r.width * 0.5 - 0.45, 0.1, 1e6, 1, mark, y + 0.010, 0);
+        // Parking-lane line where cars are parked along the kerb; otherwise a kerb-side edge line on major roads.
+        for (const side of [1, -1] as const) {
+          const parked = side === 1 ? r.parkL : r.parkR;
+          if (parked) addPaintRibbon(r.pts, side * (r.width * 0.5 - 2.3), 0.09, 1e6, 1, mark, y + 0.010, 0);
+          else if (r.cls <= 3 && r.width >= 10.5) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.45), 0.1, 1e6, 1, mark, y + 0.010, 0);
         }
       }
     }
@@ -2181,6 +2209,16 @@ export class CityScene {
       vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.35,
     });
     this.sidewalkMat.normalScale.set(0.8, 0.8);
+    this.sidewalkMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.lampUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWPosL;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPosL = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vWPosL;\n${LAMP_FRAG_PARS}`)
+        .replace('#include <lights_fragment_end>', lampLightChunk('vWPosL'));
+    };
+    this.sidewalkMat.customProgramCacheKey = () => 'worlddrive-walk-v2';
     this.sidewalkMesh = new THREE.Mesh(makeColoredGeo(sidewalkPos, sidewalkNormals, sidewalkCol, sidewalkUv), this.sidewalkMat);
     this.sidewalkMesh.name = 'sidewalks';
     this.sidewalkMesh.receiveShadow = true;
@@ -2208,10 +2246,11 @@ export class CityScene {
         .replace('#include <common>', '#include <common>\nattribute vec3 aRoad;\nvarying vec3 vRoad;\nvarying vec3 vWPosR;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvWPosR = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vRoad;\nvarying vec3 vWPosR;\nuniform sampler2D uDetail;\nuniform float uWet;')
+        .replace('#include <common>', `#include <common>\nvarying vec3 vRoad;\nvarying vec3 vWPosR;\nuniform sampler2D uDetail;\nuniform float uWet;\n${LAMP_FRAG_PARS}`)
         .replace('#include <color_fragment>', `#include <color_fragment>\n${ROAD_FRAG_COLOR}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROAD_FRAG_ROUGH}`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${ROAD_FRAG_NORMAL}`);
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${ROAD_FRAG_NORMAL}`)
+        .replace('#include <lights_fragment_end>', lampLightChunk('vWPosR'));
     };
     this.roadMat.customProgramCacheKey = () => 'worlddrive-roads-v2';
     if (roadPos.length) {
@@ -2274,6 +2313,7 @@ export class CityScene {
 
     /* ------------------------------ Street lamps ------------------------------ */
     this.buildLamps();
+    this.buildLampMap();
 
     /* ------------------------------ Traffic signals, street blades & city props ------------------------------ */
     {
@@ -2616,11 +2656,13 @@ export class CityScene {
     const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.65 });
     buildingMat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.buildingUniforms);
+      Object.assign(shader.uniforms, this.lampUniforms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${FACADE_VERT_PARS}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${FACADE_VERT_MAIN}`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${FACADE_FRAG_PARS}`)
+        .replace('#include <common>', `#include <common>\n${FACADE_FRAG_PARS}\n${LAMP_FRAG_PARS}`)
+        .replace('#include <lights_fragment_end>', lampLightChunk('vWPos'))
         .replace('#include <color_fragment>', FACADE_FRAG_COLOR)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = wdRough;`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor = wdMetal;`)
@@ -3033,6 +3075,43 @@ if (uTreeSnow > 0.001) {
 
   /* ================================================================ Outer skyline ================================================================ */
 
+  /** Bake every lamp's pool of light into one top-down texture (see LAMP_FRAG_PARS). */
+  private buildLampMap(): void {
+    const S = 2048;
+    const span = Math.max(800, this.playRadius * 2 + 80);
+    const c = document.createElement('canvas');
+    c.width = S; c.height = S;
+    const g = c.getContext('2d');
+    if (!g) return;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, S, S);
+    g.globalCompositeOperation = 'lighter';
+    const reach = this.lampReach;
+    const R = 14.5 * (S / span); // pool radius in texels
+    for (const l of this.lamps) {
+      const hx = l.x + Math.sin(l.angle) * reach, hz = l.y + Math.cos(l.angle) * reach;
+      const px = (hx / span + 0.5) * S, py = (hz / span + 0.5) * S;
+      if (px < -R || py < -R || px > S + R || py > S + R) continue;
+      const grad = g.createRadialGradient(px, py, 0, px, py, R);
+      grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+      grad.addColorStop(0.18, 'rgba(255,255,255,0.62)');
+      grad.addColorStop(0.5, 'rgba(255,255,255,0.2)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(px - R, py - R, R * 2, R * 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.flipY = false; // canvas row 0 is world z = -span/2
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.name = 'lamp-lightmap';
+    this.lampUniforms.uLampMap.value = tex;
+    this.lampUniforms.uLampSpan.value = span;
+  }
+
   private buildOuterSkyline(): void {
     const world = this.world;
     const r0 = world.playRadius + world.waterRingWidth + 70;
@@ -3246,10 +3325,11 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     this.skylineUniforms.uNight.value = day ? 0 : 1;
     this.skylineUniforms.uWinGlow.value = 1.0;
 
-    // Street lamp heads and pools.
+    // Street lamp heads (the pools of light now come from the baked lamp map, not from painted decals).
+    this.lampUniforms.uLampOn.value = look.lampsOn ? 1 : 0;
     if (this.lampHeadMesh && this.lampPoolMesh) {
       this.lampHeadMesh.visible = true;
-      this.lampPoolMesh.visible = look.lampsOn;
+      this.lampPoolMesh.visible = false;
       if (this.lampHeadMat) {
         if (look.lampsOn) this.lampHeadMat.color.setRGB(look.storm ? 2.4 : 2.65, look.storm ? 1.66 : 1.96, 1.04);
         else this.lampHeadMat.color.set(day ? '#c4c8c2' : '#69757b');

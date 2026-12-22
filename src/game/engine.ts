@@ -213,6 +213,8 @@ export class Game {
     }
     this.traffic = new TrafficSystem(world, meta);
     this.renderer = new Renderer(canvas, minimap, this);
+    // Ambient traffic obeys the city's traffic signals once the street furniture exists.
+    this.traffic.signalQuery = (x, z, heading, range) => this.renderer.signalState(x, z, heading, range);
     this.audio.setWeather(this.weather ? weatherAmbience(this.weather) : 0);
     this.emitHud(true);
     window.addEventListener('keydown', this.onKeyDown, { passive: false });

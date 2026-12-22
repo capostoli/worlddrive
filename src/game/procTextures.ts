@@ -515,7 +515,7 @@ function makeLeafCard(variant: number): THREE.CanvasTexture {
     return s / 4294967296;
   };
   // Each variant is a different species: its own hue family and leaf size.
-  const hueBase = [96, 84, 108][variant % 3];
+  const hueBase = [90, 80, 100][variant % 3];
   const hueSpread = [16, 22, 14][variant % 3];
   const leafLen = [9.5, 8, 11][variant % 3];
   // Ragged clump outline: the radius wobbles with angle so no card reads as a disc.
@@ -550,8 +550,8 @@ function makeLeafCard(variant: number): THREE.CanvasTexture {
       // Baked occlusion: deep leaves are dark, rim and upper leaves catch the light.
       const k = (0.34 + 0.66 * rim * (0.45 + 0.55 * pass.bright)) * (0.8 + 0.3 * top) * (0.82 + rnd() * 0.36);
       const hue = hueBase + (rnd() - 0.5) * hueSpread + rim * 6;
-      const sat = 38 + rnd() * 14;
-      const lum = Math.max(9, Math.min(46, 13 + 30 * k));
+      const sat = 30 + rnd() * 12;
+      const lum = Math.max(8, Math.min(40, 10 + 26 * k));
       const len = leafLen * (0.75 + rnd() * 0.5), wid = len * (0.36 + rnd() * 0.12);
       const ang = a + (rnd() - 0.5) * 2.2;
       g.save();
