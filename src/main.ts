@@ -11,6 +11,7 @@ import { Game, type CameraMode, type DriveSummary, type GameCallbacks, type SkyM
 import { CityWorld } from './game/world';
 import { CAR_PAINTS } from './game/carModel';
 import { createPaintPreview, type PaintPreviewController } from './game/paintPreview';
+import { loadSurfaceAssets } from './game/surfaceAssets';
 import { AudioEngine } from './game/audio';
 import { createWorldMap, type WorldMapController } from './ui/worldMap';
 import { icon, weatherIcon as wxIcon } from './ui/icons';
@@ -466,6 +467,8 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
     if (weather.source === 'live' && weather.timezone) meta.tz = weather.timezone;
     if (!opts.live) cityWeather[meta.id] = weather;
     updateLoading('Raising the 3D city and warming the engine…', 86);
+    await loadSurfaceAssets();
+    if (seq !== launchSeq) return;
     const world = new CityWorld(raw);
     if (world.missions.length < 3) {
       throw new Error(opts.live

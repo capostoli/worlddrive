@@ -2209,7 +2209,7 @@ export class Renderer {
     this.city.update(adt, this.time, { x: game.car.x, y: game.car.y });
     this.camera.updateMatrixWorld();
     this.cameraFrustum.setFromProjectionMatrix(_m1.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
-    this.city.updateTreeVisibility(this.cameraFrustum, game.car.x, game.car.y);
+    this.city.updateTreeVisibility(this.cameraFrustum, this.camera.position.x, this.camera.position.z);
     this.syncTraffic(adt);
     this.updateRoute();
     this.updateBeacon(adt);

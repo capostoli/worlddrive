@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getSurface, type SurfaceName } from './surfaceAssets';
 
 /* ------------------------------------------------------------------ *
  *  Procedural, tileable PBR textures generated once at runtime.      *
@@ -6,9 +7,9 @@ import * as THREE from 'three';
  * ------------------------------------------------------------------ */
 
 export interface PBRSet {
-  map: THREE.DataTexture;
-  normalMap: THREE.DataTexture;
-  roughnessMap: THREE.DataTexture;
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  roughnessMap: THREE.Texture;
 }
 
 function ihash(x: number, y: number, seed: number): number {
@@ -407,16 +408,18 @@ export function getProcTextures(): ProcTextureSet {
 
   const S = 512;
   // Asphalt is a near-white detail map; vertex colours supply the actual tarmac tone.
-  const asphalt = pack(genAsphalt(S, 11, 228, 230, 233, 1), S);
+  // Authored material when it loaded, procedural fallback otherwise.
+  const authored = (name: SurfaceName, make: () => PBRSet): PBRSet => getSurface(name) ?? make();
+  const asphalt = authored('asphalt', () => pack(genAsphalt(S, 11, 228, 230, 233, 1), S));
   const asphaltFine = pack(genAsphalt(S, 71, 232, 234, 236, 0.55), S);
-  const cobble = pack(genPaving(S, 31, 12, 9, [146, 138, 128], 0.62, true, true), S);
+  const cobble = authored('cobble', () => pack(genPaving(S, 31, 12, 9, [146, 138, 128], 0.62, true, true), S));
   const paving = pack(genPaving(S, 17, 4, 4, [176, 169, 158], 0.42, true, false), S);
   const concrete = pack(genConcrete(S, 43, [166, 163, 157]), S);
-  const grass = pack(genGrass(S, 59, 0, true), S);
+  const grass = authored('grass', () => pack(genGrass(S, 59, 0, true), S));
   const field = pack(genGrass(S, 83, 0.26, false), S);
-  const walkConcrete = pack(genSlabs(S, 101, { cols: 3, rows: 3, stagger: false, base: [172, 170, 165], toneVar: 0.09, jointW: 0.011, jointDark: 0.5, gum: 0.1, cracks: 0.5, stain: 0.2 }), S);
-  const walkSlabs = pack(genSlabs(S, 113, { cols: 4, rows: 6, stagger: true, base: [166, 163, 157], toneVar: 0.15, jointW: 0.016, jointDark: 0.55, gum: 0.2, cracks: 0.25, stain: 0.22 }), S);
-  const walkPavers = pack(genSlabs(S, 127, { cols: 21, rows: 10, stagger: true, base: [178, 174, 166], toneVar: 0.2, jointW: 0.05, jointDark: 0.45, gum: 0.05, cracks: 0.0, stain: 0.16 }), S);
+  const walkConcrete = authored('walk_concrete', () => pack(genSlabs(S, 101, { cols: 3, rows: 3, stagger: false, base: [172, 170, 165], toneVar: 0.09, jointW: 0.011, jointDark: 0.5, gum: 0.1, cracks: 0.5, stain: 0.2 }), S));
+  const walkSlabs = authored('walk_slabs', () => pack(genSlabs(S, 113, { cols: 4, rows: 6, stagger: true, base: [166, 163, 157], toneVar: 0.15, jointW: 0.016, jointDark: 0.55, gum: 0.2, cracks: 0.25, stain: 0.22 }), S));
+  const walkPavers = authored('walk_pavers', () => pack(genSlabs(S, 127, { cols: 21, rows: 10, stagger: true, base: [178, 174, 166], toneVar: 0.2, jointW: 0.05, jointDark: 0.45, gum: 0.05, cracks: 0.0, stain: 0.16 }), S));
   const walkMosaic = pack(genMosaic(S, 131), S);
 
   const asphaltDetail = makeAsphaltDetail(S);

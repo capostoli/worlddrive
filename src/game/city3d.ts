@@ -7,6 +7,8 @@ import { getProcTextures, type PBRSet, type ProcTextureSet } from './procTexture
 import {
   FACADE_STYLES, dominantRoadHeading, getCityArch, pickFacadeStyle, styleWallPalette, type CityArchStyle,
 } from './cityStyle';
+import { getFoliage, getSurface, type FoliageAssets, type TreeKind } from './surfaceAssets';
+import { makeBarkMaterial, makeLeafMaterial } from './vegetation';
 import { PedestrianSystem } from './streetLife';
 import { createWaterMaterial, repairPolygon, Waterfront } from './waterfront';
 import { difference } from 'polygon-clipping';
@@ -53,7 +55,7 @@ function computeLookColors(look: CityLook): LookColors {
   // Road colours are multiplied with the normalised asphalt texture, so these are the final tarmac tones.
   const dayRoads = ['#585a5d', '#5c5e61', '#606265', '#646669', '#686a6d', '#6c6e71', '#6f7174', '#727477', '#6d6f72', '#5f6165'].map(C);
   const nightRoads = ['#222933', '#242b35', '#262d37', '#28303a', '#2b333d', '#2d353f', '#2f3741', '#313943', '#2e3640', '#252c36'].map(C);
-  const dayAreas = ['#719a54', '#567b4d', '#7ea359', '#89aa61', '#63905c', '#dbc89c', '#7d9977', '#aca496'].map(C);
+  const dayAreas = ['#697d48', '#566a3e', '#72824b', '#78894e', '#617a49', '#d3c19a', '#6f7f58', '#a39d92'].map(C);
   const nightAreas = ['#244432', '#1d382c', '#274a35', '#2b4f39', '#244833', '#4a4c52', '#203c31', '#31363f'].map(C);
 
   // Concrete map is mid-grey, so the material tint is kept fairly light to land on warm urban paving.
@@ -751,6 +753,37 @@ function addDrum(w: BGeo, cx: number, cz: number, radius: number, y0: number, y1
 
 /* ================================================================ Road surface shader ================================================================ */
 
+const ROAD_FRAG_MAP = /* glsl */`
+  // Cross-fade two orientations of the aggregate tile along the macro noise: no visible repeat down a long avenue.
+  float wdSwap = smoothstep(0.42, 0.58, texture2D(uDetail, vWPosR.zx / 19.0 + 0.13).r);
+  diffuseColor *= mix(texture2D(map, vMapUv), texture2D(map, vMapUv.yx * 0.87 + 0.37), wdSwap);
+`;
+
+/** Lawn and meadow shading: blade-scale tile broken up by world-space growth, wear and clover patches. */
+function hookTurf(mat: THREE.MeshStandardMaterial, detail: THREE.Texture, base: string, byKind: boolean): void {
+  const tint = { value: new THREE.Color(base) };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDetail = { value: detail };
+    shader.uniforms.uTurf = tint;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPosT;\nvarying float vTurf;${byKind ? '\nattribute float aKind;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWPosT = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTurf = ${byKind ? '(abs(aKind - 5.0) < 0.5 || abs(aKind - 7.0) < 0.5) ? 0.0 : 1.0' : '1.0'};`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPosT;\nvarying float vTurf;\nuniform sampler2D uDetail;\nuniform vec3 uTurf;')
+      .replace('#include <map_fragment>', /* glsl */`
+  vec2 wdP = vWPosT.xz;
+  float wdA = texture2D(uDetail, wdP / 43.0).r, wdB = texture2D(uDetail, wdP.yx / 11.0 + 0.3).r, wdC = texture2D(uDetail, wdP / 3.1).r;
+  vec3 wdTile = mix(texture2D(map, vMapUv).rgb, texture2D(map, vMapUv.yx * 0.71 + 0.4).rgb, smoothstep(0.42, 0.58, wdB));
+  vec3 wdLawn = wdTile * uTurf * (0.72 + 0.56 * wdA) * (0.80 + 0.40 * wdC);
+  // Dry, sunny patches lean yellow; damp hollows stay deep green.
+  wdLawn *= mix(vec3(0.90, 1.0, 0.88), vec3(1.22, 1.03, 0.92), smoothstep(0.36, 0.68, wdB * 0.6 + wdA * 0.4));
+  vec3 wdBare = vec3(0.62) * (0.8 + 0.4 * wdC) * (0.9 + 0.2 * texture2D(uDetail, wdP / 0.9).a);
+  diffuseColor.rgb *= mix(wdBare, wdLawn, vTurf);`)
+      .replace('#include <normal_fragment_maps>', `vec3 wdFlat = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(wdFlat, normal, vTurf));`);
+  };
+  mat.customProgramCacheKey = () => `worlddrive-turf-${byKind}`;
+}
+
 const ROAD_FRAG_COLOR = /* glsl */`
   // Macro detail in world space: tonal patches, sealed cracks and rectangular utility-cut repairs.
   vec2 wdW = vWPosR.xz;
@@ -850,12 +883,16 @@ export class CityScene {
     transforms: Float32Array;
     indices: Int32Array;
     dirty: boolean;
+    /** Squared camera-distance band this level of detail covers. */
+    minD2: number;
+    maxD2: number;
   }[] = [];
   private readonly treeBounds = new THREE.Sphere();
   private readonly treeView = new THREE.Frustum();
   private readonly treeFocus = new THREE.Vector2(Infinity, Infinity);
   private readonly treeCrownMats: THREE.MeshStandardMaterial[] = [];
   private readonly treeSnowUniform = { value: 0 };
+  private readonly windTime = { value: 0 };
   private readonly treeIsPalm: boolean;
   private lampPoleMesh: THREE.InstancedMesh | null = null;
   private lampHeadMesh: THREE.InstancedMesh | null = null;
@@ -1029,6 +1066,13 @@ export class CityScene {
         roughness: 1, metalness: 0, envMapIntensity: 0.28, color: '#ffffff',
       });
       this.parkMat.normalScale.set(0.085, 0.085);
+      if (getSurface('grass')) {
+        const turf = cloneSet(P.grass);
+        for (const t of [turf.map, turf.normalMap, turf.roughnessMap]) t.repeat.set(205 / 1.5, 205 / 1.5);
+        Object.assign(this.parkMat, turf);
+        this.parkMat.normalScale.set(0.7, 0.7);
+        hookTurf(this.parkMat, P.asphaltDetail, '#697d48', false);
+      }
       {
         const pos: number[] = [], uv: number[] = [], norm: number[] = [];
         const sink = { pos, uv };
@@ -1161,11 +1205,14 @@ export class CityScene {
 
     this.areaKinds = new Uint8Array(areaKinds);
     if (areaPos.length) {
+      const lawn = getSurface('grass') ? cloneSet(P.grass) : P.grass;
+      if (lawn !== P.grass) for (const t of [lawn.map, lawn.normalMap, lawn.roughnessMap]) t.repeat.set(4.4 / 1.5, 4.4 / 1.5);
       this.areaMat = new THREE.MeshStandardMaterial({
-        map: P.grass.map, normalMap: P.grass.normalMap, roughnessMap: P.grass.roughnessMap,
+        map: lawn.map, normalMap: lawn.normalMap, roughnessMap: lawn.roughnessMap,
         vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.25,
       });
       this.areaMat.normalScale.set(0.7, 0.7);
+      if (lawn !== P.grass) hookTurf(this.areaMat, P.asphaltDetail, '#ffffff', true);
       const areaGeo = makeColoredGeo(areaPos, null, areaCol, areaUv, { aKind: { array: areaKinds, size: 1 } });
       this.areaMesh = new THREE.Mesh(areaGeo, this.areaMat);
       this.areaMesh.name = 'areas';
@@ -1417,7 +1464,7 @@ export class CityScene {
       const count = r.oneway ? Math.max(1, Math.floor(usable / 3.15)) : 2 * Math.max(1, Math.floor(usable / 6.25));
       const lanes = { start, width: usable / count };
       if (cob) {
-        addRibbon(r.pts, r.width, { pos: cobblePos, y });
+        addRibbon(r.pts, r.width, { pos: cobblePos, uv: cobbleUv, uvScale: 2.8, y });
       } else {
         addRibbon(r.pts, r.width, { pos: roadPos, color: roadCol, uv: roadUv, uvScale: 7.2, kinds: roadKinds, kind: clamp(r.cls, 0, 9), road: roadRoad, lanes, y });
       }
@@ -1596,8 +1643,11 @@ export class CityScene {
     this.curbMesh.castShadow = false;
     this.group.add(this.curbMesh);
 
+    const tarmac = getSurface('asphalt') ? cloneSet(P.asphalt) : P.asphalt;
+    // Ribbon UVs span 7.2 m; the authored aggregate tile covers 2.4 m.
+    if (tarmac !== P.asphalt) for (const t of [tarmac.map, tarmac.normalMap, tarmac.roughnessMap]) t.repeat.set(3, 3);
     this.roadMat = new THREE.MeshStandardMaterial({
-      vertexColors: true, map: P.asphalt.map, normalMap: P.asphalt.normalMap, roughnessMap: P.asphalt.roughnessMap,
+      vertexColors: true, map: tarmac.map, normalMap: tarmac.normalMap, roughnessMap: tarmac.roughnessMap,
       roughness: 1.0, metalness: 0.02, envMapIntensity: 0.55,
     });
     this.roadMat.normalScale.set(0.7, 0.7);
@@ -1611,12 +1661,13 @@ export class CityScene {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvWPosR = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nvarying vec4 vRoad;\nvarying vec3 vWPosR;\nuniform sampler2D uDetail;\nuniform float uWet;\n${LAMP_FRAG_PARS}`)
+        .replace('#include <map_fragment>', ROAD_FRAG_MAP)
         .replace('#include <color_fragment>', `#include <color_fragment>\n${ROAD_FRAG_COLOR}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROAD_FRAG_ROUGH}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${ROAD_FRAG_NORMAL}`)
         .replace('#include <lights_fragment_end>', lampLightChunk('vWPosR'));
     };
-    this.roadMat.customProgramCacheKey = () => 'worlddrive-roads-v2';
+    this.roadMat.customProgramCacheKey = () => 'worlddrive-roads-v3';
     if (roadPos.length) {
       const geo = makeColoredGeo(roadPos, roadNormals, roadCol, roadUv, { aKind: { array: roadKinds, size: 1 }, aRoad: { array: roadRoad, size: 4 } });
       this.roadMesh = new THREE.Mesh(geo, this.roadMat);
@@ -2144,12 +2195,12 @@ export class CityScene {
     return out;
   }
 
-  private registerTrees(mesh: THREE.InstancedMesh): void {
+  private registerTrees(mesh: THREE.InstancedMesh, minD = 0, maxD = Infinity): void {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
     this.treeBatches.push({
       mesh, transforms: new Float32Array(mesh.instanceMatrix.array),
-      indices: new Int32Array(mesh.count), dirty: true,
+      indices: new Int32Array(mesh.count), dirty: true, minD2: minD * minD, maxD2: maxD * maxD,
     });
   }
 
@@ -2181,7 +2232,9 @@ export class CityScene {
         // Includes the full trunk and tilted crown at maximum scale.
         bounds.center.set(x, 8, z);
         bounds.radius = 16 + padding;
-        if ((x - carX) ** 2 + (z - carZ) ** 2 > 300 ** 2 && !view.intersectsSphere(bounds)) continue;
+        const d2 = (x - carX) ** 2 + (z - carZ) ** 2;
+        if (d2 < batch.minD2 || d2 >= batch.maxD2) continue;
+        if (d2 > 130 ** 2 && !view.intersectsSphere(bounds)) continue;
         if (indices[count] !== i) changed = true;
         indices[count++] = i;
       }
@@ -2202,6 +2255,54 @@ export class CityScene {
     }
   }
 
+  /** Blender-textured, space-colonised trees: detailed meshes near the camera, light ones beyond. */
+  private buildGrownTrees(
+    foliage: FoliageAssets, count: number, realCount: number, streetCount: number, treeXZ: (i: number) => [number, number],
+  ): void {
+    const KINDS: Record<string, TreeKind[]> = {
+      palm: ['palmA', 'palmB', 'palmA', 'plane'], nordic: ['birch', 'birch', 'linden'], exotic: ['plane', 'palmA', 'locust'],
+      broadleaf: this.arch.id === 'paris' || this.arch.id === 'london' ? ['plane', 'plane', 'linden']
+        : this.arch.id === 'new-york' ? ['locust', 'plane', 'linden'] : ['linden', 'locust', 'plane'],
+    };
+    const mix = KINDS[this.arch.trees] ?? KINDS.broadleaf;
+    const byKind = new Map<TreeKind, number[]>();
+    for (let i = 0; i < count; i++) {
+      const kind = mix[Math.floor(rand(i * 53 + this.seed) * mix.length) % mix.length];
+      const list = byKind.get(kind);
+      if (list) list.push(i); else byKind.set(kind, [i]);
+    }
+    const uniforms = { uTreeSnow: this.treeSnowUniform, uWindTime: this.windTime };
+    const leafMat = makeLeafMaterial(foliage, uniforms, 1.55);
+    this.treeCrownMats.push(leafMat);
+    const bark = makeBarkMaterial(foliage, '#c9c2b8'), palmBark = makeBarkMaterial(foliage, '#d8c8ad');
+    const near = this.detail === 'high' ? 85 : this.detail === 'medium' ? 48 : 0;
+    const mat4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler();
+    const pos = new THREE.Vector3(), scl = new THREE.Vector3(), white = new THREE.Color('#ffffff');
+    for (const [kind, list] of byKind) {
+      const isPalm = kind === 'palmA' || kind === 'palmB';
+      for (const part of ['bark', 'leaf', 'barkFar', 'leafFar'] as const) {
+        const far = part.endsWith('Far');
+        if (!far && !near) continue;
+        const leafy = part.startsWith('leaf');
+        // Geometry lives in the shared asset store; clone the handle so disposing a city never frees another city's buffers.
+        const mesh = new THREE.InstancedMesh(foliage.trees[kind][part].clone(), leafy ? leafMat : isPalm ? palmBark : bark, list.length);
+        mesh.name = `trees-${kind}-${part}`;
+        mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
+        list.forEach((i, k) => {
+          const [x, z] = treeXZ(i);
+          const street = i >= realCount && i < realCount + streetCount, belt = i >= realCount + streetCount;
+          const s = (0.74 + rand(i * 23 + 5) * 0.42) * (belt ? 1.25 : street ? 0.98 : 1);
+          eul.set((rand(i * 41 + 7) - 0.5) * 0.05, rand(i * 37 + 3) * Math.PI * 2, (rand(i * 43 + 9) - 0.5) * 0.05);
+          const w = s * (0.92 + rand(i * 29 + 11) * 0.18);
+          mesh.setMatrixAt(k, mat4.compose(pos.set(x, 0, z), q.setFromEuler(eul), scl.set(w, s, w)));
+          if (leafy) mesh.setColorAt(k, white);
+        });
+        this.registerTrees(mesh, far ? near : 0, far ? Infinity : near);
+        this.group.add(mesh);
+      }
+    }
+  }
+
   private buildTrees(): void {
     const world = this.world;
     const realTreeCount = Math.floor(world.trees.length / 2);
@@ -2210,12 +2311,19 @@ export class CityScene {
     if (count <= 0) return;
     const P = this.pbr;
     const palm = this.treeIsPalm;
+    const foliage = getFoliage();
     const treeXZ = (i: number): [number, number] => {
       if (i < realTreeCount) return [world.trees[i * 2], world.trees[i * 2 + 1]];
       if (i < realTreeCount + streetTreeCount) { const k = i - realTreeCount; return [this.streetTrees[k * 2], this.streetTrees[k * 2 + 1]]; }
       const k = i - realTreeCount - streetTreeCount;
       return [this.extraTrees[k * 2], this.extraTrees[k * 2 + 1]];
     };
+
+    if (foliage) {
+      this.buildGrownTrees(foliage, count, realTreeCount, streetTreeCount, treeXZ);
+      this.buildTreePits(streetTreeCount, palm);
+      return;
+    }
 
     const trunkMat = new THREE.MeshStandardMaterial({
       color: palm ? '#8a7a62' : '#5b4737', roughness: 0.95, metalness: 0,
@@ -2334,6 +2442,10 @@ if (uTreeSnow > 0.001) {
     this.registerTrees(trunks);
     this.group.add(trunks);
 
+    this.buildTreePits(streetTreeCount, palm);
+  }
+
+  private buildTreePits(streetTreeCount: number, palm: boolean): void {
     // Tree pits: a square of bare soil (with a cast-iron grate in some cities) under every street tree.
     if (streetTreeCount > 0) {
       const pos: number[] = [], uv: number[] = [], norm: number[] = [];
@@ -2759,6 +2871,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
 
   update(dt: number, time: number, focus?: { x: number; y: number }): void {
     this.time = time;
+    this.windTime.value = time;
     // Two scrolling water normal layers give a more organic, directional ripple.
     this.waterNormal.offset.set(time * 0.012, time * 0.019);
     if (focus && dt > 0) this.pedestrians.update(dt, focus);
