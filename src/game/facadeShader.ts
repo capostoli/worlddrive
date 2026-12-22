@@ -374,6 +374,27 @@ if (wdWall > 0.5) {
   float roomLamp = 0.0;
   if (winMask * paneMask > 0.002) {
     roomAlb = wdRoom(wdGp, wdSlope, vec2(cellW, floorH), wdRoomDepth, rid, isShop, wdOffice, roomLamp);
+    // A separate display plane just inside the glass stays visible from
+    // oblique driving angles where the room ray hits a blank side wall.
+    if (isShop > .5 && wdShopStyle < .5 && rid > .18 && detailFade > .01) {
+      vec2 q = wdGp + wdSlope * (.38 + .34 * hv);
+      float aa = max(.012, max(aaX * cellW, aaY * floorH));
+      float unit = mix(.23, .52, hv2);
+      float bay = wdRect(q.x, .24, cellW - .24, aa);
+      float shelf = .84 + .28 * hv2;
+      float col = floor(q.x / unit);
+      float item = wdHash21(vec2(col, rid * 71.));
+      float h = shelf + .18 + .52 * item;
+      float edge = abs(fract(q.x / unit) - .5) * unit;
+      float shape = wdRect(q.y, shelf, h, aa) * (1. - smoothstep(unit*.36-aa, unit*.36+aa, edge));
+      vec3 pigment = mix(vec3(.055,.12,.15), vec3(.68,.19,.065), item);
+      pigment = mix(pigment, vec3(.94,.80,.56), wdRect(q.y, h-.15, h-.06, aa));
+      float counter = 1. - smoothstep(shelf-aa, shelf+aa, q.y);
+      vec3 oak = mix(vec3(.11,.058,.032), vec3(.64,.44,.23), wdRect(q.y, shelf-.09, shelf, aa));
+      float display = bay * (1. - smoothstep(.08, .22, aa));
+      roomAlb = mix(roomAlb, mix(pigment, oak, counter), display * max(shape, counter));
+      roomLamp = mix(roomLamp, .26, display * max(shape, counter));
+    }
     roomAlb = mix(vec3(0.42), roomAlb, detailFade);
     roomLamp *= detailFade;
   }
@@ -400,7 +421,7 @@ if (wdWall > 0.5) {
     lampCol = mix(vec3(1.0, 0.74, 0.46), vec3(1.0, 0.88, 0.7), hv2);
   }
   // By day lamps barely register against daylight, except office ceiling panels that are always on.
-  float wdLampDay = isShop > 0.5 ? 0.1 : (wdOffice > 0.5 ? 0.3 : 0.05);
+  float wdLampDay = isShop > 0.5 ? 0.32 : (wdOffice > 0.5 ? 0.3 : 0.05);
   if (wdOffice > 0.5) lampOn = mix(0.75, lampOn, uNight);
   vec3 roomEmis = roomAlb * lampCol * (0.5 + 1.9 * roomLamp) * lampOn * mix(wdLampDay, 1.0, uNight) * uWinGlow;
 
@@ -416,6 +437,7 @@ if (wdWall > 0.5) {
   // Glass: a dark specular base (its reflectance comes from the environment) plus the interior as emission.
   // Clear float glass reflects ~6-8% head-on and turns mirror-like at grazing angles; coated curtain walls ~30-40%.
   vec3 specBase = mix(vec3(0.13, 0.14, 0.15), vec3(0.36, 0.48, 0.6), wdCurtain) * mix(1.0, 0.8 + hv * 0.4, detailFade);
+  if (isShop > .5 && wdShopStyle < .5) specBase *= .35;
   float glassMetal = mix(0.25, 0.72, wdCurtain);
   float glassRough = 0.045;
   vec3 openDiff = mix(wdFrameCol * (0.86 + grain * 0.12), specBase, paneMask);

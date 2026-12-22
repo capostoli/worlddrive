@@ -228,7 +228,8 @@ interface RibbonSink {
   uvScale?: number;
   kinds?: number[];
   kind?: number;
-  /** Optional road-space coordinates: (metres across from the centreline, metres along, road width). */
+  /** Lateral metres, fractional lane coordinate, road width and lane width. */
+  lanes?: { start: number; width: number };
   road?: number[];
   y: number;
 }
@@ -238,8 +239,6 @@ function addRibbon(pts: number[], width: number, sink: RibbonSink): void {
   const n = pts.length / 2;
   if (n < 2) return;
   const half = width / 2;
-  const dist = new Float32Array(n);
-  for (let i = 1; i < n; i++) dist[i] = dist[i - 1] + Math.hypot(pts[i * 2] - pts[(i - 1) * 2], pts[i * 2 + 1] - pts[(i - 1) * 2 + 1]);
   const ox = new Float32Array(n), oz = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const x = pts[i * 2], y = pts[i * 2 + 1];
@@ -277,7 +276,10 @@ function addRibbon(pts: number[], width: number, sink: RibbonSink): void {
     if (sink.color) sink.color.push(1, 1, 1);
     if (sink.uv) { const us = sink.uvScale ?? 20; sink.uv.push(x / us, z / us); }
     if (sink.kinds) sink.kinds.push(sink.kind ?? 0);
-    if (sink.road) sink.road.push(side * half, dist[i], width);
+    if (sink.road && sink.lanes) {
+      const x = side * half;
+      sink.road.push(x, (x - sink.lanes.start) / sink.lanes.width, width, sink.lanes.width);
+    }
   };
   const tri = (iA: number, sA: number, iB: number, sB: number, iC: number, sC: number) => {
     const ax = pts[iA * 2] + ox[iA] * sA, az = pts[iA * 2 + 1] + oz[iA] * sA;
@@ -758,14 +760,14 @@ const ROAD_FRAG_COLOR = /* glsl */`
   float wdCrack = max(wdD1.g, wdD2.g * 0.2);
   // Road-space structure: polished wheel paths, an oil band down each lane, dusty gutters.
   float wdRw = max(vRoad.z, 3.0);
-  float wdNL = max(1.0, floor(wdRw / 3.2 + 0.5));
-  float wdLaneW = wdRw / wdNL;
-  float wdLc = (fract((vRoad.x + wdRw * 0.5) / wdLaneW) - 0.5) * wdLaneW;
-  float wdTrack = exp(-pow((abs(wdLc) - 0.82) / 0.3, 2.0));
-  float wdOil = exp(-pow(wdLc / 0.4, 2.0));
+  float wdLc = (fract(vRoad.y) - .5) * vRoad.w;
+  // Squaring explicitly avoids undefined GLSL pow() for negative bases.
+  float wdTyre = (abs(wdLc) - .82) / .26;
+  float wdTrack = exp(-wdTyre * wdTyre);
+  float wdOil = exp(-6.25 * wdLc * wdLc);
   float wdEdge = smoothstep(wdRw * 0.5 - 0.6, wdRw * 0.5 - 0.05, abs(vRoad.x));
   diffuseColor.rgb *= mix(0.84, 1.14, wdMacro);
-  diffuseColor.rgb *= 1.0 - 0.13 * wdTrack * (0.55 + 0.45 * wdD2.r);
+  diffuseColor.rgb *= 1.0 - 0.23 * wdTrack * (0.55 + 0.45 * wdD2.r);
   diffuseColor.rgb *= 1.0 - 0.14 * wdOil * wdD1.r;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72, wdD1.b * 0.7);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, wdCrack * 0.34);
@@ -777,7 +779,7 @@ const ROAD_FRAG_COLOR = /* glsl */`
 `;
 
 const ROAD_FRAG_ROUGH = /* glsl */`
-  roughnessFactor = clamp(roughnessFactor * (1.0 - 0.1 * wdTrack) + wdCrack * 0.05, 0.04, 1.0);
+  roughnessFactor = clamp(roughnessFactor * (1.0 - 0.19 * wdTrack) + wdCrack * 0.05, 0.04, 1.0);
   roughnessFactor = mix(roughnessFactor, 0.035, wdPuddle);
 `;
 
@@ -1407,10 +1409,17 @@ export class CityScene {
     for (const r of world.roads) {
       const y = roadY(r.cls);
       const cob = isCobbleRoad(r);
+      // Use the same kerb offsets for paint and tyre wear. Parking strips
+      // occupy real carriageway width and never get a travel-lane divider.
+      const start = -r.width / 2 + (r.parkR ? 2.3 : 0);
+      const end = r.width / 2 - (r.parkL ? 2.3 : 0);
+      const usable = Math.max(2.5, end - start);
+      const count = r.oneway ? Math.max(1, Math.floor(usable / 3.15)) : 2 * Math.max(1, Math.floor(usable / 6.25));
+      const lanes = { start, width: usable / count };
       if (cob) {
         addRibbon(r.pts, r.width, { pos: cobblePos, y });
       } else {
-        addRibbon(r.pts, r.width, { pos: roadPos, color: roadCol, uv: roadUv, uvScale: 7.2, kinds: roadKinds, kind: clamp(r.cls, 0, 9), road: roadRoad, y });
+        addRibbon(r.pts, r.width, { pos: roadPos, color: roadCol, uv: roadUv, uvScale: 7.2, kinds: roadKinds, kind: clamp(r.cls, 0, 9), road: roadRoad, lanes, y });
       }
       const sw = r.cls <= 2 ? 3.8 : r.cls <= 4 ? 3.15 : r.cls === 7 ? 2.0 : 2.55;
       addSidewalkSide(r, 1, sw);
@@ -1418,26 +1427,15 @@ export class CityScene {
 
       // Lane paint: centre line + lane dividers on wider avenues.
       if (!cob && r.cls <= 5 && r.length > 14 && r.width >= 6.4) {
-        const yellowCentre = (world.raw.id === 'new-york' || world.raw.id === 'cape-town' || world.raw.id === 'rio' || world.raw.id === 'tokyo') && r.width >= 10.5;
-        const lineW = yellowCentre ? 0.12 : 0.11;
-        if (r.width >= 11.4) {
-          if (yellowCentre) {
-            addPaintRibbon(r.pts, -0.13, lineW, 1e6, 1, markYellow, y + 0.010, 0);
-            addPaintRibbon(r.pts, 0.13, lineW, 1e6, 1, markYellow, y + 0.010, 0);
-          } else {
-            addPaintRibbon(r.pts, 0, lineW, 3.2, 4.2, mark, y + 0.010, 0.9);
+        const yellowCentre = !r.oneway && ['new-york', 'cape-town', 'rio', 'tokyo'].includes(world.raw.id) && usable >= 10.5;
+        for (let lane = 1; lane < count && usable >= 6.3; lane++) {
+          const x = start + lane * lanes.width;
+          const centre = !r.oneway && lane * 2 === count;
+          if (centre && yellowCentre) {
+            for (const shift of [-.13, .13]) addPaintRibbon(r.pts, x + shift, .12, 1e6, 1, markYellow, y + .010);
+          } else if (!centre || usable >= 8) {
+            addPaintRibbon(r.pts, x, centre ? .11 : .095, centre ? 3 : 2.4, centre ? 4 : 5.2, mark, y + .010, .9);
           }
-          // one lane divider each side for 2-lane avenues
-          if (r.width >= 13.0) {
-            addPaintRibbon(r.pts, -r.width * 0.25, 0.095, 2.4, 5.2, mark, y + 0.010, 1.4);
-            addPaintRibbon(r.pts, r.width * 0.25, 0.095, 2.4, 5.2, mark, y + 0.010, 1.4);
-          }
-          if (r.width >= 17.5) {
-            addPaintRibbon(r.pts, -r.width * 0.375, 0.095, 2.4, 5.2, mark, y + 0.010, 2.2);
-            addPaintRibbon(r.pts, r.width * 0.375, 0.095, 2.4, 5.2, mark, y + 0.010, 2.2);
-          }
-        } else if (r.width >= 8.0) {
-          addPaintRibbon(r.pts, 0, lineW, 2.6, 3.8, mark, y + 0.010, 0.4);
         }
         // Parking-lane line where cars are parked along the kerb; otherwise a kerb-side edge line on major roads.
         for (const side of [1, -1] as const) {
@@ -1448,6 +1446,7 @@ export class CityScene {
       }
     }
 
+    const leftHand = ['london', 'tokyo', 'sydney', 'singapore', 'cape-town'].includes(world.raw.id);
     // Zebra crossings + stop bars from the real road graph (drivable edges only).
     {
       const markQuad = (cx: number, cz: number, dirX: number, dirZ: number, halfLen: number, halfW: number, y: number) => {
@@ -1470,42 +1469,51 @@ export class CityScene {
         const adj = world.adj[u];
         if (!adj || adj.length < 3) continue;
         for (const e of adj) {
-          if (e.to <= u || e.cls > 5 || e.w < 6.0 || e.len < 15) continue;
+          // Paint this junction's end only. A bend at the other end may
+          // have a lower node ID and will never visit this branch.
+          if (e.cls > 5 || e.w < 6 || e.len < 10) continue;
           const ux = world.nodeX[u], uz = world.nodeY[u];
           const vx = world.nodeX[e.to], vz = world.nodeY[e.to];
           const L = Math.hypot(vx - ux, vz - uz);
-          if (L < 15) continue;
           const dx = (vx - ux) / L, dz = (vz - uz) / L;
           const px = -dz, pz = dx;
-          for (const end of [0, 1]) {
-            const node = end === 0 ? u : e.to;
-            if ((world.adj[node]?.length || 0) < 3) continue;
-            const dist = 4.3 + e.w * 0.27;
-            if (dist + 2.2 > L * 0.5) continue;
-            const sgn = end === 0 ? 1 : -1;
-            const ccx = world.nodeX[node] + dx * sgn * dist;
-            const ccz = world.nodeY[node] + dz * sgn * dist;
-            const usable = Math.min(e.w - 0.9, 13.5);
-            if (usable < 2.4) continue;
-            const step = 0.92;
-            const count = Math.max(2, Math.min(16, Math.floor(usable / step)));
-            const y = roadY(e.cls) + 0.011;
-            for (let k = 0; k < count; k++) {
-              const lat = (k - (count - 1) / 2) * step;
-              markQuad(ccx + px * lat, ccz + pz * lat, dx, dz, 1.42, 0.23, y);
-            }
-            // Stop bar just before the crossing (2 m further from the junction).
-            const stopD = dist + 2.15;
-            if (stopD + 0.6 < L * 0.5) {
-              const barW = Math.min(e.w * 0.46, 6.2);
-              const off = barW * 0.5 + 0.25;
-              for (const latSide of [-1, 1]) {
-                const bx = world.nodeX[node] + dx * sgn * stopD + px * latSide * off;
-                const bz = world.nodeY[node] + dz * sgn * stopD + pz * latSide * off;
-                // Bar spans across the lane (perpendicular to travel), only 0.46 m deep along the road.
-                markQuad(bx, bz, dx, dz, 0.23, barW * 0.5, y);
-              }
-            }
+          // Place the stripes on the continuation of the intersecting
+          // sidewalk, beyond the widest transverse carriageway.
+          let crossWidth = 0;
+          for (const a of adj) {
+            const lateral = (world.nodeX[a.to] - ux) * px + (world.nodeY[a.to] - uz) * pz;
+            if (Math.abs(lateral) > .5 * a.len) crossWidth = Math.max(crossWidth, a.w);
+          }
+          if (!crossWidth) continue;
+          const dist = crossWidth * .5 + 1.65;
+          const limit = world.adj[e.to].length >= 3 ? L * .5 : L;
+          if (dist + 1.5 > limit) continue;
+          const ccx = ux + dx * dist;
+          const ccz = uz + dz * dist;
+          const usable = Math.min(e.w - 0.9, 13.5);
+          if (usable < 2.4) continue;
+          const step = 0.92;
+          const count = Math.max(2, Math.min(16, Math.floor(usable / step)));
+          const y = roadY(e.cls) + 0.011;
+          for (let k = 0; k < count; k++) {
+            const lat = (k - (count - 1) / 2) * step;
+            markQuad(ccx + px * lat, ccz + pz * lat, dx, dz, 1.42, 0.23, y);
+          }
+          // Stop bar just before the crossing (2 m further from the junction).
+          const stopD = dist + 2.15;
+          // Only approaching traffic stops. Express both parking strips in
+          // the directed edge's frame, even when it reverses the OSM way.
+          if (stopD + .6 < limit && e.oneway <= 0) {
+            const road = world.roads[e.roadIdx];
+            const lo = -e.w / 2 + ((e.fwd ? road.parkR : road.parkL) ? 2.3 : .25);
+            const hi = e.w / 2 - ((e.fwd ? road.parkL : road.parkR) ? 2.3 : .25);
+            const approach = leftHand ? 1 : -1;
+            const mid = (lo + hi) / 2;
+            const off = e.oneway ? mid : mid + approach * (hi - lo) / 4;
+            const barW = (hi - lo) / (e.oneway ? 1 : 2);
+            const bx = ux + dx * stopD + px * off;
+            const bz = uz + dz * stopD + pz * off;
+            if (barW > 1) markQuad(bx, bz, dx, dz, .2, barW * .5, y);
           }
         }
       }
@@ -1597,10 +1605,10 @@ export class CityScene {
     this.roadMat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.roadUniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aRoad;\nvarying vec3 vRoad;\nvarying vec3 vWPosR;')
+        .replace('#include <common>', '#include <common>\nattribute vec4 aRoad;\nvarying vec4 vRoad;\nvarying vec3 vWPosR;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvWPosR = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vRoad;\nvarying vec3 vWPosR;\nuniform sampler2D uDetail;\nuniform float uWet;\n${LAMP_FRAG_PARS}`)
+        .replace('#include <common>', `#include <common>\nvarying vec4 vRoad;\nvarying vec3 vWPosR;\nuniform sampler2D uDetail;\nuniform float uWet;\n${LAMP_FRAG_PARS}`)
         .replace('#include <color_fragment>', `#include <color_fragment>\n${ROAD_FRAG_COLOR}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROAD_FRAG_ROUGH}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${ROAD_FRAG_NORMAL}`)
@@ -1608,7 +1616,7 @@ export class CityScene {
     };
     this.roadMat.customProgramCacheKey = () => 'worlddrive-roads-v2';
     if (roadPos.length) {
-      const geo = makeColoredGeo(roadPos, roadNormals, roadCol, roadUv, { aKind: { array: roadKinds, size: 1 }, aRoad: { array: roadRoad, size: 3 } });
+      const geo = makeColoredGeo(roadPos, roadNormals, roadCol, roadUv, { aKind: { array: roadKinds, size: 1 }, aRoad: { array: roadRoad, size: 4 } });
       this.roadMesh = new THREE.Mesh(geo, this.roadMat);
       this.roadMesh.name = 'roads';
       this.roadMesh.receiveShadow = true;
