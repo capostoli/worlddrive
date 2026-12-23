@@ -1137,3 +1137,7 @@ body.is-customizing #fx-canvas { display: none; }
 .cc-errands:hover { background: rgba(20, 51, 45, 0.07); }
 .cc-errands:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .postcard { animation: none; } }
+
+/* Names that do not fit the county inset wait for the pointer. */
+.city-pin.is-quiet .pin-label-pin { opacity: 0; transition: opacity 0.12s ease-out; pointer-events: none; }
+.city-pin.is-quiet:hover .pin-label-pin, .city-pin.is-quiet:focus-visible .pin-label-pin { opacity: 1; }

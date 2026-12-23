@@ -35,7 +35,7 @@ const COMPASS = `
 </g>`;
 
 /** Lee County drawn at its own scale: its places sit within 35 km, which is less than one pin on the world map. */
-const COUNTY = { region: 'Lee County, Florida', x: 14, y: 286, w: 262, h: 238, west: -82.14, north: 26.7, kx: 468, ky: 523 };
+const COUNTY = { region: 'Lee County, Florida', x: 14, y: 286, w: 262, h: 238, west: -82.3, north: 26.79, kx: 354, ky: 395 };
 /** Coast and islands as lon, lat pairs: Natural Earth 1:10m, plus Estero Island, which it leaves out. */
 const COUNTY_LAND = [
   [-81.82,26.17,-81.827,26.249,-81.82,26.283,-81.82,26.29,-81.823,26.293,-81.852,26.342,-81.856,26.359,-81.849,26.359,-81.849,26.352,-81.841,26.352,-81.845,26.415,-81.849,26.434,-81.856,26.449,-81.877,26.481,-81.881,26.496,-81.881,26.481,-81.877,26.455,-81.881,26.447,-81.888,26.445,-81.895,26.447,-81.899,26.452,-81.903,26.455,-81.924,26.455,-81.978,26.483,-81.993,26.476,-81.996,26.477,-82,26.483,-82.007,26.474,-82.007,26.484,-82.011,26.499,-82.007,26.515,-82,26.523,-81.996,26.523,-81.989,26.511,-81.982,26.51,-81.975,26.511,-81.971,26.515,-81.967,26.52,-81.939,26.535,-81.913,26.559,-81.892,26.586,-81.895,26.611,-81.885,26.624,-81.841,26.663,-81.838,26.672,-81.831,26.682,-81.816,26.685,-81.809,26.68,-81.798,26.687,-81.791,26.694,-81.784,26.704,-81.78,26.716,-81.795,26.71,-81.82,26.697,-81.838,26.695,-81.856,26.689,-81.874,26.673,-81.906,26.643,-81.917,26.626,-81.949,26.548,-81.953,26.543,-81.96,26.54,-81.982,26.533,-81.993,26.53,-81.993,26.543,-82.014,26.537,-82.025,26.528,-82.039,26.528,-82.054,26.543,-82.065,26.56,-82.061,26.574,-82.057,26.587,-82.054,26.611,-82.061,26.629,-82.079,26.665,-82.083,26.68,-82.083,26.702,-82.057,26.819,-82.054,26.84,-82.057,26.866,-82.065,26.874,-82.079,26.881,-82.097,26.896,-81.4,26.9,-81.4,26.1],
@@ -130,6 +130,19 @@ export function createWorldMap(
 
   function render(selectedId: string, visited: Set<string>, weather: Record<string, WeatherNow>) {
     const items: PinRender[] = [];
+    // The county inset has more places than room for names: whoever does not fit shows its name on hover.
+    const named: [number, number, number, number][] = [], quiet = new Set<string>(), flip = new Map<string, 'start' | 'end'>();
+    for (const city of cities.filter((c) => c.region === COUNTY.region).sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId))) {
+      const [x, y] = countyXY(city.lon, city.lat), w = city.name.length * 5.7 + 13;
+      const fits = (['start', 'end'] as const).find((side) => {
+        const x0 = side === 'start' ? x + 8 : x - 8 - w;
+        if (x0 < COUNTY.x + 2 || x0 + w > COUNTY.x + COUNTY.w - 2 || named.some((q) => x0 < q[2] + 1 && x0 + w > q[0] - 1 && y - 8 < q[3] + 1 && y + 8 > q[1] - 1)) return false;
+        if (cities.some((c) => { if (c === city || c.region !== COUNTY.region) return false; const [px, py] = countyXY(c.lon, c.lat); return px > x0 - 4 && px < x0 + w + 4 && Math.abs(py - y) < 11; }) && city.id !== selectedId) return false;
+        named.push([x0, y - 8, x0 + w, y + 8]);
+        return true;
+      });
+      if (fits) flip.set(city.id, fits); else quiet.add(city.id);
+    }
     for (const city of cities) {
       const inset = city.region === COUNTY.region;
       const p = inset ? countyXY(city.lon, city.lat) : projection([city.lon, city.lat]);
@@ -138,8 +151,9 @@ export function createWorldMap(
       const selected = city.id === selectedId;
       const done = visited.has(city.id);
       const m = city.map ?? { dx: 10, dy: -8, anchor: 'start' as const };
-      const anchor = m.anchor ?? 'start';
-      const dx = m.dx, dy = m.dy;
+      const side = flip.get(city.id) ?? (inset && x > COUNTY.x + COUNTY.w / 2 ? 'end' : 'start');
+      const anchor = inset ? side : m.anchor ?? 'start';
+      const dx = inset ? (side === 'end' ? -8 : 8) : m.dx, dy = inset ? 0 : m.dy;
       const mx = m.mx ?? 0, my = m.my ?? 0;
       // Marker sits on the real city location, optionally nudged aside with a leader line in crowded Europe.
       const px = x + mx, py = y + my;
@@ -162,7 +176,7 @@ export function createWorldMap(
         ? `<circle cx="${px + 8}" cy="${py - 8}" r="4.2" fill="#E9A820" stroke="#14332D" stroke-width="1.4"/>`
         : '';
       const html = `
-        <g class="city-pin${inset ? ' is-inset' : ''}${selected ? ' is-selected' : ''}${done ? ' is-visited' : ''}" data-city="${city.id}" tabindex="0" role="button" aria-label="${escapeHtml(tip)}">
+        <g class="city-pin${inset ? ' is-inset' : ''}${quiet.has(city.id) ? ' is-quiet' : ''}${selected ? ' is-selected' : ''}${done ? ' is-visited' : ''}" data-city="${city.id}" tabindex="0" role="button" aria-label="${escapeHtml(tip)}">
           <title>${escapeHtml(tip)}</title>
           ${leader}
           ${pulse}
