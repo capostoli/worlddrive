@@ -598,7 +598,7 @@ interface WallEdge {
   u0: number;
 }
 
-function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, lobby: boolean | 2, offsetBase = 0.025, courtyard = false): WallEdge[] {
+function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, lobby: boolean | number | number[], offsetBase = 0.025, courtyard = false): WallEdge[] {
   const wind = windingOf(corners) * (courtyard ? -1 : 1);
   const n = corners.length;
   const edges: WallEdge[] = [];
@@ -617,7 +617,7 @@ function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: TH
     const ctx = wallCtx(col, seed, style, gH, fH, bay, e.tx, e.tz);
     // Negative auxiliary width distinguishes ordinary walls from custom landmark openings.
     ctx.aux = [-e.len, u];
-    ctx.kind = lobby === 2 ? 2 : lobby ? 1 : 0; // 2 = detached house
+    ctx.kind = Array.isArray(lobby) ? lobby[i] : Number(lobby); // 1 lobby, 2 detached house, 3 shopping parade, 4 big store, 5 its plain side and back walls
     const ax = a[0] + e.nx * boff, az = a[1] + e.nz * boff;
     const bx = b[0] + e.nx * boff, bz = b[1] + e.nz * boff;
     w.quad(
@@ -1149,6 +1149,10 @@ export class CityScene {
   private readonly treeCrownMats: THREE.MeshStandardMaterial[] = [];
   private readonly treeSnowUniform = { value: 0 };
   private readonly windTime = { value: 0 };
+  /** The car as the camera sees it, for thinning leaves in front of it. */
+  readonly heroView = { value: new THREE.Vector3() };
+  /** Posts that are on their way down. */
+  private readonly falling: { meshes: THREE.InstancedMesh[]; index: number; from: THREE.Matrix4; axis: THREE.Vector3; angle: number; speed: number }[] = [];
   private readonly treeIsPalm: boolean;
   private lampPoleMesh: THREE.InstancedMesh | null = null;
   private lampHeadMesh: THREE.InstancedMesh | null = null;
@@ -2244,6 +2248,50 @@ export class CityScene {
     const looks = new Map<number, FacadeLook>();
     const businesses = new PointGrid(24, world.raw.shops, 3);
     const shopWalls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[] = [];
+    // Shopping-centre buildings: fronts are the walls with car parks before them.
+    const bays = this.surveyed && world.raw.bays?.length ? new PointGrid(30, world.raw.bays, 3) : null;
+    const stores: { pts: number[]; fronts: { e: WallEdge; at: number[]; used: Set<number> }[]; top: number; dw: BGeo; seed: number }[] = [];
+    const buildStore = (w: BGeo, dw: BGeo, b: typeof world.buildings[number], corners: Corner[], h: number, wall: THREE.Color, seed: number): WallEdge[] => {
+      const big = b.area > 4200, gH = Math.min(4.3, h * 0.66), wind = windingOf(corners);
+      const lens = corners.map((a, i) => {
+        const c = corners[(i + 1) % corners.length], len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+        const nx = (c[1] - a[1]) / len * wind, nz = -(c[0] - a[0]) / len * wind;
+        const x = (a[0] + c[0]) / 2, z = (a[1] + c[1]) / 2, out = pointInPoly(x + nx * 0.8, z + nz * 0.8, corners) ? -1 : 1;
+        return { len, near: len > 9 && bays!.some(x + nx * out * 27, z + nz * out * 27, 13) };
+      });
+      const most = Math.max(...lens.map((l) => (l.near ? l.len : 0)), 0);
+      const fronts: { e: WallEdge; at: number[]; used: Set<number> }[] = [];
+      const PAINT = ['#bfa78c', '#ac917a', '#cdbfa6', '#a2a698', '#a48a7e', '#d8d2c6', '#9ea7a8', '#c2b193'];
+      const isFront = lens.map((l) => l.near && l.len > most * (big ? 0.55 : 0.3));
+      const walls = addWallTier(w, corners, 0, h, wall, seed, FACADE_STYLES.STUCCO, gH, 3.2, 2.9, isFront.map((f) => (f ? (big ? 4 : 3) : 5)));
+      let next = 0;
+      lens.forEach((l, i) => {
+        if (l.len < 0.05) return;
+        const e = walls[next++];
+        const front = isFront[i];
+        if (!e || !front) return;
+        const n = Math.max(1, Math.round(e.len / (big ? 46 : 24))), step = e.len / n, at: number[] = [];
+        for (let k = 0; k < n; k++) {
+          const mid = (k + 0.5) * step, half = Math.min(big ? 8.4 : 5.2 + rand(seed + k * 7.7) * 2, step * 0.44), top = h + (big ? 2.4 : 0.9 + rand(seed + k * 3.1) * 1.4);
+          const paint = detailCtx(C(PAINT[Math.floor(rand(seed * 1.7 + k * 5.3) * PAINT.length)]), seed + k, 4), trim = detailCtx(C('#efe8da'), seed + k, 4);
+          const d = big ? 2.6 : 1.5, y = gH * 0.96;
+          for (const side of [-1, 1]) {
+            const s = mid + side * (half - 0.55);
+            addWallBox(dw, e, s - 0.55, s + 0.55, 0, y, 0, d, paint);
+            addWallBox(dw, e, s - 0.7, s + 0.7, 0, 0.75, 0, d + 0.12, trim);
+          }
+          addWallBox(dw, e, mid - half, mid + half, y, top, -0.6, d, paint);
+          addWallBox(dw, e, mid - half - 0.25, mid + half + 0.25, top, top + 0.35, -0.8, d + 0.25, trim);
+          addWallBox(dw, e, mid - half, mid + half, y, y + 0.22, 0, d + 0.08, trim);
+          at.push(mid);
+          // Flat canopy over the pavement between the entrances.
+          if (!big && k + 1 < n) addWallBox(dw, e, mid + half + 0.1, mid + step - half - 0.1, gH * 0.8, gH * 0.8 + 0.28, 0, 2.1, detailCtx(C('#6b6256'), seed, 3));
+        }
+        fronts.push({ e, at, used: new Set() });
+      });
+      if (fronts.length) stores.push({ pts: b.pts, fronts, top: h, dw, seed });
+      return walls;
+    };
     const accent = world.missions.map((m) => ({ x: m.x, y: m.y }));
     const seedBase = this.seed;
     const square = this.resolvedLandmarks.find(l => l.def.id === 'times-square');
@@ -2352,7 +2400,10 @@ export class CityScene {
       }
       if (hideForLandmark) { hidden.add(b.idx); continue; }
       const { shell: w, detail: dw } = chunkAt(b.cx, b.cy);
-      const isAccent = b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14);
+      const store = !!bays && !b.look.i?.length && !b.look.w && !b.outlineOnly && b.h > 3.4 && b.h < 15.5
+        && (b.look.use === 'retail' ? b.area > 260 : !b.look.use && b.area > 1700)
+        && bays.some(b.cx, b.cy, 38 + Math.sqrt(b.area) * 0.6);
+      const isAccent = !store && (b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14));
       const [cx, cz] = centroidOf(corners);
       const bw = b.maxX - b.minX, bd = b.maxY - b.minY;
       const minDim = Math.max(3, Math.min(bw, bd));
@@ -2403,7 +2454,7 @@ export class CityScene {
       const gH = publicFront ? (h < 7.2 ? Math.max(2.6, h * 0.5) : 3.9 + r2 * .55) : 0;
       const upper = lv ? lv - Number(gH > 0) : 0;
       const measured = upper > 0 ? (h - gH) / upper : 0;
-      const fH = measured >= 2.4 && measured <= 5.8 ? measured : sd.fH * (0.97 + r1 * 0.08);
+      const fH = measured >= 2.4 && measured <= 5.8 ? measured : (this.surveyed && b.area > 700 && use !== 'home' && use !== 'hotel' && h < 18 ? 4.4 : sd.fH) * (0.97 + r1 * 0.08);
       const bay = sd.bay * (0.94 + r3 * 0.13);
 
       // Roof material kind: 0 flat/tar, 1 metal/zinc, 2 clay tile, 3 slate.
@@ -2455,6 +2506,9 @@ export class CityScene {
           const es = addWallTier(w, t.corners, t.y0, t.y1, tc, seed, t.style, gH, fH, bay, lobby, 0.03);
           if (!baseEdges.length) baseEdges = es;
         }
+        tierTopY = h;
+      } else if (store) {
+        baseEdges = buildStore(w, dw, b, corners, h, wallCol, seed);
         tierTopY = h;
       } else if (wingRoof) {
         const eave = Math.max(2.4, h - (b.look.rh ?? 1.5)), roof = mappedColour(b.look.rc ?? '8b847a');
@@ -2539,7 +2593,7 @@ export class CityScene {
 
       // Roof cap + rooftop life.
       const topY = tierTopY;
-      const topIsFlat = !(wingRoof || mappedRoof || hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
+      const topIsFlat = store || !(wingRoof || mappedRoof || hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
       const flatCol = b.look.rc ? mappedColour(b.look.rc) : C(flatRoofHex);
       for (const yard of courtyards) addWallTier(w, yard, 0, h, wallCol, seed, style, 0, fH, bay, false, 0.025, true);
       if (topIsFlat) {
@@ -2550,7 +2604,7 @@ export class CityScene {
       }
 
       wrapLed(baseEdges, cx, cz, h, seed);
-      dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby }, h, { r2, r3 });
+      if (!store) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby }, h, { r2, r3 });
 
       // Mechanical plant / penthouses / antennas / water tanks / landmark crowns.
       const [tcx, tcz] = centroidOf(topCorners);
@@ -2702,7 +2756,7 @@ export class CityScene {
         dressStreet(dw, edges, { seed: wallSeed, style, wallCol, gH, fH, bay, lobby: parent?.lobby ?? false }, p.h, { r2, r3 });
       }
     });
-    this.hangRealSigns(shopWalls);
+    this.hangRealSigns(shopWalls, stores);
 
     const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.65 });
     hookFacadeShader(buildingMat, this.buildingUniforms, this.lampUniforms, 'worlddrive-buildings-v4');
@@ -2741,7 +2795,7 @@ export class CityScene {
   }
 
   /** Hang each mapped business's own sign on the street wall it stands behind. */
-  private hangRealSigns(walls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[]): void {
+  private hangRealSigns(walls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[], stores: { pts: number[]; fronts: { e: WallEdge; at: number[]; used: Set<number> }[]; top: number; dw: BGeo; seed: number }[]): void {
     const { shops = [], shopNames = [] } = this.world.raw;
     if (!shops.length || !this.realSigns.size) return;
     const CELL = 24, grid = new Map<string, number[]>();
@@ -2757,6 +2811,23 @@ export class CityScene {
     for (let i = 0; i + 2 < shops.length; i += 3) {
       const x = shops[i], z = shops[i + 1], uv = this.realSigns.get(shopNames[shops[i + 2]]);
       if (!uv) continue;
+      const store = stores.find((s) => pointInPoly(x, z, s.pts));
+      if (store) {
+        // Over the nearest free entrance of the shop's own building.
+        let best = Infinity, pick: { f: typeof store.fronts[number]; k: number } | null = null;
+        for (const f of store.fronts) f.at.forEach((s, k) => {
+          const d = Math.hypot(f.e.ox + f.e.tx * s - x, f.e.oz + f.e.tz * s - z);
+          if (!f.used.has(k) && d < best) { best = d; pick = { f, k }; }
+        });
+        if (!pick) continue;
+        const { f, k } = pick as { f: typeof store.fronts[number]; k: number }, e = f.e, d = store.fronts[0].at.length && polyAreaSigned(store.pts) ? (Math.abs(polyAreaSigned(store.pts)) > 4200 ? 2.6 : 1.5) + 0.03 : 1.53;
+        f.used.add(k);
+        const gH = Math.min(4.3, store.top * 0.66), w = d > 2 ? 11 : 7.4, hh = w / 6, y0 = (gH + store.top + 0.6) / 2 - hh / 2 + 0.2;
+        const face = (s: number, y: number, u: number, v: number) => wallPoint(e, s, y, d, [u, v]);
+        const s0 = f.at[k] - w / 2, s1 = s0 + w;
+        store.dw.quad(face(s0, y0, uv[0], uv[1]), face(s1, y0, uv[2], uv[1]), face(s1, y0 + hh, uv[2], uv[3]), face(s0, y0 + hh, uv[0], uv[3]), e.nx, 0, e.nz, detailCtx(C('#ffffff'), store.seed, 2));
+        continue;
+      }
       let best = 18, wall = -1, at = 0;
       const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
       for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) for (const k of grid.get(`${gx + ox},${gz + oz}`) ?? []) {
@@ -2997,7 +3068,7 @@ export class CityScene {
       const list = byKind.get(kind);
       if (list) list.push(i); else byKind.set(kind, [i]);
     }
-    const uniforms = { uTreeSnow: this.treeSnowUniform, uWindTime: this.windTime };
+    const uniforms = { uTreeSnow: this.treeSnowUniform, uWindTime: this.windTime, uHero: this.heroView };
     const leafMat = makeLeafMaterial(foliage, uniforms, 1.12);
     this.treeCrownMats.push(leafMat);
     const bark = makeBarkMaterial(foliage, '#c9c2b8'), palmBark = makeBarkMaterial(foliage, this.surveyed ? '#efece4' : '#d8c8ad');
@@ -3065,6 +3136,13 @@ export class CityScene {
       const k = i - realTreeCount - streetTreeCount;
       return [this.extraTrees[k * 2], this.extraTrees[k * 2 + 1]];
     };
+
+    // Trunks stop the car, except seedlings and the odd surveyed crown whose centre falls on the tarmac.
+    for (let i = 0; i < count; i++) {
+      const [x, z] = treeXZ(i), dm = world.raw.treeH?.[i], h = dm === undefined ? 8 : Math.abs(dm) / 10;
+      if (h < 3 || world.isInsideAnyRoad(x, z, 0.3) || world.isLot(x, z)) continue;
+      world.solids.add({ x, y: z, r: 0.14 + h * 0.014, h });
+    }
 
     if (foliage) {
       this.buildGrownTrees(foliage, count, realTreeCount, streetTreeCount, treeXZ);
@@ -3217,6 +3295,27 @@ if (uTreeSnow > 0.001) {
 
   /* ================================================================ Street lamps ================================================================ */
 
+  /** A lamp post that stands until it is hit hard, then topples away from the car. */
+  private addPost(x: number, y: number, r: number, meshes: THREE.InstancedMesh[], index: number): void {
+    this.world.solids.add({ x, y, r, h: 8, fall: (dx, dy) => {
+      const from = new THREE.Matrix4();
+      meshes[0].getMatrixAt(index, from);
+      this.falling.push({ meshes, index, from, axis: new THREE.Vector3(dy, 0, -dx), angle: 0, speed: 1.1 });
+    } });
+  }
+
+  private updateFalling(dt: number): void {
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const f = this.falling[i];
+      f.speed += dt * 3.4 * Math.max(0.35, Math.sin(f.angle));
+      f.angle = Math.min(1.53, f.angle + f.speed * dt);
+      const turn = new THREE.Matrix4().makeRotationAxis(f.axis, f.angle), at = new THREE.Vector3().setFromMatrixPosition(f.from);
+      const m = new THREE.Matrix4().makeTranslation(at.x, at.y + 0.1 * Math.sin(f.angle), at.z).multiply(turn).multiply(new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z)).multiply(f.from);
+      for (const mesh of f.meshes) { mesh.setMatrixAt(f.index, m); mesh.instanceMatrix.needsUpdate = true; }
+      if (f.angle >= 1.53) this.falling.splice(i, 1);
+    }
+  }
+
   private buildLamps(): void {
     const world = this.world;
     const sites = world.lampSites();
@@ -3319,6 +3418,7 @@ if (uTreeSnow > 0.001) {
       mat4.compose(pos, q, scl);
       pools.setMatrixAt(i, mat4);
     }
+    chosen.forEach((l, i) => this.addPost(l.x, l.y, 0.12, [poles, heads], i));
     poles.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; pools.instanceMatrix.needsUpdate = true;
     poles.computeBoundingSphere(); heads.computeBoundingSphere(); pools.computeBoundingSphere();
     this.group.add(poles, heads, pools);
@@ -3335,6 +3435,7 @@ if (uTreeSnow > 0.001) {
       const white = new THREE.MeshStandardMaterial({ color: '#e9e8e3', roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
       const a = new THREE.InstancedMesh(shaft, white, posts.length), b = new THREE.InstancedMesh(globe, headMat, posts.length);
       posts.forEach((l, i) => { mat4.makeTranslation(l.x + Math.sin(l.angle) * -0.1, this.world.deckAt(l.x, l.y, 99, 1.7), l.y + Math.cos(l.angle) * -0.1); a.setMatrixAt(i, mat4); b.setMatrixAt(i, mat4); });
+      posts.forEach((l, i) => this.addPost(l.x + Math.sin(l.angle) * -0.1, l.y + Math.cos(l.angle) * -0.1, 0.16, [a, b], i));
       a.castShadow = true; a.name = 'acorn-posts';
       a.computeBoundingSphere(); b.computeBoundingSphere();
       this.group.add(a, b);
@@ -3637,6 +3738,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
   update(dt: number, time: number, focus?: { x: number; y: number }): void {
     this.time = time;
     this.windTime.value = time;
+    if (this.falling.length) this.updateFalling(dt);
     // Two scrolling water normal layers give a more organic, directional ripple.
     this.waterNormal.offset.set(time * 0.012, time * 0.019);
     if (focus && dt > 0) this.pedestrians.update(dt, focus);

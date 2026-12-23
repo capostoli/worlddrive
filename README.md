@@ -1,6 +1,6 @@
 # WorldDrive
 
-**Drive the real world — now in full 3D.** A browser road-trip game played on actual OpenStreetMap streets, rendered as a living third-person 3D city under each city's live sky from Open-Meteo. Pick one of ten hand-picked cities, six surveyed places in Lee County, Florida, or type almost any town on Earth; WorldDrive fetches its real streets, buildings, parks, water and landmarks, raises them into a drivable 3D miniature with **50 hand-modelled landmarks**, fills the lanes with ambient traffic and gives you three real landmarks to deliver postcards to.
+**Drive the real world — now in full 3D.** A browser road-trip game played on actual OpenStreetMap streets, rendered as a living third-person 3D city under each city's live sky from Open-Meteo. Pick one of ten hand-picked cities, eleven surveyed places in Lee County, Florida, or type almost any town on Earth; WorldDrive fetches its real streets, buildings, parks, water and landmarks, raises them into a drivable 3D miniature with **50 hand-modelled landmarks**, fills the lanes with ambient traffic and gives you three real landmarks to deliver postcards to.
 
 No API keys. No install. No fake maps.
 
@@ -25,13 +25,14 @@ The player cars use reference lengths and wheelbases from the [Mazda CX-30 manua
 
 ## Lee County, Florida
 
-Fort Myers, Cape Coral, Fort Myers Beach, Sanibel, Bell Tower and Matlacha are built from survey data instead of a city style:
+Fort Myers, Cape Coral, Fort Myers Beach, Sanibel, Bell Tower, Matlacha, Alico Road, Estero, Coconut Point, Bonita Springs and Bonita Beach are built from survey data instead of a city style:
 
 | First Street, Fort Myers | Over the Matanzas Pass Bridge |
 | --- | --- |
 | ![First Street](docs/lee/fm-first-street.jpg) | ![Fort Myers Beach](docs/lee/fmb-chase.jpg) |
 | ![McGregor Boulevard](docs/lee/fm-mcgregor.jpg) | ![Sanibel Lighthouse](docs/lee/sanibel-lighthouse.jpg) |
 | ![Matlacha](docs/lee/matlacha-air.jpg) | ![Bell Tower](docs/lee/belltower-air.jpg) |
+| ![Alico Road and Gulf Coast Town Center](docs/lee/alico-air.jpg) | ![Bonita Beach](docs/lee/bonita-beach-air.jpg) |
 
 | Layer | Source | Used for |
 | --- | --- | --- |
@@ -88,7 +89,7 @@ npm run build      # type-check + production build in dist/
 npm run preview    # serve the production build locally
 ```
 
-The sixteen prefetched places live in `public/data/cities/`, so they work offline after the page assets load. Live weather needs internet access to `api.open-meteo.com`; if it's unreachable WorldDrive falls back to a clearly-labelled offline estimate derived from latitude, season and a rough local clock. Typing an arbitrary city needs internet access to Nominatim and Overpass.
+The 21 prefetched places live in `public/data/cities/`, so they work offline after the page assets load. Live weather needs internet access to `api.open-meteo.com`; if it's unreachable WorldDrive falls back to a clearly-labelled offline estimate derived from latitude, season and a rough local clock. Typing an arbitrary city needs internet access to Nominatim and Overpass.
 
 The 3D view needs **WebGL 2** (any current Chrome, Edge, Firefox or Safari with hardware acceleration). On weak integrated GPUs, use `?quality=medium` or `?quality=low`, or let the automatic quality tracker do it for you.
 
@@ -117,6 +118,10 @@ The pause menu has a close button, backdrop click, **Resume**, **Restart from sc
 
 **Field notes**
 
+- Every delivery ends in a posed picture of the landmark, which is kept for the finish card. Accelerate to skip it.
+- **Medals:** gold, silver and bronze times are worked out from the length and turns of each route. Recovering the car costs 5 seconds; driving past a bonus landmark takes 15 off.
+- **Run errands instead** (finish card) sends you to three real businesses in the same place, a different set each time.
+- Trees stop the car. Lamp posts snap if you hit them fast enough.
 - Delivery triggers when you enter the pulsing coral ring and light pillar on the road. The landmark itself sits at its true OSM position (marked with a floating pin and connected by a dashed line); the drop-off is snapped to the nearest comfortable reachable street. When the target leaves the screen, an edge arrow with distance points the way.
 - Every leg automatically recalculates if you wander more than ~23 m off the route. There is no penalty for exploring; `R` repositions you onto the nearest comfortable street and faces you along the next leg.
 - Handbrake + steering at 30–60 km/h starts a drift; wet and snowy streets slide much earlier. Holding a drift rewards a style tick every ~1.1 s; passing within a metre of a moving car's bodywork, above about 35 km/h and without touching it, scores a **NEAR MISS** (faster and tighter pays more). Consecutive events raise the flow multiplier (up to ×5) and keep the chain alive for 4.6 s. A hit harder than roughly 9 km/h (or a splash or manual `R`) breaks the chain and takes style points away.

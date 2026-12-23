@@ -173,6 +173,7 @@ export interface RawCityData {
 }
 
 export interface StampData {
+  medal?: 'gold' | 'silver' | 'bronze';
   time: number;
   distance: number;
   topSpeed: number;
@@ -196,6 +197,7 @@ export interface InputState {
 }
 
 export interface HudState {
+  par: { gold: number; silver: number; bronze: number };
   speedKmh: number;
   gear: 'D' | 'R' | 'N';
   roadName: string;

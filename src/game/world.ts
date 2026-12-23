@@ -1,3 +1,4 @@
+import { Solids } from './solids';
 import { PointGrid } from './pointGrid';
 import type { RawArea, RawBuilding, RawCityData, RawLandmark, RawLook, RawRoad } from '../types';
 import { clamp, hashString } from '../utils';
@@ -326,6 +327,10 @@ export class CityWorld {
   private roadGrid = new Map<number, number[]>(); // seg index list
   private segs: RoadSeg[] = [];
   private buildingGrid = new Map<number, number[]>();
+  /** Tree trunks and lamp posts, filled in by the scene that draws them. */
+  readonly solids = new Solids();
+  /** True when the stops are errands to real local businesses instead of the curated postcards. */
+  errands = false;
   private parkedGrid = new Map<number, number[]>();
   private waterGrid = new Map<number, number[]>();
   private waterAreas: { area: Area; pts: number[]; path: Path2D; idx: number }[] = [];
@@ -360,7 +365,7 @@ export class CityWorld {
       // Florida parks on driveways and in lots; only the old downtown grid has kerbside bays.
       'fort-myers': 0.45, 'cape-coral': 0.06, 'fort-myers-beach': 0.05, sanibel: 0, 'bell-tower': 0, matlacha: 0.05,
     };
-    const density = DENSITY[raw.id] ?? 0.65;
+    const density = DENSITY[raw.id] ?? (raw.ground ? 0 : 0.65);
     let seed = hashString(raw.id || 'worlddrive') % 100000 + 7;
     const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const crossings = new PointGrid(12, raw.props?.crossings, 3);
@@ -1171,6 +1176,54 @@ export class CityWorld {
       if (!this.nearestRoad(x, y, 22).onRoad) return true;
     }
     return false;
+  }
+
+  /** Height of the tallest building over a point, 0 in the open. */
+  roofAt(x: number, y: number, margin = 0): number {
+    let top = 0;
+    const cx = Math.floor(x / B_CELL), cy = Math.floor(y / B_CELL);
+    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (const bi of this.buildingGrid.get(ckey(cx + ox, cy + oy)) ?? []) {
+      const b = this.buildings[bi];
+      if (b.h <= top || x < b.minX - margin || x > b.maxX + margin || y < b.minY - margin || y > b.maxY + margin) continue;
+      if (margin > 0 || pointInPoly(x, y, b.pts)) top = b.h;
+    }
+    return top;
+  }
+
+  resolveSolidCollision(x: number, y: number, heading: number, vx: number, vy: number) {
+    return this.solids.resolve(x, y, heading, this.hullOffsets, 0.94, vx, vy);
+  }
+
+  /** Swap the postcards for three errands to businesses that really stand here. Returns false when the map names too few. */
+  planErrands(random: () => number = Math.random): boolean {
+    const { shops = [], shopNames = [] } = this.raw;
+    const spots: { name: string; x: number; y: number }[] = [];
+    for (let i = 0; i + 2 < shops.length; i += 3) {
+      const name = shopNames[shops[i + 2]];
+      if (name && name.length > 2 && name.length < 34) spots.push({ name, x: shops[i], y: shops[i + 1] });
+    }
+    for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+    const picked: GameLandmark[] = [];
+    let fx = this.spawnX, fy = this.spawnY;
+    // Prefer a proper drive between stops; settle for shorter hops where the shops all sit together.
+    for (const least of [420, 220, 110]) {
+      for (const s of spots) {
+        if (picked.length === 3) break;
+        const hop = Math.hypot(s.x - fx, s.y - fy);
+        if (hop < least || hop > 1900 || picked.some((p) => p.name === s.name)) continue;
+        const node = this.nearestDropoffNode(s.x, s.y, true);
+        if (node < 0) continue;
+        const roadX = this.nodeX[node], roadY = this.nodeY[node], roadDist = Math.hypot(roadX - s.x, roadY - s.y);
+        if (roadDist > 110) continue;
+        const road = this.nearestRoad(roadX, roadY).name;
+        picked.push({ id: `errand-${picked.length}`, name: s.name, kind: 'shop', blurb: road ? `Parcel dropped off on ${road}.` : 'Parcel dropped off.', x: s.x, y: s.y, node, roadX, roadY, roadDist });
+        fx = s.x; fy = s.y;
+      }
+    }
+    if (picked.length < 3) return false;
+    this.missions = picked;
+    this.errands = true;
+    return true;
   }
 
   isInsideBuilding(x: number, y: number, margin = 0): boolean {

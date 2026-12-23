@@ -2,7 +2,16 @@ import * as THREE from 'three';
 import type { FoliageAssets } from './surfaceAssets';
 
 /** Uniforms shared by every plant so wind and snow stay in step. */
-export interface PlantUniforms { uTreeSnow: { value: number }; uWindTime: { value: number } }
+export interface PlantUniforms { uTreeSnow: { value: number }; uWindTime: { value: number }; uHero: { value: THREE.Vector3 } }
+
+/** Leaves between the lens and the car thin out, so a low branch never hides it. `uHero` is the car in view space, z = distance (0 = off). */
+const SEE_THROUGH = /* glsl */`
+if (uHero.z > 0.0 && vViewPosition.z < uHero.z * 0.93) {
+  float wdS = vViewPosition.z / uHero.z;
+  float wdGap = length(-vViewPosition.xy - uHero.xy * wdS) - (0.7 + 2.1 * wdS);
+  float wdDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (wdDither > smoothstep(0.0, 1.1, wdGap) + 0.1) discard;
+}`;
 
 const SNOW = /* glsl */`
 if (uTreeSnow > 0.001) {
@@ -62,13 +71,13 @@ vAo = aAo;
 }
 #endif${lod ? LOD_HIDE : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vAo;\nuniform float uTreeSnow;')
-      .replace('#include <map_fragment>', `#include <map_fragment>\n${COVERAGE}\ndiffuseColor.rgb *= mix(0.42, 1.0, vAo);${SNOW}`)
+      .replace('#include <common>', '#include <common>\nvarying float vAo;\nuniform float uTreeSnow;\nuniform vec3 uHero;')
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${SEE_THROUGH}\n${COVERAGE}\ndiffuseColor.rgb *= mix(0.42, 1.0, vAo);${SNOW}`)
       // Shading normals describe the crown, not the card, so back faces must not be flipped.
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${TRANSLUCENCY}\nreflectedLight.indirectDiffuse *= mix(0.45, 1.0, vAo);\nreflectedLight.indirectSpecular *= vAo * vAo;`);
   };
-  mat.customProgramCacheKey = () => `worlddrive-leaf-v3-${lod ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `worlddrive-leaf-v4-${lod ? 1 : 0}`;
   return mat;
 }
 

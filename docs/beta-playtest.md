@@ -39,6 +39,16 @@ Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this wo
 
 Everything below is the original report.
 
+## Update: five more fixed (23 December 2026)
+
+- **7. Landmark payoff.** The clock stops, the camera finds the best clear view of the landmark and the picture goes on the finish card.
+- **8. After the first run.** Gold, silver and bronze times, errands to real businesses, and 15 seconds off for each bonus landmark found.
+- **11. Camera blockers.** The chase camera rises over buses and vans, and leaves in front of the car turn see-through.
+- **13. Street furniture.** Trees are solid; lamp posts snap above about 16 km/h.
+- **14. Crashes.** Every recovery costs 5 seconds, so `R` is no longer free.
+
+Still open: 12 (low quality is not low), 18 (copy-pasted streets, night crowds) and 20 (Rome's opening shot).
+
 ## How it was tested
 
 - A scripted driver used real key presses; I reviewed sampled screenshots and the event log. It is clumsier than a human, so treat stuck counts and lap times as indicative. Items marked **[proven]** were also confirmed in code or by a direct test.

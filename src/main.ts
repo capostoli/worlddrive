@@ -1,3 +1,4 @@
+import { medalFor } from './game/par';
 import '@fontsource-variable/fraunces/full.css';
 import '@fontsource-variable/fraunces/full-italic.css';
 import '@fontsource-variable/space-grotesk';
@@ -100,9 +101,15 @@ const finishCity = $id('finish-city');
 const finishCopy = $id('finish-copy');
 const finishStats = $id('finish-stats');
 const finishLandmarks = $id('finish-landmarks');
+const finishMedal = $id('finish-medal');
 const btnNextCity = $id<HTMLButtonElement>('btn-next-city');
 const btnDriveAgain = $id<HTMLButtonElement>('btn-drive-again');
 const btnFinishAtlas = $id<HTMLButtonElement>('btn-finish-atlas');
+
+const postcardEl = $id('postcard');
+const postcardStamp = $id('postcard-stamp');
+const postcardTitle = $id('postcard-title');
+const postcardText = $id('postcard-text');
 
 const loadingOverlay = $id('loading-overlay');
 const loaderKicker = $id('loader-kicker');
@@ -147,6 +154,7 @@ function persistSettings() {
 }
 
 const CITY_ACCENTS: Record<string, string> = {
+  'coconut-point': '#1C7C74', estero: '#4B7DA6', alico: '#D98A2B', 'bonita-springs': '#C8553D', 'bonita-beach': '#2A8FA3',
   'new-york': '#F2552C', paris: '#E9A820', london: '#1C7C74', tokyo: '#D94F70', sydney: '#2A8FA3',
   'fort-myers': '#C8553D', 'cape-coral': '#2A8FA3', 'fort-myers-beach': '#D98A2B', sanibel: '#1C7C74', 'bell-tower': '#4B7DA6', matlacha: '#D94F70',
   rio: '#E9A820', reykjavik: '#4B7DA6', 'cape-town': '#D98A2B', rome: '#C8553D', singapore: '#1C7C74',
@@ -171,6 +179,8 @@ let searchBusy = false;
 let launchSeq = 0;
 let freshStampId: string | null = null;
 let finishNextMeta: CityMeta | null = null;
+/** Pictures taken at the stops of the current drive. */
+let pictures: string[] = [];
 let hintsTimer = 0;
 let searchErrorTimer = 0;
 let paintPreview3D: PaintPreviewController | null = null;
@@ -354,8 +364,8 @@ function renderPassport(freshId: string | null = null) {
   passportStamps.innerHTML = CITIES.map((c) => {
     const done = Boolean(save.stamps[c.id]);
     const st = save.stamps[c.id];
-    const title = done ? `${c.name} · stamped ${new Date(st.date).toLocaleDateString()} · best ${formatTime(st.time)}` : `${c.name} · not stamped yet`;
-    return `<div class="stamp${done ? ' is-done' : ''}${freshId === c.id ? ' is-fresh' : ''}" title="${escapeHtml(title)}">
+    const title = done ? `${c.name} · stamped ${new Date(st.date).toLocaleDateString()} · best ${formatTime(st.time)}${st.medal ? ` · ${st.medal} medal` : ''}` : `${c.name} · not stamped yet`;
+    return `<div class="stamp${done ? ' is-done' : ''}${st?.medal ? ` has-${st.medal}` : ''}${freshId === c.id ? ' is-fresh' : ''}" title="${escapeHtml(title)}">
       <div class="stamp-circle">${escapeHtml(c.code)}</div>
       <div class="stamp-name">${escapeHtml(c.name.replace('Rio de Janeiro', 'Rio').replace('Reykjavík', 'Reykjavik').replace('Cape Town', 'Cape Town'))}</div>
     </div>`;
@@ -406,11 +416,16 @@ function renderCityCard(animate = false) {
       <button class="cc-start" id="start-drive-btn" type="button">
         <span>Start the engine</span><span class="start-arrow">${icon('arrow-right', 16)}</span>
       </button>
+      <button class="cc-errands" id="start-errands-btn" type="button" title="Three deliveries to real businesses, different every time">Run errands instead</button>
       <div class="cc-meta"><b>${escapeHtml(meta.code)}</b> · real OSM streets · best ${stamped ? formatTime(stamped.time) : '—'}</div>
     </div>`;
   $id('start-drive-btn').addEventListener('click', () => {
     audio.unlock(); audio.click();
     void startCity(meta);
+  });
+  $id('start-errands-btn').addEventListener('click', () => {
+    audio.unlock(); audio.click();
+    void startCity(meta, { errands: true });
   });
   $id('card-weather-btn').addEventListener('click', () => openCustomizer('weather'));
   cityCardEl.querySelectorAll<HTMLButtonElement>('#card-sky-toggle button').forEach((b) => {
@@ -486,7 +501,7 @@ function hideLoading() {
 
 /* ------------------------------- Start a drive ------------------------------- */
 
-async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCityData } = {}) {
+async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCityData; errands?: boolean } = {}) {
   const seq = ++launchSeq;
   audio.unlock();
   audio.setPaused(false);
@@ -534,11 +549,13 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
         ? `${meta.name} only gave up ${world.missions.length} drivable landmark${world.missions.length === 1 ? '' : 's'} from OpenStreetMap. Try a nearby larger city.`
         : `The map around ${meta.name} is missing its postcard stops. Try another city.`);
     }
+    const noErrands = opts.errands && !world.planErrands();
     await delay(240);
     if (seq !== launchSeq) return;
     updateLoading('Developing the street scene…', 94);
     if (!await startDriveSession(meta, raw, world, weather, () => seq === launchSeq)) return;
     hideLoading();
+    if (noErrands) pushToast({ eyebrow: 'ERRANDS', title: 'Too few shops here', body: 'The map names too few businesses in this place, so it is postcards today.' });
   } catch (err) {
     if (seq !== launchSeq) return;
     hideLoading();
@@ -601,12 +618,23 @@ async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWo
     onHud: (h) => updateHud(h, meta, live),
     onCountdown: (label) => updateCountdown(label),
     onToast: (t) => pushToast(t),
+    onDelivered: (p) => {
+      setText(postcardStamp, `${world.errands ? 'PARCEL' : 'POSTCARD'} ${p.index + 1} OF ${p.total} · DELIVERED`);
+      setText(postcardTitle, p.target.name);
+      setText(postcardText, p.target.blurb);
+      postcardEl.hidden = false;
+      screenGame.classList.add('is-posing');
+    },
+    onPicture: (p) => { pictures[p.index] = p.url; },
     onMissionAdvance: (p) => {
-      if (!p.done) srAnnounce(`Postcard delivered. Next stop: ${world.missions[Math.min(p.index, world.missions.length - 1)]?.name || ''}`);
+      hidePostcard();
+      if (!p.done) srAnnounce(`Delivered. Next stop: ${world.missions[Math.min(p.index, world.missions.length - 1)]?.name || ''}`);
     },
     onFinish: (summary) => handleFinish(summary, meta, currentWeather ?? weather),
     onCamera: (mode) => updateCameraUI(mode),
   };
+  pictures = [];
+  hidePostcard();
   game = new Game(gameCanvas, minimapCanvas, meta, world, weather, audio, settings, callbacks);
   const session = game;
   await session.prepare();
@@ -619,6 +647,11 @@ async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWo
     pushToast({ eyebrow: 'FIRST DRIVE', title: 'Golden hour, on us', body: `It is night in ${meta.name} right now. The lighting button brings back the live sky.` });
   }
   return true;
+}
+
+function hidePostcard() {
+  postcardEl.hidden = true;
+  screenGame.classList.remove('is-posing');
 }
 
 /* ------------------------------- Weather UI ------------------------------- */
@@ -647,9 +680,10 @@ function updateHud(h: HudState, meta: CityMeta, weather: WeatherNow) {
 
   const isDoneDelivered = h.delivered > h.targetIndex;
   let eyebrow: string;
-  if (!h.targetName || h.targetIndex >= h.targetCount) eyebrow = 'ALL POSTCARDS DELIVERED';
-  else if (isDoneDelivered) eyebrow = `POSTCARD ${h.delivered} OF ${h.targetCount} · DELIVERED`;
-  else eyebrow = `POSTCARD ${h.targetIndex + 1} OF ${h.targetCount}`;
+  const noun = game?.world.errands ? 'PARCEL' : 'POSTCARD';
+  if (!h.targetName || h.targetIndex >= h.targetCount) eyebrow = `ALL ${noun}S DELIVERED`;
+  else if (isDoneDelivered) eyebrow = `${noun} ${h.delivered} OF ${h.targetCount} · DELIVERED`;
+  else eyebrow = `${noun} ${h.targetIndex + 1} OF ${h.targetCount}`;
   setText(missionEyebrow, eyebrow);
 
   let pips = '';
@@ -665,7 +699,10 @@ function updateHud(h: HudState, meta: CityMeta, weather: WeatherNow) {
   if (!h.targetName) setText(missionDist, 'ALL DONE');
   else if (isDoneDelivered) setText(missionDist, 'DELIVERED ✓');
   else setText(missionDist, formatDistance(h.targetDistM));
-  setText(missionTimer, formatTime(h.timeSec));
+  // The clock always shows the best medal still within reach.
+  const goal = medalFor(h.par, h.timeSec);
+  setHtml(missionTimer, goal ? `${formatTime(h.timeSec)} <i class="medal-dot is-${goal}"></i>${formatTime(h.par[goal])}` : formatTime(h.timeSec));
+  missionTimer.title = goal ? `Finish by ${formatTime(h.par[goal])} for ${goal}` : 'Past the medal times';
   setText(missionRoad, `${localClock(weather, meta)} local`);
 
   const ins = h.instruction;
@@ -814,9 +851,13 @@ function togglePause() {
 /* --------------------------------- Finish --------------------------------- */
 
 function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow) {
+  hidePostcard();
   const prev = save.stamps[summary.cityId];
-  const isBest = !prev || summary.timeSec < prev.time;
-  save.stamps[summary.cityId] = {
+  const best = prev ? formatTime(Math.min(prev.time, summary.errands ? Infinity : summary.timeSec)) : '';
+  const isBest = !summary.errands && (!prev || summary.timeSec < prev.time);
+  const RANK = { gold: 3, silver: 2, bronze: 1 };
+  if (!summary.errands) save.stamps[summary.cityId] = {
+    medal: prev?.medal && RANK[prev.medal] >= (summary.medal ? RANK[summary.medal] : 0) ? prev.medal : summary.medal ?? undefined,
     time: isBest ? summary.timeSec : prev.time,
     distance: summary.distanceM,
     topSpeed: summary.topSpeedKmh,
@@ -826,7 +867,7 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
   save.totalDrives = (save.totalDrives || 0) + 1;
   save.totalDistance = (save.totalDistance || 0) + summary.distanceM;
   persistSave();
-  freshStampId = summary.cityId;
+  freshStampId = summary.errands ? null : summary.cityId;
 
   const idx = CITIES.findIndex((c) => c.id === summary.cityId);
   const order = idx >= 0 ? [...CITIES.slice(idx + 1), ...CITIES.slice(0, idx)] : CITIES;
@@ -838,6 +879,7 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
     const realSky = `${weather.source === 'live' ? 'Live' : weather.source === 'custom' ? 'Your own' : 'Estimated'} weather: ${weather.label.toLowerCase()}, ${formatTemp(weather.tempC)}.`;
     finishCopy.textContent = isBest
       ? `Three postcards delivered in a new best time. ${realSky} Another stamp for the atlas.`
+      : summary.errands ? `Three parcels dropped off around ${meta.name}. ${realSky} ${prev ? `Your best postcard run is still ${best}.` : 'Its postcards are still waiting for a stamp.'}`
       : `Three postcards delivered. Your best in ${meta.name} still stands at ${formatTime(save.stamps[summary.cityId].time)} — the atlas keeps the stamp.`;
   } else if (meta.custom) {
     finishCopy.textContent = `Fetched live from OpenStreetMap and driven in ${formatTime(summary.timeSec)}. Three real postcards delivered in ${meta.name}.`;
@@ -845,19 +887,26 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
     finishCopy.textContent = `That's every place stamped. Every street real, every postcard delivered — a proper world driver.`;
   }
 
+  if (summary.errands) finishCopy.textContent = `Three parcels handed over at real businesses in ${meta.name}. Errands are drawn afresh every time.`;
+  const next = summary.medal === 'gold' ? null : summary.medal === 'silver' ? 'gold' as const : summary.medal === 'bronze' ? 'silver' as const : 'bronze' as const;
+  finishMedal.className = `finish-medal${summary.medal ? ` is-${summary.medal}` : ' is-none'}`;
+  finishMedal.innerHTML = `<b>${summary.medal ? `${summary.medal[0].toUpperCase()}${summary.medal.slice(1)} medal` : 'No medal this time'}</b><span>${next ? `${formatTime(summary.timeSec - summary.par[next])} short of ${next} (${formatTime(summary.par[next])})` : `Gold time was ${formatTime(summary.par.gold)}`}${summary.found ? ` · ${summary.found} landmark${summary.found === 1 ? '' : 's'} found` : ''}</span>`;
+
   const avgKmh = summary.timeSec > 0 ? (summary.distanceM / summary.timeSec) * 3.6 : 0;
   const [distTxt, distUnit] = toLongDistance(summary.distanceM);
   const [driftTxt, driftUnit] = summary.driftM >= 1000 ? toLongDistance(summary.driftM) : formatDistance(summary.driftM).split(' ');
   const styleSub = summary.styleScore >= 12000 ? 'street legend' : summary.styleScore >= 6000 ? 'flow state' : summary.styleScore >= 3000 ? 'smooth operator' : summary.styleScore >= 1000 ? 'finding the flow' : 'chain up drifts & near misses';
   finishStats.innerHTML = `
-    <div class="finish-stat"><div class="fs-label">Time</div><div class="fs-value">${formatTime(summary.timeSec)}</div><div class="fs-sub">${isBest ? (prev ? 'NEW BEST' : 'FIRST STAMP') : `BEST ${formatTime(save.stamps[summary.cityId].time)}`}</div></div>
+    <div class="finish-stat"><div class="fs-label">Time</div><div class="fs-value">${formatTime(summary.timeSec)}</div><div class="fs-sub">${summary.errands ? 'ERRANDS' : isBest ? (prev ? 'NEW BEST' : 'FIRST STAMP') : `BEST ${formatTime(save.stamps[summary.cityId].time)}`}</div></div>
     <div class="finish-stat"><div class="fs-label">Distance</div><div class="fs-value">${distTxt}<small>${distUnit}</small></div><div class="fs-sub">${Math.round(toSpeed(avgKmh))} ${speedUnit()} avg</div></div>
     <div class="finish-stat"><div class="fs-label">Top speed</div><div class="fs-value">${Math.round(toSpeed(summary.topSpeedKmh))}<small>${speedUnit()}</small></div><div class="fs-sub">${summary.resets === 0 ? '0 resets · clean' : `${summary.resets} reset${summary.resets === 1 ? '' : 's'}`}</div></div>
     <div class="finish-stat"><div class="fs-label">Drifting</div><div class="fs-value">${driftTxt}<small>${driftUnit}</small></div><div class="fs-sub">${summary.driftM > 90 ? 'tyre whisperer' : summary.driftM > 25 ? 'sideways fun' : 'grip kept'}</div></div>
     <div class="finish-stat finish-stat-style"><div class="fs-label">Style</div><div class="fs-value">${summary.styleScore.toLocaleString('en-US')}</div><div class="fs-sub">${styleSub}</div></div>`;
-  finishLandmarks.innerHTML = summary.landmarks.map((l) =>
-    `<div class="fl-row"><span class="fl-check">${icon('check', 12)}</span>${escapeHtml(l.name)}${l.local ? `<em>${escapeHtml(l.local)}</em>` : ''}</div>`,
+  finishLandmarks.innerHTML = summary.landmarks.map((l, i) => pictures[i]
+    ? `<figure class="fl-photo"><img src="${pictures[i]}" alt="Your picture of ${escapeHtml(l.name)}" /><figcaption>${escapeHtml(l.name)}</figcaption></figure>`
+    : `<div class="fl-row"><span class="fl-check">${icon('check', 12)}</span>${escapeHtml(l.name)}${l.local ? `<em>${escapeHtml(l.local)}</em>` : ''}</div>`,
   ).join('');
+  finishLandmarks.classList.toggle('has-photos', pictures.some(Boolean));
 
   btnNextCity.innerHTML = finishNextMeta
     ? `Next stop · ${escapeHtml(finishNextMeta.name)} ${icon('arrow-right', 16)}`
@@ -919,8 +968,7 @@ function restartCurrent() {
   closePause(false);
   pauseOverlay.hidden = true;
   finishOverlay.hidden = true;
-  if (raw) void startCity(meta, { rawData: raw });
-  else void startCity(meta);
+  void startCity(meta, { rawData: raw ?? undefined, errands: game?.world.errands });
 }
 
 /* ------------------------------- Search flow ------------------------------- */

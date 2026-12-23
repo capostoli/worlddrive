@@ -1,3 +1,4 @@
+import { medalFor, parFor, type Medal, type Par } from './par';
 import type { CityMeta, HudState, InputState, WeatherNow } from '../types';
 import { CityWorld, type GameLandmark, type NearestRoad, type Route, type RouteProgress } from './world';
 import { Renderer } from './render';
@@ -26,6 +27,10 @@ export interface DriveSummary {
   resets: number;
   styleScore: number;
   landmarks: { name: string; local?: string }[];
+  medal: Medal | null;
+  par: Par;
+  errands: boolean;
+  found: number;
 }
 
 export interface GameCallbacks {
@@ -35,6 +40,10 @@ export interface GameCallbacks {
   onMissionAdvance: (p: { index: number; total: number; done: boolean }) => void;
   onFinish: (s: DriveSummary) => void;
   onCamera?: (mode: CameraMode) => void;
+  /** A stop was reached: the camera is about to hold on it. */
+  onDelivered?: (p: { index: number; total: number; target: GameLandmark }) => void;
+  /** The picture taken of that stop, as a JPEG data URL. */
+  onPicture?: (p: { index: number; url: string }) => void;
 }
 
 export interface ScorePopup {
@@ -92,6 +101,12 @@ export type Phase = 'countdown' | 'driving' | 'finished';
 export type { SkyMode };
 
 const ARRIVAL_RADIUS = 19;
+/** Seconds the camera holds on a landmark. The clock stops meanwhile, and any pedal cuts it short after a moment. */
+export const SHOT_TIME = 4.2;
+const SHOT_MIN = 1.5;
+/** Seconds added to the clock for a recovery or a splash, and taken off for finding a bonus landmark. */
+const RECOVERY_TIME = 5;
+const FIND_TIME = 15;
 // Collision uses the real oriented car hull (five 0.94 m discs along the 4.36 m body — see world.resolveCarBuildingCollision).
 const MAX_OFFROAD = 14.5;
 const MAX_REVERSE = 11.5;
@@ -142,6 +157,8 @@ export class Game {
   goT = 0;
   splashT = 0;
   shake = 0;
+  readonly par: Par;
+  found = 0;
   deliveryFlash = 0;
   celebrateT = 0;
   edgeWarnT = 0;
@@ -194,6 +211,8 @@ export class Game {
   private destroyed = false;
   private smokeAccum = 0;
   private finishedEmitted = false;
+  /** True until the pedals held on arrival are let go, so they do not skip the picture. */
+  private poseHeld = false;
   private edgeToastArmed = true;
   private splashResetScheduled = false;
 
@@ -217,6 +236,7 @@ export class Game {
     world.setPlayerHull(BODY_SPECS[this.body].half);
     this.callbacks = callbacks;
     this.missions = world.missions;
+    this.par = parFor(world);
     this.car = {
       x: world.spawnX,
       y: world.spawnY,
@@ -405,7 +425,13 @@ export class Game {
       /* ignore */
     }
 
-    if (this.finishing) { throttle = 0; brake = 0; steer = 0; handbrake = false; }
+    if (this.legPause > 0) {
+      // Posing for the picture: roll to a stop, and let an impatient driver carry on.
+      if ((throttle > 0.3 || brake > 0.3) && !this.poseHeld && this.legPause < SHOT_TIME - SHOT_MIN) this.legPause = 0.001;
+      if (throttle < 0.1 && brake < 0.1) this.poseHeld = false;
+      throttle = 0; brake = this.car.vf > 0.9 ? 1 : 0; handbrake = false;
+    }
+    if (this.finishing) { throttle = 0; brake = this.car.vf > 0.9 ? 0.7 : 0; steer = 0; handbrake = false; }
     this.steerTarget = steer;
     const rate = Math.abs(steer) > 0.05 ? 7.5 : 10.5;
     this.steer += (steer - this.steer) * damp(rate, dt);
@@ -481,7 +507,7 @@ export class Game {
     this.throttleVisual = input.throttle;
     this.brakeVisual = input.brake;
 
-    if (!this.finishing) this.timeSec += dt;
+    if (!this.finishing && this.legPause <= 0) this.timeSec += dt;
 
     // Ambient traffic follows the real street graph while we drive.
     if (!this.finishing && this.phase === 'driving') {
@@ -516,7 +542,7 @@ export class Game {
     // Route / mission logic
     if (!this.finishing) {
       this.updateNavigation(dt);
-      if (this.legPause <= 0) this.checkArrival();
+      if (this.legPause <= 0) { this.checkArrival(); this.checkFinds(); }
     }
 
     // Audio
@@ -674,8 +700,25 @@ export class Game {
       const tx = nx + stepDx, ty = ny + stepDy;
       const res = this.world.resolveCarBuildingCollision(tx, ty, car.heading);
       const resP = this.world.resolveParkedCollision(res.x, res.y, car.heading);
-      if (!res.hit && !resP.hit) { nx = tx; ny = ty; continue; }
-      nx = resP.x; ny = resP.y;
+      const resS = this.world.resolveSolidCollision(resP.x, resP.y, car.heading, car.vx, car.vy);
+      if (resS.snapped) {
+        const v = Math.hypot(car.vx, car.vy);
+        car.vx *= 0.8; car.vy *= 0.8;
+        this.shake = Math.min(13, this.shake + v * 0.4);
+        this.audio.crash(Math.min(0.7, v / 22));
+        this.spawnSparks(resS.snapped.x, resS.snapped.y, 7);
+        this.crashPenalty(Math.max(CRASH_IMPACT, v * 0.4));
+      }
+      if (!res.hit && !resP.hit && !resS.hit) { nx = tx; ny = ty; continue; }
+      nx = resS.x; ny = resS.y;
+      if (resS.hit) {
+        const vn = car.vx * resS.nx + car.vy * resS.ny;
+        if (vn < 0) {
+          if (-vn > wallImpact) { wallImpact = -vn; wallNx = resS.nx; wallNy = resS.ny; }
+          car.vx -= vn * resS.nx * 1.12; car.vy -= vn * resS.ny * 1.12;
+          car.vx *= 0.88; car.vy *= 0.88;
+        }
+      }
       if (res.hit) {
         const vn = car.vx * res.nx + car.vy * res.ny;
         if (vn < 0) {
@@ -947,22 +990,38 @@ export class Game {
   }
 
   private deliverCurrent(target: GameLandmark) {
-    this.legPause = 1.25;
+    this.legPause = SHOT_TIME;
+    this.poseHeld = true;
     this.deliveryFlash = 1;
     this.audio.chime();
-    this.awardStyle('POSTCARD', 500, target.roadX, target.roadY, '#ffc08f');
-    const n = this.targetIndex + 1;
-    const total = this.missions.length;
-    this.callbacks.onToast({
-      eyebrow: `POSTCARD ${n} OF ${total} · DELIVERED`,
-      title: target.name,
-      body: target.blurb,
-      tone: 'good',
-    });
+    this.awardStyle(this.world.errands ? 'PARCEL' : 'POSTCARD', 500, target.roadX, target.roadY, '#ffc08f');
+    this.callbacks.onDelivered?.({ index: this.targetIndex, total: this.missions.length, target });
     // little celebratory shake on delivery (positive)
     this.shake = Math.min(4, this.shake + 1.5);
     this.emitHud(true);
   }
+
+  /** The renderer hands over the picture it took while the camera held on the current stop. */
+  pictureTaken(url: string) {
+    this.callbacks.onPicture?.({ index: this.targetIndex, url });
+  }
+
+  /** Driving past a bonus landmark for the first time takes time off the clock. */
+  private checkFinds() {
+    this.findTimer = (this.findTimer + 1) % 12;
+    if (this.findTimer) return;
+    for (const f of this.renderer.bonusLandmarks()) {
+      if (this.finds.has(f.id) || Math.hypot(f.x - this.car.x, f.y - this.car.y) > 70) continue;
+      this.finds.add(f.id);
+      this.found++;
+      this.timeSec = Math.max(0, this.timeSec - FIND_TIME);
+      this.audio.chime();
+      this.awardStyle('LANDMARK FOUND', 300, this.car.x, this.car.y, '#ffd16a');
+      this.callbacks.onToast({ eyebrow: `LANDMARK FOUND · −${FIND_TIME} s`, title: f.name, body: 'Not on your route, so it takes time off the clock.', tone: 'good' });
+    }
+  }
+  private findTimer = 0;
+  private readonly finds = new Set<string>();
 
   private advanceTarget() {
     const total = this.missions.length;
@@ -993,6 +1052,10 @@ export class Game {
       resets: this.resets,
       styleScore: Math.round(this.styleScore),
       landmarks: this.missions.map((m) => ({ name: m.name, local: m.local })),
+      medal: medalFor(this.par, this.timeSec),
+      par: this.par,
+      errands: this.world.errands,
+      found: this.found,
     };
   }
 
@@ -1003,12 +1066,13 @@ export class Game {
     this.splashT = 1.15;
     this.splashResetScheduled = true;
     this.resets++;
+    this.timeSec += RECOVERY_TIME;
     this.breakFlow(false);
     this.loseStyle('SPLASH', RECOVERY_PENALTY);
     this.car.vx = 0; this.car.vy = 0; this.car.vf = 0; this.car.vr = 0;
     this.audio.splash();
     this.shake = Math.max(this.shake, 5);
-    this.callbacks.onToast({ eyebrow: 'SPLASH', title: 'Into the water!', body: 'No amphibious mode on this trip — back to the last dry stretch of road.', tone: 'warn' });
+    this.callbacks.onToast({ eyebrow: 'SPLASH', title: 'Into the water!', body: `Back to the last dry stretch of road, ${RECOVERY_TIME} seconds poorer.`, tone: 'warn' });
   }
 
   private respawnAtSafe() {
@@ -1024,7 +1088,7 @@ export class Game {
 
   /** Manual reset (R key / touch button): hop to the nearest comfortable street in the drivable network. */
   resetCar() {
-    if (this.phase !== 'driving' || this.finishing || this.splashT > 0) return;
+    if (this.phase !== 'driving' || this.finishing || this.splashT > 0 || this.legPause > 0) return;
     const node = this.world.recoveryNode(this.car.x, this.car.y, this.currentTarget()?.node ?? -1);
     if (node < 0) return;
     const nx = this.world.nodeX[node], ny = this.world.nodeY[node];
@@ -1050,6 +1114,7 @@ export class Game {
     this.lastSafe = { x: nx, y: ny, heading };
     this.roadInfo = this.world.nearestRoad(nx, ny);
     this.resets++;
+    this.timeSec += RECOVERY_TIME;
     this.breakFlow(false);
     this.loseStyle('RECOVERY', RECOVERY_PENALTY);
     this.recalcRoute();
@@ -1066,7 +1131,7 @@ export class Game {
     }
     this.shake = 0;
     this.deliveryFlash = Math.max(this.deliveryFlash, 0.25);
-    this.callbacks.onToast({ eyebrow: 'RECOVERED', title: 'Back on the road', body: 'Repositioned onto the nearest street. Follow the coral line.', tone: 'info' });
+    this.callbacks.onToast({ eyebrow: `RECOVERED · +${RECOVERY_TIME} s`, title: 'Back on the road', body: 'Repositioned onto the nearest street. Follow the coral line.', tone: 'info' });
     this.emitHud(true);
   }
 
@@ -1075,8 +1140,8 @@ export class Game {
   private computeInstruction(): HudState['instruction'] {
     const target = this.currentTarget();
     if (!target) return { type: 'arrive', distance: 0, text: 'Route complete' };
-    if (this.finishing) return { type: 'arrive', distance: 0, text: 'All postcards delivered' };
-    if (this.legPause > 0) return { type: 'arrive', distance: 0, text: 'Postcard delivered!' };
+    if (this.finishing) return { type: 'arrive', distance: 0, text: this.world.errands ? 'All parcels delivered' : 'All postcards delivered' };
+    if (this.legPause > 0) return { type: 'arrive', distance: 0, text: 'Delivered!' };
     if (!this.route) {
       return { type: 'straight', distance: Math.hypot(target.roadX - this.car.x, target.roadY - this.car.y), text: `Head for ${target.name}` };
     }
@@ -1160,6 +1225,7 @@ export class Game {
       styleScore: Math.round(this.styleScore),
       styleMult: this.styleMult,
       flowActive: this.flowT > 0 && this.flowChain > 0,
+      par: this.par,
     };
     void force;
     this.callbacks.onHud(hud);

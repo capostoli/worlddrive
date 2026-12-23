@@ -314,6 +314,8 @@ kbd {
 .pin-label-text { font-family: var(--sans); font-size: 12.5px; font-weight: 600; fill: var(--ink); letter-spacing: -0.01em; pointer-events: none; }
 .pin-label-bg { fill: rgba(251, 245, 233, 0.95); }
 .pin-label-pin { pointer-events: none; }
+.city-pin.is-inset .pin-label-text { font-size: 9.8px; }
+.city-pin.is-inset .pin-label-pin { pointer-events: auto; }
 
 .map-legend {
   position: absolute; z-index: 5; left: 18px; bottom: 14px;
@@ -1102,3 +1104,36 @@ body.is-customizing #fx-canvas { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; animation-delay: 0s !important; transition-duration: 0.001s !important; }
 }
+
+/* ---------- Landmark pictures, medals and errands ---------- */
+.postcard { position: absolute; inset: 0; z-index: 6; pointer-events: none; box-shadow: inset 0 0 0 clamp(12px, 2.2vw, 30px) var(--cream); animation: shutter 0.45s ease-out both; }
+.postcard-note { position: absolute; left: clamp(12px, 2.2vw, 30px); bottom: clamp(12px, 2.2vw, 30px); max-width: min(460px, 82vw); padding: 16px 22px 6px 6px; background: var(--cream); color: var(--ink); border-top-right-radius: 22px; }
+.postcard-note span { font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.1em; color: var(--coral-deep); }
+.postcard-note b { display: block; font-family: var(--serif); font-size: clamp(24px, 3vw, 36px); font-weight: 650; line-height: 1.05; letter-spacing: -0.02em; margin: 5px 0; }
+.postcard-note p { margin: 0; font-size: 13.5px; line-height: 1.45; }
+.postcard-note em { display: block; margin-top: 7px; font-style: normal; font-size: 11.5px; color: rgba(20, 51, 45, 0.66); }
+@keyframes shutter { from { background: rgba(255, 252, 244, 0.95); } to { background: rgba(255, 252, 244, 0); } }
+.is-posing .hud > * { visibility: hidden; }
+
+.medal-dot { display: inline-block; width: 9px; height: 9px; margin: 0 3px 0 5px; border-radius: 50%; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(20, 51, 45, 0.4); }
+.medal-dot.is-gold { background: #e9a820; }
+.medal-dot.is-silver { background: #b9c0c4; }
+.medal-dot.is-bronze { background: #b87642; }
+.finish-medal { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 3px 10px; margin-top: 14px; padding: 8px 16px; border-radius: 14px; font-size: 12.5px; color: var(--ink); background: rgba(20, 51, 45, 0.07); }
+.finish-medal b { font-family: var(--serif); font-size: 18px; font-weight: 650; }
+.finish-medal.is-gold { background: #f3cf74; }
+.finish-medal.is-silver { background: #d5dadd; }
+.finish-medal.is-bronze { background: #e3b48f; }
+.stamp.has-gold .stamp-circle { box-shadow: 0 0 0 2.5px #e9a820; }
+.stamp.has-silver .stamp-circle { box-shadow: 0 0 0 2.5px #a9b2b7; }
+.stamp.has-bronze .stamp-circle { box-shadow: 0 0 0 2.5px #b87642; }
+.finish-landmarks.has-photos { flex-direction: row; width: auto; justify-content: center; align-items: flex-start; gap: 12px; }
+.fl-photo { margin: 0; flex: 1 1 0; min-width: 0; max-width: 178px; padding: 5px 5px 7px; background: #fffdf7; box-shadow: 0 6px 16px -7px rgba(20, 51, 45, 0.5); transform: rotate(-1.6deg); }
+.fl-photo:nth-child(2) { transform: rotate(1deg); }
+.fl-photo:nth-child(3) { transform: rotate(-0.6deg); }
+.fl-photo img { display: block; width: 100%; aspect-ratio: 640 / 420; object-fit: cover; }
+.fl-photo figcaption { margin-top: 5px; font-size: 11px; font-weight: 600; line-height: 1.25; color: var(--ink); }
+.cc-errands { width: 100%; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 13px; background: transparent; color: var(--ink); font: 600 12.5px var(--sans); cursor: pointer; transition: background 0.15s ease; }
+.cc-errands:hover { background: rgba(20, 51, 45, 0.07); }
+.cc-errands:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .postcard { animation: none; } }

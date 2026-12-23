@@ -39,7 +39,7 @@
             <button type="button" id="btn-customize" class="header-btn"></button>
             <div class="header-stat">
               <span class="header-stat-label">Passport</span>
-              <b id="header-stamped">0</b><span>/ 16 stamped</span>
+              <b id="header-stamped">0</b><span>/ 21 stamped</span>
             </div>
           </div>
         </header>
@@ -53,7 +53,7 @@
                 Drop into a living 3D city built from real OpenStreetMap streets and <b>50 hand-modelled landmarks</b>. Follow the coral line through live traffic, thread past icons from the Empire State to the Colosseum, and deliver three postcards under that city's real sky.
               </p>
               <div class="hero-chips">
-                <span class="mini-chip"><b>16</b> places</span>
+                <span class="mini-chip"><b>21</b> places</span>
                 <span class="mini-chip"><b>50</b> hand-built landmarks</span>
                 <span class="mini-chip"><b>6</b> continents</span>
                 <span class="mini-chip mini-chip-hot"><b>100%</b> real streets</span>
@@ -63,7 +63,7 @@
             <section class="passport" aria-label="Passport stamps">
               <div class="section-head">
                 <h3>Your passport</h3>
-                <span id="passport-note">16 places await a stamp</span>
+                <span id="passport-note">21 places await a stamp</span>
               </div>
               <div id="passport-stamps" class="stamps"></div>
             </section>
@@ -101,7 +101,7 @@
               <div class="map-top">
                 <div class="map-caption">
                   <span class="map-caption-title">World Atlas</span>
-                  <span class="map-caption-sub">16 places · six continents · one tank of curiosity</span>
+                  <span class="map-caption-sub">21 places · six continents · one tank of curiosity</span>
                 </div>
                 <form id="search-form" class="map-search" autocomplete="off">
                   <span class="search-icon" id="search-icon"></span>
@@ -127,6 +127,15 @@
       <section id="screen-game" class="screen game" hidden aria-label="Driving game">
         <div class="game-stage">
           <canvas id="game-canvas" aria-label="3D driving view of the city"></canvas>
+        </div>
+
+        <div id="postcard" class="postcard" hidden>
+          <div class="postcard-note">
+            <span id="postcard-stamp"></span>
+            <b id="postcard-title"></b>
+            <p id="postcard-text"></p>
+            <em>Accelerate to drive on</em>
+          </div>
         </div>
 
         <div id="hud" class="hud">
@@ -277,6 +286,7 @@
             <div class="eyebrow"><span class="eyebrow-line"></span> CITY STAMPED</div>
             <h2 id="finish-title"><span id="finish-city">Paris</span> is in the books.</h2>
             <p class="modal-copy" id="finish-copy">Three postcards delivered. The atlas has a fresh stamp.</p>
+            <div class="finish-medal" id="finish-medal"></div>
             <div class="finish-stats" id="finish-stats"></div>
             <div class="finish-landmarks" id="finish-landmarks"></div>
             <div class="modal-actions">

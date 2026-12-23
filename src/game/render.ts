@@ -1,3 +1,6 @@
+import { TRAFFIC_VARIANT_INFO } from './carModel';
+import { ShotPlanner, type Shot } from './postcardShot';
+import { SHOT_TIME } from './engine';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { MotionBlurPass, LensFlarePass } from './lensFx';
@@ -1102,6 +1105,10 @@ export class Renderer {
   private camYaw = 0;
   private camFov = 56;
   private camInit = false;
+  private planner: ShotPlanner | null = null;
+  /** The view being held on a landmark, how long for, and whether the picture has been taken. */
+  private shot: (Shot & { t: number; taken: boolean }) | null = null;
+  private camRise = 0;
   private lastMode = 'chase';
   private orbitYaw = 0;
   private orbitPitch = 0;
@@ -1496,6 +1503,7 @@ export class Renderer {
     const byVariant: number[][] = Array.from({ length: NV }, () => []);
     cars.forEach((c, i) => byVariant[((c.variant % NV) + NV) % NV].push(i));
     const parkedByVariant: ParkedCar[][] = Array.from({ length: NV }, () => []);
+    this.tallParked = this.game.world.parkedCars.filter((p) => TRAFFIC_VARIANT_INFO[((p.variant % NV) + NV) % NV].height > 1.65);
     for (const p of this.game.world.parkedCars) parkedByVariant[((p.variant % NV) + NV) % NV].push(p);
     const groups: TrafficGroup[] = [];
     for (let v = 0; v < NV; v++) {
@@ -1842,7 +1850,70 @@ export class Renderer {
     this.zoomTarget = clamp(this.zoomTarget * (e.deltaY > 0 ? 1.07 : 0.93), 0.72, 1.55);
   };
 
+  /** Landmarks modelled for this city that are not on the delivery list. */
+  bonusLandmarks(): { id: string; name: string; x: number; y: number }[] {
+    return this.city.resolvedLandmarks.filter((r) => !r.def.snapshotId).map((r) => ({ id: r.def.id, name: r.def.name, x: r.x, y: r.y }));
+  }
+
+  /** Work out the landmark picture on the way there, and hold it once the stop is reached. */
+  private updateShot(dt: number): void {
+    const game = this.game, target = game.currentTarget();
+    if (game.legPause <= 0 || !target) {
+      if (this.shot) { this.shot = null; this.camInit = false; this.camRise = 0; }
+      if (target && this.planner?.target !== target) {
+        const sun = this.currentTheme?.sunDir;
+        this.planner = new ShotPlanner(target, game.world, sun?.x ?? 0.4, sun?.z ?? 0.3);
+      }
+      if (game.phase === 'driving') this.planner?.step(3);
+      return;
+    }
+    if (!this.shot && this.planner?.target === target) {
+      this.planner.step(Infinity);
+      if (this.planner.best) this.shot = { ...this.planner.best, t: 0, taken: false };
+    }
+    if (this.shot) this.shot.t += dt;
+  }
+
+  private poseCamera(s: Shot & { t: number }): void {
+    // A slow sideways drift gives the still some depth.
+    const len = Math.hypot(s.tx - s.x, s.ty - s.y) || 1, slide = (s.t - SHOT_TIME / 2) * Math.min(1.1, len * 0.012);
+    this.camera.position.set(s.x - ((s.ty - s.y) / len) * slide, s.h, s.y + ((s.tx - s.x) / len) * slide);
+    this.camera.lookAt(s.tx, s.th, s.ty);
+    this.camera.fov = s.fov - s.t * 0.5;
+    this.camera.updateProjectionMatrix();
+    this.sky.position.copy(this.camera.position);
+  }
+
+  /** Copy the frame that was just drawn, before the browser clears it. */
+  private takePicture(): void {
+    const W = 640, H = 420, src = this.canvas, out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    const k = Math.min(src.width / W, src.height / H), sw = W * k, sh = H * k;
+    out.getContext('2d')?.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, W, H);
+    try { this.game.pictureTaken(out.toDataURL('image/jpeg', 0.84)); } catch { /* the drive goes on without a picture */ }
+  }
+
+  /** Extra camera height needed to see the car over whatever stands between it and the lens. */
+  private riseOver(cx: number, cy: number, camX: number, camZ: number, height: number): number {
+    let need = height;
+    const EYE = 1.2;
+    const test = (x: number, y: number, heading: number, variant: number) => {
+      if ((x - cx) ** 2 + (y - cy) ** 2 > 21 * 21) return;
+      const info = TRAFFIC_VARIANT_INFO[variant], hl = info.length / 2 + 0.3, hw = info.width / 2 + 0.3;
+      const c = Math.cos(heading), s = Math.sin(heading);
+      for (let k = 2; k <= 13; k++) {
+        const t = k / 12, dx = cx + (camX - cx) * t - x, dy = cy + (camZ - cy) * t - y;
+        if (Math.abs(dx * c + dy * s) > hl || Math.abs(dy * c - dx * s) > hw) continue;
+        need = Math.max(need, EYE + (info.height + 0.45 - EYE) / Math.min(1, t));
+      }
+    };
+    for (const v of this.game.traffic.cars) test(v.x, v.y, v.heading, v.variant);
+    for (const p of this.tallParked) test(p.x, p.y, p.heading, p.variant);
+    return Math.min(8.5, need) - height;
+  }
+
   private updateCamera(dt: number): void {
+    this.updateShot(dt);
     const game = this.game;
     const car = game.car;
     const mode = game.cameraMode;
@@ -1855,6 +1926,7 @@ export class Renderer {
       this.sky.position.copy(this.camera.position);
       return;
     }
+    if (this.shot) { this.playerCar.chassis.visible = true; this.poseCamera(this.shot); return; }
     if (mode !== this.lastMode) {
       this.lastMode = mode;
       this.orbitTargetYaw = 0; this.orbitTargetPitch = 0;
@@ -1953,7 +2025,10 @@ export class Renderer {
       // Chase camera.
       desiredFov = 55 + speedF * 11;
       const dist = (9.0 + speedF * 1.9) * this.zoom;
-      const height = (3.85 + speedF * 0.35 + this.orbitPitch * 5.4) * (0.9 + 0.1 * this.zoom);
+      const flat = (3.85 + speedF * 0.35 + this.orbitPitch * 5.4) * (0.9 + 0.1 * this.zoom);
+      const rise = this.riseOver(cx, cy, cx - fx * dist, cy - fz * dist, flat);
+      this.camRise += (rise - this.camRise) * damp(rise > this.camRise ? 7 : 1.8, step);
+      const height = flat + this.camRise;
       _v1.set(cx - fx * dist, height, cy - fz * dist);
       // Keep the camera out of buildings.
       const baseY = 1.5;
@@ -2063,6 +2138,7 @@ export class Renderer {
   }
 
   private camLift = 0;
+  private tallParked: { x: number; y: number; heading: number; variant: number }[] = [];
   private readonly trafficLift = new Map<object, number>();
 
   private updateRoute(): void {
@@ -2332,6 +2408,7 @@ export class Renderer {
     this.checkResize();
     this.applyTheme();
     this.updateCamera(adt);
+    this.updateHeroView();
     if (this.viewShift > 0) this.camera.setViewOffset(this.vw, this.vh, this.viewShift, 0, this.vw, this.vh);
     else if (this.camera.view?.enabled) this.camera.clearViewOffset();
     this.updatePlayerCar(adt);
@@ -2373,8 +2450,10 @@ export class Renderer {
       const lit = this.currentTheme && this.currentTheme.sunIntensity > 0.05 ? 1 : 0;
       this.lensFlare.setSun(sunDir, this.sun.color, lit * (this.isStorm ? 0.25 : 1) * Math.min(1, Math.max(0, sunDir.y) * 3));
     }
-    this.sun.position.set(car.x + sunDir.x * 130, Math.max(40, sunDir.y * 150), car.y + sunDir.z * 130);
-    this.sun.target.position.set(car.x, 0, car.y);
+    // During a landmark picture the shadows belong there instead.
+    const sx = this.shot ? (this.shot.tx + this.shot.x) / 2 : car.x, sy = this.shot ? (this.shot.ty + this.shot.y) / 2 : car.y;
+    this.sun.position.set(sx + sunDir.x * 130, Math.max(40, sunDir.y * 150), sy + sunDir.z * 130);
+    this.sun.target.position.set(sx, 0, sy);
     this.sun.target.updateMatrixWorld();
     this.rimLight.position.set(car.x - sunDir.x * 90, 60, car.y - sunDir.z * 90);
     this.rimLight.target.position.set(car.x, 0, car.y);
@@ -2394,9 +2473,18 @@ export class Renderer {
       this.renderer.render(this.scene, this.camera);
     }
 
+    if (this.shot && !this.shot.taken && this.shot.t > 1.2) { this.shot.taken = true; this.takePicture(); }
     this.drawOverlay(adt, flicker);
     this.drawMinimap();
     this.trackPerf();
+  }
+
+  private updateHeroView(): void {
+    const hero = this.city.heroView.value, mode = this.game.cameraMode;
+    if (this.shot || this.debugCam || (mode !== 'chase' && mode !== 'drone')) { hero.set(0, 0, 0); return; }
+    this.camera.updateMatrixWorld();
+    hero.set(this.game.car.x, 0.8 + this.game.lift, this.game.car.y).applyMatrix4(this.camera.matrixWorldInverse);
+    hero.z = Math.max(0, -hero.z);
   }
 
   /** Follow changes made in the garage while the drive is running. */
@@ -2500,7 +2588,7 @@ export class Renderer {
     }
 
     // Landmark pins.
-    if (game.splashT <= 0 && game.cameraMode !== 'street') {
+    if (game.splashT <= 0 && game.cameraMode !== 'street' && !this.shot) {
       this.drawPins(ctx, night);
       this.drawBonusPins(ctx, night);
     }
