@@ -396,6 +396,7 @@ function signCell(c: Ctx, key: string): SignDef | null {
   const A = c.kit.atlas;
   const id = c.cityId;
   const jp = id === 'tokyo';
+  const us = id === 'new-york' || id === 'florida';
   const square = (k: string, size: number, a: Art) => addCell(c, k, size, size, 128, 128, { art: a });
   const wide = (k: string, w: number, h: number, a: Art, cw = 128, ch = 64) => addCell(c, k, w, h, cw, ch, { art: a });
 
@@ -403,29 +404,30 @@ function signCell(c: Ctx, key: string): SignDef | null {
   if (key === 'stop') return jp ? square(key, 0.75, art.stop('止まれ', true)) : square(key, id === 'rio' ? 0.75 : 0.75, art.stop(id === 'rio' ? 'PARE' : 'STOP'));
   if (key === 'giveway') return square(key, 0.7, art.giveWay());
   if (key === 'noentry') return square(key, 0.6, art.noEntry());
-  if (key === 'oneway') return id === 'new-york' || id === 'rio' || id === 'cape-town' || id === 'reykjavik' || id === 'sydney'
+  if (key === 'oneway') return us || id === 'rio' || id === 'cape-town' || id === 'reykjavik' || id === 'sydney'
     ? wide(key, 0.9, 0.3, art.oneWay()) : square(key, 0.6, art.blueArrow(1));
-  if (key === 'speed30') return id === 'new-york' || id === 'rio' || id === 'cape-town'
-    ? wide(key, 0.45, 0.6, art.plate(['SPEED', 'LIMIT', id === 'new-york' ? '25' : id === 'rio' ? '40' : '60'], '#f4f4f0', '#16181a', '#16181a'), 96, 128)
+  if (key === 'speed30') return us || id === 'rio' || id === 'cape-town'
+    ? wide(key, 0.45, 0.6, art.plate(['SPEED', 'LIMIT', us ? '25' : id === 'rio' ? '40' : '60'], '#f4f4f0', '#16181a', '#16181a'), 96, 128)
     : square(key, 0.6, art.speed(id === 'tokyo' ? '30' : id === 'singapore' ? '50' : '30'));
-  if (key === 'speed50') return id === 'new-york' || id === 'rio' || id === 'cape-town'
-    ? wide(key, 0.45, 0.6, art.plate(['SPEED', 'LIMIT', id === 'new-york' ? '35' : '60'], '#f4f4f0', '#16181a', '#16181a'), 96, 128)
+  if (key === 'speed50') return us || id === 'rio' || id === 'cape-town'
+    ? wide(key, 0.45, 0.6, art.plate(['SPEED', 'LIMIT', us ? '35' : '60'], '#f4f4f0', '#16181a', '#16181a'), 96, 128)
     : square(key, 0.6, art.speed(id === 'cape-town' ? '80' : '50'));
-  if (key === 'noparking') return id === 'new-york' || id === 'rio' || id === 'cape-town' || id === 'reykjavik'
+  if (key === 'noparking') return us || id === 'rio' || id === 'cape-town' || id === 'reykjavik'
     ? wide(key, 0.45, 0.6, art.plate(['NO', 'PARKING', 'ANYTIME'], '#f4f4f0', '#16181a', '#c2201d', true), 96, 128)
     : square(key, 0.6, art.prohibit(undefined, false, true));
-  if (key === 'nostopping') return id === 'new-york' || id === 'rio' || id === 'cape-town'
+  if (key === 'nostopping') return us || id === 'rio' || id === 'cape-town'
     ? wide(key, 0.45, 0.6, art.plate(['NO', 'STOPPING', 'ANYTIME'], '#f4f4f0', '#16181a', '#c2201d', true), 96, 128)
     : square(key, 0.6, art.prohibit(undefined, true, true));
   if (key === 'noleft') return square(key, 0.6, art.prohibit((cx, w, h) => arrow(cx, w * 0.74, h * 0.5, w * 0.24, h * 0.5, w * 0.1, '#16181a', 2.2)));
   if (key === 'noright') return square(key, 0.6, art.prohibit((cx, w, h) => arrow(cx, w * 0.26, h * 0.5, w * 0.76, h * 0.5, w * 0.1, '#16181a', 2.2)));
-  if (key === 'ped') return square(key, id === 'new-york' || id === 'rio' ? 0.75 : 0.6, art.pedCrossing(id === 'new-york' || id === 'rio'));
+  if (key === 'ped') return square(key, us || id === 'rio' ? 0.75 : 0.6, art.pedCrossing(us || id === 'rio'));
   if (key === 'parking') return square(key, 0.6, art.parking());
   if (key === 'buslane') return square(key, 0.6, art.busLane());
 
   // Text plates
   const plates: Record<string, string[][]> = {
     'new-york': [['NO', 'STANDING', 'ANYTIME'], ['2 HR', 'PARKING', '9AM–7PM'], ['COMMERCIAL', 'VEHICLES', 'ONLY'], ['SPEED', 'LIMIT', '25'], ['BUS', 'STOP'], ['NO', 'PARKING', 'SNOW', 'ROUTE']],
+    florida: [['2 HR', 'PARKING', '8AM–5PM'], ['NO', 'PARKING', 'ANYTIME'], ['SPEED', 'LIMIT', '35'], ['BUS', 'STOP'], ['TOW', 'AWAY', 'ZONE'], ['KEEP', 'RIGHT']],
     paris: [['STATIONNEMENT', 'PAYANT'], ['ARRÊT', 'INTERDIT'], ['LIMITÉ', '30'], ['LIVRAISONS', 'UNIQUEMENT'], ['ARRÊT', 'DE BUS'], ['CIRCULATION', 'À SENS UNIQUE']],
     london: [['No', 'waiting', 'at any time'], ['Loading', 'only'], ['Bus', 'lane'], ['No', 'stopping', 'at any time'], ['BUS', 'STOP'], ['Give', 'way']],
     tokyo: [['駐車禁止'], ['止まれ'], ['スクール', 'ゾーン'], ['バス', '停留所'], ['一方通行'], ['自転車', '駐輪場']],
@@ -1146,7 +1148,7 @@ function cityMenu(c: Ctx): MenuItem[] {
   };
   const [bolC, bolCap, bolBand, bolR, bolH] = bollard[id] || bollard.generic;
   const hydrant: Record<string, [string, string]> = {
-    'new-york': ['#b23a2b', '#c9c4b8'], paris: ['#b3261e', '#d9d6cc'], london: ['#d9b024', '#b3261e'],
+    'new-york': ['#b23a2b', '#c9c4b8'], florida: ['#e0b021', '#c9ccd0'], paris: ['#b3261e', '#d9d6cc'], london: ['#d9b024', '#b3261e'],
     tokyo: ['#c8281e', '#c9c4b8'], sydney: ['#b3261e', '#e8b23a'], rio: ['#c8281e', '#c9c4b8'],
     reykjavik: ['#b3261e', '#c9c4b8'], 'cape-town': ['#b3261e', '#e8b23a'], rome: ['#b3261e', '#d9d6cc'],
     singapore: ['#c8281e', '#d9d6cc'], generic: ['#b23a2b', '#c9c4b8'],
@@ -1156,13 +1158,13 @@ function cityMenu(c: Ctx): MenuItem[] {
   const cabC = cab[id] || '#777c81';
   const post: Record<string, 'fr' | 'jp' | 'au' | 'br' | 'za' | 'it' | 'is' | 'sg' | 'uk' | 'us'> = {
     'new-york': 'us', paris: 'fr', london: 'uk', tokyo: 'jp', sydney: 'au', rio: 'br', reykjavik: 'is',
-    'cape-town': 'za', rome: 'it', singapore: 'sg', generic: 'us',
+    'cape-town': 'za', rome: 'it', singapore: 'sg', generic: 'us', florida: 'us',
   };
   const benchKind: Record<string, 'nyc' | 'paris' | 'rome' | 'tokyo' | 'wood'> = {
     'new-york': 'nyc', paris: 'paris', london: 'wood', tokyo: 'tokyo', sydney: 'wood', rio: 'wood',
     reykjavik: 'wood', 'cape-town': 'wood', rome: 'rome', singapore: 'wood', generic: 'wood',
   };
-  const greens = id === 'rio' || id === 'singapore' ? ['#3f7d3a', '#4f9245', '#2f6b3f'] : ['#4c7a3f', '#5d8a48', '#3f6b3a'];
+  const greens = id === 'rio' || id === 'singapore' || id === 'florida' ? ['#3f7d3a', '#4f9245', '#2f6b3f'] : ['#4c7a3f', '#5d8a48', '#3f6b3a'];
   const flowers = id === 'paris' || id === 'rome' ? '#d94f6a' : id === 'tokyo' ? '#f0e6d2' : id === 'rio' ? '#e8b23a' : undefined;
   const plateSigns = ['plate0', 'plate1', 'plate2', 'plate3', 'plate4', 'plate5'];
   const signFaces = (): SignDef[] => {
@@ -1268,10 +1270,11 @@ function filler(c: Ctx, stations: Station[]): void {
   const lastPos = new Map<string, number[]>();
   const total = menu.reduce((a, it) => a + it.w, 0);
   const far = Math.min(1, world.contentRadius / 1500);
+  const sparse = c.cityId === 'florida' ? 0.35 : 1;
   for (const st of stations) {
     // Density falls off with distance from the spawn point (the player spends most time there).
     const d = st.dist;
-    const p = (d < 520 ? 0.8 : d < 1000 ? 0.46 : 0.24 * far) * kit.density;
+    const p = (d < 520 ? 0.8 : d < 1000 ? 0.46 : 0.24 * far) * kit.density * sparse;
     if (rnd() > p) continue;
     let r = rnd() * total;
     let item = menu[0];
@@ -1319,6 +1322,7 @@ function filler(c: Ctx, stations: Station[]): void {
 function facadeProps(c: Ctx, stations: Station[]): void {
   const { kit, world, rnd } = c;
   const id = c.cityId;
+  if (id === 'florida') return;
   const want = id === 'new-york' || id === 'london' ? 7 : id === 'paris' || id === 'rome' || id === 'tokyo' ? 4 : 3;
   let made = 0, walls = 0, scanned = 0;
   const last: number[] = [];
@@ -1366,10 +1370,47 @@ function facadeProps(c: Ctx, stations: Station[]): void {
   c.kit.counts['facade-walls'] = walls;
 }
 
+/** Power lines down one side of ordinary streets: grey concrete poles on main roads, timber elsewhere. */
+function floridaPoles(c: Ctx): void {
+  const { world } = c;
+  let poles = 0;
+  for (const r of world.roads) {
+    // Buried in the old downtown grid (pavement on both sides) and on access lanes.
+    if (poles > 620 || r.cls < 2 || r.cls === 7 || r.cls === 9 || r.kerbs === 3 || r.length < 70 || r.lift || r.oneway && r.cls > 3) continue;
+    if (r.cls > 4 && r.hash % 5 < 2) continue;
+    // One line per road: a divided highway carries it on the outside of a single carriageway.
+    const ex = r.pts[r.pts.length - 2] - r.pts[0], ez = r.pts[r.pts.length - 1] - r.pts[1];
+    if (r.oneway && (Math.abs(ex) > Math.abs(ez) ? ex : ez) < 0) continue;
+    const side = r.oneway || r.hash & 1 ? 1 : -1, off = r.width / 2 + 2.9, main = r.cls <= 3;
+    let prev: { x: number; z: number; nx: number; nz: number } | null = null, next = 14, total = 0;
+    for (let i = 0; i + 3 < r.pts.length; i += 2) {
+      const x1 = r.pts[i], z1 = r.pts[i + 1], dx = r.pts[i + 2] - x1, dz = r.pts[i + 3] - z1, len = Math.hypot(dx, dz);
+      if (len < 0.2) continue;
+      const ux = dx / len, uz = dz / len, nx = -uz * side, nz = ux * side;
+      for (; next <= total + len; next += main ? 50 : 42) {
+        const d = next - total, x = x1 + ux * d + nx * off, z = z1 + uz * d + nz * off;
+        if (Math.hypot(x, z) > world.contentRadius - 14 || world.isPointBlocked(x, z, 0.5) || world.isInsideAnyRoad(x, z, 0.5, r.idx) || world.isWaterAt(x, z)) { prev = null; continue; }
+        c.g.setPose(x, 0, z, Math.atan2(-nz, nx));
+        utilityPole(c, main ? '#a9a49a' : '#7a6a57', c.rnd() < 0.3);
+        c.occ.add(x, z, 0.3);
+        if (prev && Math.hypot(prev.x - x, prev.z - z) < 62) {
+          for (const [o, y] of [[-0.75, 8.5], [0.75, 8.5], [0, 8.5], [0, 6.7]] as const)
+            cableSpan(c, prev.x + prev.nx * o, y, prev.z + prev.nz * o, x + nx * o, y, z + nz * o, y > 8 ? 0.8 : 0.55, '#24262a', 7);
+        }
+        prev = { x, z, nx, nz };
+        poles++;
+      }
+      total += len;
+    }
+  }
+  c.kit.counts['utility-poles'] = poles;
+}
+
 /** Overhead utility poles with sagging cables (Tokyo side streets, Rio, Cape Town…). */
 function utilities(c: Ctx, stations: Station[]): void {
   const { kit, world, rnd } = c;
   const id = c.cityId;
+  if (id === 'florida') { floridaPoles(c); return; }
   const heavy = id === 'tokyo' || id === 'rio' || id === 'cape-town';
   const want = heavy ? 70 : id === 'sydney' || id === 'singapore' || id === 'reykjavik' ? 16 : 0;
   if (!want) return;
@@ -1421,7 +1462,9 @@ function decals(c: Ctx): void {
   /* 1 — manhole covers and gully grates along the carriageways. */
   let nMan = 0, nGul = 0;
   for (const r of world.roads) {
-    if (r.cls === 0 || r.cls === 9 || r.width < 5 || r.length < 20) continue;
+    if (r.cls === 0 || r.cls === 9 || r.width < 5 || r.length < 20 || r.lift) continue;
+    // Suburban streets drain into the grass and hide their utilities beside the road.
+    if (r.kerbs != null && r.kerbs !== 3 && (r.cls > 4 || r.hash % 4)) continue;
     const pts = r.pts;
     const y = kit.roadSurfaceY(r.cls) + 0.016;
     for (let i = 0; i + 3 < pts.length; i += 2) {
@@ -1453,6 +1496,7 @@ function decals(c: Ctx): void {
   /* 2 — cast-iron grates under the street trees. */
   let nTree = 0;
   for (let i = 0; i + 1 < world.trees.length; i += 2) {
+    if (c.cityId === 'florida') break; // palms stand straight in the grass
     const tx = world.trees[i], tz = world.trees[i + 1];
     if (!Number.isFinite(tx) || !Number.isFinite(tz)) continue;
     if (tx * tx + tz * tz > (world.contentRadius - 12) ** 2) continue;
@@ -1488,6 +1532,7 @@ function decals(c: Ctx): void {
   let nTac = 0;
   for (const it of kit.inters) {
     const cd = it.cand;
+    if (world.roads[cd.roadA].kerbs === 0 || world.roads[cd.roadB].kerbs === 0) continue; // no pavement to pave
     const y = Math.max(kit.sidewalkYFor(world.roads[cd.roadA]), kit.sidewalkYFor(world.roads[cd.roadB])) + 0.006;
     const bx = cd.cosT * cd.ax + cd.sinT * cd.nx, bz = cd.cosT * cd.az + cd.sinT * cd.nz;
     const arms: [number, number, number, number][] = [

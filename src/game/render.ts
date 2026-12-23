@@ -15,7 +15,7 @@ import { CityScene } from './city3d';
 import { BODY_SPECS, LAMPS, TRAFFIC_VARIANT_COUNT, applyCarLook, buildCarModel, animateCarModel, carShapeKey, disposeCarModel, buildTrafficVariant, vehicleContact, type BuiltCar } from './carModel';
 import { TRAFFIC_COLORS } from './traffic';
 import type { SkyMode } from '../settings';
-import { TAU, angleDelta, clamp, damp, lerp, rand, smoothstep } from '../utils';
+import { formatDistance, TAU, angleDelta, clamp, damp, lerp, rand, smoothstep } from '../utils';
 
 /* ================================================================ Theme ================================================================ */
 
@@ -122,7 +122,7 @@ function buildBaseTheme(day: boolean, cond: Condition): ThemeCfg {
 
   const base: ThemeCfg = {
     // Clear day: deeper blue sky, much thinner haze (was 0.00112 and milky from elevated views), crisper sun/shade contrast.
-    zenith: col('#1e59a3'), mid: col('#5494cd'), horizon: col('#bed5ea'), cloudColor: col('#ffffff'), cloud: 0.3,
+    zenith: col('#1e59a3'), mid: col('#5494cd'), horizon: col('#bed5ea'), cloudColor: col('#ffffff'), cloud: 0.17,
     sunDir: new THREE.Vector3(0.46, 0.6, 0.36).normalize(), sunColor: col('#fff0d8'), sunIntensity: 4.6,
     hemiSky: col('#c2d4e8'), hemiGround: col('#9a9186'), hemiIntensity: 0.36, exposure: 1.16,
     fogColor: col('#c9d9e6'), fogDensity: 0.00072, bloom: 0.15, bloomThreshold: 1.06, bloomRadius: 0.3, moon: 0,
@@ -1002,6 +1002,7 @@ const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _v4 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
 const _m1 = new THREE.Matrix4();
 const _s1 = new THREE.Vector3();
 const _c1 = new THREE.Color();
@@ -1877,6 +1878,7 @@ export class Renderer {
     const speedF = smoothstep(4, 34, Math.abs(car.vf));
     const sh = game.shake;
 
+    this.camLift += (game.lift - this.camLift) * (this.camInit ? damp(mode === 'hood' || mode === 'street' ? 30 : 9, step) : 1);
     // Cinematic intro sweep during the countdown.
     if (game.phase === 'countdown') {
       const p = clamp((2.6 - game.countdownT) / 2.1, 0, 1);
@@ -1900,7 +1902,8 @@ export class Renderer {
       this.camFov = lerp(44, 56, e);
       this.camInit = true;
       this.camera.position.copy(this.camPos);
-      this.camera.lookAt(this.camLook);
+      this.camera.position.y += this.camLift;
+      this.camera.lookAt(this.camLook.x, this.camLook.y + this.camLift, this.camLook.z);
       this.camera.fov = this.camFov;
       this.camera.updateProjectionMatrix();
       return;
@@ -1992,7 +1995,9 @@ export class Renderer {
       this.camera.position.y += Math.sin(this.time * 46) * vib;
       this.camera.position.x += Math.sin(this.time * 37 + 1) * vib * 0.5;
     }
-    this.camera.lookAt(this.camLook);
+    // Everything above is worked out as if the road were flat; ride up with the deck at the end.
+    this.camera.position.y += this.camLift;
+    this.camera.lookAt(this.camLook.x, this.camLook.y + this.camLift + (mode === 'hood' ? 24 : mode === 'chase' ? 5 : 0) * this.game.slope, this.camLook.z);
     const roll = mode === 'chase' ? clamp(-car.steer * speedF * 0.03 - car.vr * 0.0015, -0.045, 0.045) : 0;
     if (roll !== 0) this.camera.rotateZ(roll);
 
@@ -2057,6 +2062,9 @@ export class Renderer {
     return g;
   }
 
+  private camLift = 0;
+  private readonly trafficLift = new Map<object, number>();
+
   private updateRoute(): void {
     const game = this.game;
     const route = game.route;
@@ -2071,6 +2079,11 @@ export class Renderer {
           this.routeTex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
         }
         this.routeCoreGeo = this.buildRouteGeometry(route.pts, 0.61, 0.092);
+        {
+          const pos = this.routeCoreGeo.getAttribute('position');
+          let h = game.lift;
+          for (let i = 0; i < pos.count; i++) { h = game.world.deckAt(pos.getX(i), pos.getZ(i), h, 1); pos.setY(i, 0.092 + h); }
+        }
         this.routeCoreMat ??= new THREE.MeshBasicMaterial({
           map: this.routeTex, transparent: true, opacity: 0.92, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
           polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
@@ -2093,7 +2106,7 @@ export class Renderer {
     const visible = !this.debugCam && game.cameraMode !== 'street' && Boolean(target && !game.finishing && game.legPause <= 0);
     this.beacon.visible = visible;
     if (!target || !visible) return;
-    this.beacon.position.set(target.roadX, 0, target.roadY);
+    this.beacon.position.set(target.roadX, game.world.deckAt(target.roadX, target.roadY, 99), target.roadY);
     const t = this.time;
     const pulse = 0.5 + 0.5 * Math.sin(t * 3.4);
     const s = 0.94 + pulse * 0.08;
@@ -2123,7 +2136,7 @@ export class Renderer {
     const pa = pos.array as Float32Array;
     const ca = colA.array as Float32Array;
     const count = Math.min(skids.length, 300);
-    const y = 0.088;
+    const y = 0.088 + this.game.lift;
     for (let i = 0; i < count; i++) {
       const s = skids[skids.length - count + i];
       const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
@@ -2157,7 +2170,7 @@ export class Renderer {
       const alpha = this.smokeGeo.getAttribute('aAlpha') as THREE.BufferAttribute;
       for (let i = 0; i < n; i++) {
         const p = arr[i]; const t = clamp(p.life / p.maxLife, 0, 1);
-        pos.setXYZ(i, p.x, 0.75 + t * 2.1, p.y);
+        pos.setXYZ(i, p.x, 0.75 + t * 2.1 + game.lift, p.y);
         size.setX(i, p.size * (0.55 + t * 1.5));
         alpha.setX(i, (1 - t) * 0.7);
       }
@@ -2172,7 +2185,7 @@ export class Renderer {
       const alpha = this.sparkGeo.getAttribute('aAlpha') as THREE.BufferAttribute;
       for (let i = 0; i < n; i++) {
         const p = arr[i]; const t = clamp(p.life / p.maxLife, 0, 1);
-        pos.setXYZ(i, p.x, 0.55 + t * 0.9 + Math.abs(p.vx) * 0.05, p.y);
+        pos.setXYZ(i, p.x, 0.55 + t * 0.9 + Math.abs(p.vx) * 0.05 + game.lift, p.y);
         size.setX(i, 0.16 + 0.18 * t);
         alpha.setX(i, t * 1.2);
       }
@@ -2217,15 +2230,21 @@ export class Renderer {
       for (let i = 0; i < g.carIdx.length; i++) {
         const c = cars[g.carIdx[i]];
         g.angles[i] = (g.angles[i] - c.speed * dt / (g.radius * c.scale)) % (2 * Math.PI);
-        bounds.center.set(c.x, 1, c.y);
+        const lift = this.game.world.deckAt(c.x, c.y, this.trafficLift.get(c) ?? 0);
+        this.trafficLift.set(c, lift);
+        bounds.center.set(c.x, 1 + lift, c.y);
         bounds.radius = night ? 21 : 9;
         if (!this.cameraFrustum.intersectsSphere(bounds) && bounds.center.distanceToSquared(this.camera.position) > 32 ** 2) continue;
         const slot = moving++;
         g.phase.setX(slot, g.angles[i]);
         g.body.setColorAt(slot, _c1.set(TRAFFIC_COLORS[c.colorIdx % TRAFFIC_COLORS.length]));
         _q1.setFromAxisAngle(UP, -c.heading);
+        if (lift > 0.05) {
+          const cx = Math.cos(c.heading) * 1.4, cz = Math.sin(c.heading) * 1.4;
+          _q1.multiply(_q2.setFromAxisAngle(_v2.set(0, 0, 1), Math.atan2(this.game.world.deckAt(c.x + cx, c.y + cz, lift) - this.game.world.deckAt(c.x - cx, c.y - cz, lift), 2.8)));
+        }
         _s1.set(c.scale, c.scale, c.scale);
-        _v1.set(c.x, 0.043, c.y);
+        _v1.set(c.x, 0.043 + lift, c.y);
         _m1.compose(_v1, _q1, _s1);
         g.body.setMatrixAt(slot, _m1);
         g.glass.setMatrixAt(slot, _m1);
@@ -2234,12 +2253,12 @@ export class Renderer {
         g.rims.setMatrixAt(slot, _m1);
         g.head.setMatrixAt(slot, _m1);
         g.tail.setMatrixAt(slot, _m1);
-        _v2.set(c.x, 0.057, c.y);
+        _v2.set(c.x, 0.057 + lift, c.y);
         _m1.compose(_v2, _q1, _s1);
         g.shadow.setMatrixAt(slot, _m1);
         if (night) {
           const nose = c.scale * g.nose;
-          _v2.set(c.x + nose * Math.cos(c.heading), .066, c.y + nose * Math.sin(c.heading));
+          _v2.set(c.x + nose * Math.cos(c.heading), .066 + lift, c.y + nose * Math.sin(c.heading));
           beams.setMatrixAt(beams.count++, _m1.compose(_v2, _q1, _s1));
         }
         const b = c.braking;
@@ -2319,6 +2338,7 @@ export class Renderer {
     this.city.update(adt, this.time, { x: game.car.x, y: game.car.y });
     this.camera.updateMatrixWorld();
     this.cameraFrustum.setFromProjectionMatrix(_m1.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    this.city.streamGround(this.renderer, this.camera.position.x, this.camera.position.z);
     this.city.updateTreeVisibility(this.cameraFrustum, this.camera.position.x, this.camera.position.z);
     this.syncTraffic(adt);
     this.updateRoute();
@@ -2423,8 +2443,12 @@ export class Renderer {
       model.root.position.y = 0.045 - sink;
       model.shadow.visible = sink < 0.22;
     } else {
-      model.root.position.y = 0.045;
+      model.root.position.y = 0.045 + game.lift;
       model.shadow.visible = true;
+    }
+    {
+      model.root.rotation.order = 'YXZ';
+      model.root.rotation.z = Math.atan(game.slope);
     }
   }
 
@@ -2761,7 +2785,7 @@ export class Renderer {
     const y = clamp(cy + dy * t, top, bottom);
     let dist = Math.hypot(target.roadX - game.car.x, target.roadY - game.car.y);
     if (game.route) dist = Math.max(0, game.route.length - clamp(game.progress.sAlong, 0, game.route.length));
-    const distTxt = dist < 1000 ? `${Math.max(0, Math.round(dist / 5) * 5)} m` : `${(dist / 1000).toFixed(1)} km`;
+    const distTxt = formatDistance(dist);
     const ang = Math.atan2(dy, dx);
     ctx.save();
     ctx.translate(x, y);
@@ -2830,7 +2854,7 @@ export class Renderer {
       : ['#a9cc92', '#8fbb90', '#a2ca90', '#b6d39a', '#95c38c', '#eedcb4', '#aec7a8', '#dfd2bc'];
     for (const a of world.areas) {
       if (Math.hypot(clamp(car.x, a.minX, a.maxX) - car.x, clamp(car.y, a.minY, a.maxY) - car.y) > range) continue;
-      if (a.kind === 8) { ctx.fillStyle = night ? '#0e3a60' : '#62b2d8'; ctx.globalAlpha = 0.9; ctx.fill(a.path); continue; }
+      if (a.kind === 8) { ctx.fillStyle = night ? '#0e3a60' : '#62b2d8'; ctx.globalAlpha = 0.9; ctx.fill(a.path, 'evenodd'); continue; }
       if (a.kind > 7) continue;
       ctx.fillStyle = this.isSnow && a.kind !== 7 ? '#dfe8ec' : areaFill[a.kind] || areaFill[0];
       ctx.globalAlpha = 0.82;

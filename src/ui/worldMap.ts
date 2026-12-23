@@ -72,7 +72,7 @@ export function createWorldMap(
   }).join('');
 
   container.innerHTML = `
-    <svg viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="World atlas map with ten drivable cities">
+    <svg viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="World atlas map with the drivable places">
       <defs>
         <pattern id="landDots" width="8" height="8" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.05" fill="#14332D" opacity=".17"/>

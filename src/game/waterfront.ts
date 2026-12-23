@@ -318,9 +318,12 @@ function bakeShoreField(world: CityWorld, size: number): ShoreField {
   const span = Math.ceil(world.playRadius + world.waterRingWidth);
   const N = size;
   const mask = new Uint8Array(N * N);
-  for (const a of world.areas) if (a.kind === 8) fillPoly(mask, N, span, repairPolygon(a.pts), 1);
+  for (const a of world.areas) if (a.kind === 8) {
+    fillPoly(mask, N, span, repairPolygon(a.pts), 1);
+    for (const h of a.holes) fillPoly(mask, N, span, h, 0);
+  }
   for (const w of world.waterways) strokeLine(mask, N, span, w.pts, w.width + 0.8);
-  const pr2 = world.playRadius * world.playRadius;
+  const pr2 = world.raw.walks ? Infinity : world.playRadius * world.playRadius;
   const cell = (2 * span) / N;
   for (let gy = 0; gy < N; gy++) {
     const wz = (gy + 0.5) * cell - span;
@@ -369,6 +372,7 @@ const COAST_SAMPLES = 1440;
  * there is nothing at all.
  */
 function findCoast(world: CityWorld): Coast | null {
+  if (world.raw.walks) return null; // surveyed coastline
   // Snapshots that already carry their water (harbours, lakes, rivers) need no ocean.
   let waterArea = 0;
   for (const a of world.areas) if (a.kind === 8) waterArea += Math.abs(a.area);
@@ -911,6 +915,14 @@ interface Walker { i: number; th: number; speed: number; dir: number; depth: num
 const UMBRELLA_COLORS = ['#f2c230', '#ef6a52', '#2ba6a0', '#f4f0e6', '#2f7fd0', '#f08a2c', '#e8e2d4', '#d94f6a'];
 const SHIRT_COLORS = ['#e8503a', '#f2f0ea', '#2c6fb8', '#f0b93a', '#3c9a6a', '#e87aa0', '#30343a', '#f4f4f4', '#8a5cc0', '#f08a2c'];
 
+function inRing(x: number, y: number, p: number[]): boolean {
+  let inside = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    if ((p[i + 1] > y) !== (p[j + 1] > y) && x < ((p[j] - p[i]) * (y - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) inside = !inside;
+  }
+  return inside;
+}
+
 export class Waterfront {
   readonly group = new THREE.Group();
   private readonly disposables: { dispose(): void }[] = [];
@@ -939,6 +951,7 @@ export class Waterfront {
 
     // 2. Open ocean + beach life, only where the snapshot really has a coast.
     this.coast = findCoast(world);
+    if (world.raw.walks) this.buildSurveyedBeach(world, detail);
     if (!this.coast) return;
     this.buildOcean(this.coast, detail);
     this.buildBeachLife(world, this.coast, detail);
@@ -964,6 +977,70 @@ export class Waterfront {
     mesh.frustumCulled = false;
     this.group.add(mesh);
     this.disposables.push(geo, mat);
+  }
+
+  /** Umbrellas, sunbathers and people at the water's edge on the mapped sand of a surveyed coast. */
+  private buildSurveyedBeach(world: CityWorld, detail: 'high' | 'medium' | 'low'): void {
+    const sand = world.areas.filter((a) => a.kind === 5);
+    if (!sand.length) return;
+    const rnd = makeRng(4111 + world.raw.id.length * 17), wet = (x: number, z: number) => world.isWaterAt(x, z, true);
+    const busy = world.raw.id === 'fort-myers-beach' ? 1 : 0.3, scale = detail === 'high' ? 1 : detail === 'medium' ? 0.6 : 0.3;
+    const wantShade = Math.round(300 * busy * scale), wantWalk = Math.round(210 * busy * scale);
+    const total = sand.reduce((s, a) => s + Math.abs(a.area), 0);
+    interface Spot { x: number; z: number; face: number; reach: number }
+    const find = (lo: number, hi: number): Spot | null => {
+      let pick = rnd() * total, a = sand[0];
+      for (const s of sand) { pick -= Math.abs(s.area); if (pick <= 0) { a = s; break; } }
+      const x = a.minX + rnd() * (a.maxX - a.minX), z = a.minY + rnd() * (a.maxY - a.minY);
+      if (Math.hypot(x, z) > world.contentRadius || !inRing(x, z, a.pts) || wet(x, z) || world.isPointBlocked(x, z, 1.5) || world.isInsideAnyRoad(x, z, 2)) return null;
+      for (let r = 2; r <= hi; r += 3) for (let k = 0; k < 12; k++) {
+        const t = k * TAU / 12;
+        if (wet(x + Math.cos(t) * r, z + Math.sin(t) * r)) return r < lo ? null : { x, z, face: t, reach: r };
+      }
+      return null;
+    };
+    const shade: (Spot & { col: number })[] = [], folk: { x: number; z: number; face: number; sit: number; walk: number }[] = [];
+    for (let i = 0; i < wantShade * 60 && shade.length < wantShade; i++) {
+      const s = find(8, 42);
+      if (!s || shade.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 5)) continue;
+      shade.push({ ...s, col: Math.floor(rnd() * UMBRELLA_COLORS.length) });
+      for (let k = 0, n = Math.floor(rnd() * 3); k < n; k++) folk.push({ x: s.x + (k ? 0.75 : -0.7) * Math.sin(s.face), z: s.z - (k ? 0.75 : -0.7) * Math.cos(s.face), face: s.face, sit: 1, walk: 0 });
+    }
+    for (let i = 0, n = 0; i < wantWalk * 60 && n < wantWalk; i++) {
+      const s = find(2, 14);
+      if (!s) continue;
+      n++;
+      folk.push({ x: s.x, z: s.z, face: s.face + (rnd() < 0.6 ? Math.PI / 2 : rnd() * TAU), sit: 0, walk: 0 });
+    }
+    const c = new THREE.Color(), one = new THREE.Vector3(1, 1, 1);
+    if (shade.length) {
+      const geo = umbrellaGeometry(), mat = propMaterial(false), mesh = new THREE.InstancedMesh(geo, mat, shade.length);
+      mesh.name = 'beach-umbrellas'; mesh.castShadow = detail === 'high'; mesh.receiveShadow = true;
+      shade.forEach((u, i) => {
+        this.tmpQ.setFromEuler(this.tmpE.set((rnd() - 0.5) * 0.24, rnd() * TAU, (rnd() - 0.5) * 0.24));
+        mesh.setMatrixAt(i, this.tmpM.compose(this.tmpP.set(u.x, 0, u.z), this.tmpQ, one));
+        mesh.setColorAt(i, c.set(UMBRELLA_COLORS[u.col]));
+      });
+      mesh.computeBoundingSphere();
+      this.disposables.push(geo, mat);
+      this.group.add(mesh);
+    }
+    if (folk.length) {
+      const geo = personGeometry(), mat = propMaterial(true), inst = new Float32Array(folk.length * 4);
+      const mesh = new THREE.InstancedMesh(geo, mat, folk.length);
+      mesh.name = 'beach-people'; mesh.castShadow = detail === 'high';
+      folk.forEach((p, i) => {
+        this.tmpQ.setFromEuler(this.tmpE.set(0, Math.PI / 2 - p.face, 0));
+        const s = 0.9 + rnd() * 0.16;
+        mesh.setMatrixAt(i, this.tmpM.compose(this.tmpP.set(p.x, 0, p.z), this.tmpQ, this.tmpS.set(s, s, s)));
+        mesh.setColorAt(i, c.set(SHIRT_COLORS[Math.floor(rnd() * SHIRT_COLORS.length)]));
+        inst.set([rnd() * TAU, p.walk, p.sit, 0.7 + rnd() * 0.65], i * 4);
+      });
+      geo.setAttribute('aInst', new THREE.InstancedBufferAttribute(inst, 4));
+      mesh.computeBoundingSphere();
+      this.disposables.push(geo, mat);
+      this.group.add(mesh);
+    }
   }
 
   private buildBeachLife(world: CityWorld, coast: Coast, detail: 'high' | 'medium' | 'low'): void {

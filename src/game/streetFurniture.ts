@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CityWorld, Road } from './world';
 import type { CityArchStyle } from './cityStyle';
+import { styleId } from './cityStyle';
 import { buildStreetProps2 } from './streetProps2';
 
 /* ================================================================
@@ -707,6 +708,7 @@ interface BladeStyle { bg: string; fg: string; border?: string; accent?: string;
 /** Enamel street-name blade conventions per city. */
 const BLADE_STYLES: Record<string, BladeStyle> = {
   'new-york': { bg: '#0d6a3e', fg: '#f5f3e9', border: '#f5f3e9' },
+  florida: { bg: '#0b6b3f', fg: '#ffffff', border: '#ffffff' },
   paris: { bg: '#193d60', fg: '#f3f0e6', border: '#2e6b50' },
   london: { bg: '#eeeae0', fg: '#16181b', border: '#1b1d20' },
   tokyo: { bg: '#1a4c8c', fg: '#ffffff', border: '#ffffff' },
@@ -720,7 +722,7 @@ const BLADE_STYLES: Record<string, BladeStyle> = {
 };
 
 const POLE_COLORS: Record<string, string> = {
-  'new-york': '#242a26', paris: '#272b2e', london: '#2a2d30', tokyo: '#34383b', sydney: '#2f3336',
+  'new-york': '#242a26', florida: '#8d9291', paris: '#272b2e', london: '#2a2d30', tokyo: '#34383b', sydney: '#2f3336',
   rio: '#343a3f', reykjavik: '#363d41', 'cape-town': '#2e3336', rome: '#2b2f32', singapore: '#2f3538',
   generic: '#2c3033',
 };
@@ -805,6 +807,8 @@ export interface SignalStyle {
 const SIGNAL_STYLES: Record<string, Partial<SignalStyle>> = {
   // US: 300 mm lenses, 3-section heads with black backplates; yellow housings on a good share of approaches.
   'new-york': { housing: '#1b1f21', housingAlt: '#d3a01f', altChance: 0.42, backplate: '#0c0e0f', lensR: 0.15, headW: 0.38, headH: 1.12, headD: 0.26, section: 0.36, armY: 5.0, armMax: 7.2, poleHead: 0.4, pedWalk: '#f2f6ff', pedStop: '#ff5a1e', pedW: 0.38, pedH: 0.42, pedY: 2.4, pedLensR: 0.115, amber: 3.6 },
+  // Florida DOT: long galvanised mast arms, black heads, backplates with a yellow reflective border.
+  florida: { housing: '#17191a', backplate: '#0c0e0f', backplateBorder: '#d8b521', lensR: 0.15, headW: 0.38, headH: 1.12, headD: 0.26, section: 0.36, armY: 5.6, armMax: 11.5, armMin: 4, poleHead: 0, pedWalk: '#f2f6ff', pedStop: '#ff5a1e', pedW: 0.42, pedH: 0.46, pedY: 2.5, pedLensR: 0.12, amber: 4 },
   paris: { housing: '#23282b', housingAlt: '#2c3a33', altChance: 0.3, backplate: '', lensR: 0.1, headW: 0.28, headH: 0.9, headD: 0.22, section: 0.29, armY: 4.6, armMax: 5.4, armMin: 2.6, poleHead: 0.8, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
   london: { housing: '#141618', backplate: '#0f1113', backplateBorder: '#e8e8e2', lensR: 0.1, headW: 0.3, headH: 0.92, headD: 0.22, section: 0.3, armY: 4.7, armMax: 5.8, armMin: 2.8, poleHead: 0.7, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
   // Japan: horizontal 3-lamp heads on long arms; "green" is a blue-green.
@@ -1490,6 +1494,8 @@ export function collectStations(world: CityWorld, rnd: () => number, o: StationO
         const dist = Math.hypot(rx - fx, rz - fz);
         step = dist < farAt ? stepNear : stepFar;
         if (dist > maxR) { side = side === 1 ? -1 : 1; continue; }
+        // Surveyed streets only have furniture where they have a pavement.
+        if (r.kerbs != null && !(r.kerbs & (side === 1 ? 2 : 1))) { side = side === 1 ? -1 : 1; continue; }
         if (!world.isPointBlocked(rx, rz, 0.2) && !world.isInsideAnyRoad(rx, rz, 0.1, r.idx)) {
           const nx = -lx * side, nz = -lz * side;
           out.push({ kx, kz, tx: ux, tz: uz, nx, nz, yaw: Math.atan2(nx, nz), road: r, sw, dist, side, clear: !world.isInsideAnyRoad(rx, rz, 3.6, r.idx) });
@@ -2783,7 +2789,7 @@ export interface PropKit {
  */
 export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts: StreetFurnitureOptions = {}): { group: THREE.Group; signals: SignalController } {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-  const cityId = world.raw.id || 'generic';
+  const cityId = styleId(world.raw.id) || 'generic';
   const shadows = opts.shadows !== false;
   const seed = (opts.seed ?? hashStr(cityId || 'worlddrive')) >>> 0;
   const rnd = makeRng(seed ^ 0x9e3779b9);

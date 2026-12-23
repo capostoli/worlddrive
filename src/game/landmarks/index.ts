@@ -4,6 +4,7 @@ import { LandmarkBatch, type LandmarkCtx } from './kit';
 import { LANDMARKS, projectLocal, type LandmarkDef } from './registry';
 import { MODELS_A } from './models_a';
 import { MODELS_B } from './models_b';
+import { MODELS_C } from './models_c';
 
 export { LANDMARKS, LANDMARKS_BY_CITY, projectLocal, unprojectLocal } from './registry';
 export { LandmarkBatch } from './kit';
@@ -24,7 +25,7 @@ export interface ResolvedLandmark {
   yaw: number;
 }
 
-export const ALL_MODELS: LandmarkModelMap = { ...MODELS_A, ...MODELS_B };
+export const ALL_MODELS: LandmarkModelMap = { ...MODELS_A, ...MODELS_B, ...MODELS_C };
 
 /** Resolve the local metre coordinates of every curated landmark in a city. */
 export function resolveCityLandmarks(world: CityWorld): ResolvedLandmark[] {

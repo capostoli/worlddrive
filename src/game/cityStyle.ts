@@ -392,9 +392,52 @@ const CITY_ARCH: Record<string, CityArchStyle> = {
   }),
 };
 
-export function getCityArch(cityId: string): CityArchStyle {
+/** Places in Lee County share one local style and set of street furniture. */
+const FLORIDA = new Set(['fort-myers', 'cape-coral', 'fort-myers-beach', 'sanibel', 'bell-tower', 'matlacha']);
+/** The key a place uses in every per-city style table. */
+export const styleId = (cityId: string): string => (FLORIDA.has(cityId) ? 'florida' : cityId);
+
+export function getCityArch(id: string): CityArchStyle {
+  const cityId = styleId(id);
+  if (id === 'matlacha') return MATLACHA;
   return CITY_ARCH[cityId] || CITY_ARCH.generic || baseStyle({});
 }
+
+// Southwest Florida: painted stucco over concrete block, low roofs, hardly any brick or stone.
+CITY_ARCH.florida = baseStyle({
+  id: 'florida',
+  walls: {
+    [FACADE_STYLES.STONE]: ['#d9d2c4', '#cfc6b4', '#e0dacd'],
+    [FACADE_STYLES.BRICK]: ['#9a6450', '#a87460', '#8d5a49'],
+    [FACADE_STYLES.GLASS]: ['#58707c', '#6b828c', '#4c616e'],
+    [FACADE_STYLES.RIBBON]: ['#cfcac0', '#bdb9b0', '#d8d3c8'],
+    [FACADE_STYLES.STUCCO]: ['#e6dfd0', '#ddd0b8', '#efeadf', '#d8c7a9', '#e8d9bd', '#cdd4cf', '#e3cdb5', '#d5dbdb', '#f0ece4', '#d9bfa2', '#c9c3b6', '#e9dcc9'],
+    [FACADE_STYLES.TILE]: ['#ddd8cd', '#cdc8bd', '#e6e2d9'],
+    [FACADE_STYLES.CORRUGATED]: ['#d5d7d4', '#c3ccd0', '#e2e2de'],
+    [FACADE_STYLES.DARK_BRICK]: ['#7c5546', '#8a6352'],
+  },
+  roofs: {
+    flat: ['#c9c7c1', '#b7b5af', '#d6d4ce', '#a5a39d'],
+    zinc: ['#aab3b8'],
+    tile: ['#b06c4c', '#a8745a', '#c08a68'],
+    metal: ['#c9ced0', '#b4bdc1', '#8fa3a8'],
+    slate: ['#77716a', '#8b847a', '#66625d', '#9a9186'],
+  },
+  lowMix: { 4: 86, 5: 6, 6: 3, 1: 3, 0: 2 },
+  tallMix: { 4: 52, 5: 22, 3: 16, 2: 10 },
+  tileRoof: 0, metalRoof: 0, slateRoof: 0, waterTowers: 0,
+  balconies: false,
+  shopSigns: ['#1f6f8b', '#c0452f', '#2f7a5c', '#d9a23a', '#27435f', '#e7e2d6'],
+  lamp: 'cobra',
+  trees: 'palm',
+  skylineBias: 0.2,
+});
+
+/** The village repainted itself in every colour of the paint shop. */
+const MATLACHA: CityArchStyle = {
+  ...CITY_ARCH.florida,
+  walls: { ...CITY_ARCH.florida.walls, [FACADE_STYLES.STUCCO]: ['#58b3ad', '#e6dfd0', '#e39a8c', '#efeadf', '#e9cd74', '#d8c7a9', '#a3c98a', '#f0ece4', '#e8d9bd', '#d99a62', '#86b6d3', '#efe3c4', '#d98fae', '#e4e6e2', '#8fc9ba', '#c9d6da'] },
+};
 
 // Make sure the generic fallback is registered for live-fetched cities.
 CITY_ARCH.generic = baseStyle({ id: 'generic' });

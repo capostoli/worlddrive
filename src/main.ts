@@ -11,6 +11,7 @@ import { Game, type CameraMode, type DriveSummary, type GameCallbacks } from './
 import { CityWorld } from './game/world';
 import { createPaintPreview, type PaintPreviewController } from './game/paintPreview';
 import { loadSurfaceAssets } from './game/surfaceAssets';
+import { loadAerialGround, releaseAerialGround } from './game/aerialGround';
 import { AudioEngine } from './game/audio';
 import { createCustomizer, type CustomizeController } from './ui/customize';
 import { OPTIONS, PAINT_PRESETS, keyLabel, loadSettings, saveSettings, type SkyMode } from './settings';
@@ -147,6 +148,7 @@ function persistSettings() {
 
 const CITY_ACCENTS: Record<string, string> = {
   'new-york': '#F2552C', paris: '#E9A820', london: '#1C7C74', tokyo: '#D94F70', sydney: '#2A8FA3',
+  'fort-myers': '#C8553D', 'cape-coral': '#2A8FA3', 'fort-myers-beach': '#D98A2B', sanibel: '#1C7C74', 'bell-tower': '#4B7DA6', matlacha: '#D94F70',
   rio: '#E9A820', reykjavik: '#4B7DA6', 'cape-town': '#D98A2B', rome: '#C8553D', singapore: '#1C7C74',
 };
 
@@ -348,7 +350,7 @@ function visitedSet(): Set<string> {
 function renderPassport(freshId: string | null = null) {
   const count = CITIES.filter((c) => save.stamps[c.id]).length;
   setText(headerStamped, String(count));
-  setText(passportNote, count === 0 ? '10 cities await a stamp' : count >= CITIES.length ? 'All ten stamped — a true world driver.' : `${count} of ${CITIES.length} stamped · ${CITIES.length - count} to go`);
+  setText(passportNote, count === 0 ? `${CITIES.length} places await a stamp` : count >= CITIES.length ? 'All stamped — a true world driver.' : `${count} of ${CITIES.length} stamped · ${CITIES.length - count} to go`);
   passportStamps.innerHTML = CITIES.map((c) => {
     const done = Boolean(save.stamps[c.id]);
     const st = save.stamps[c.id];
@@ -379,7 +381,7 @@ function renderCityCard(animate = false) {
   cityCardEl.innerHTML = `
     <div class="cc-main">
       <div class="cc-eyebrow">
-        <span>${escapeHtml(meta.country)}</span><span class="cc-dot">/</span><span class="cc-continent">${escapeHtml(meta.continent)}</span><span class="cc-dot">/</span><span>${clock} local</span>
+        <span>${escapeHtml(meta.region ?? meta.country)}</span><span class="cc-dot">/</span><span class="cc-continent">${escapeHtml(meta.continent)}</span><span class="cc-dot">/</span><span>${clock} local</span>
         ${stamped ? '<span class="cc-stamped">STAMPED ✓</span>' : ''}
       </div>
       <div class="cc-title-row"><h2>${escapeHtml(meta.name)}</h2><span class="cc-code">${escapeHtml(meta.code)}</span></div>
@@ -394,7 +396,7 @@ function renderCityCard(animate = false) {
       <ol class="cc-stops">
         ${stops.map((l, i) => `<li><span>${i + 1}</span><b>${escapeHtml(l.name)}</b></li>`).join('')}
       </ol>
-      <div class="cc-meta" style="margin-top:8px">5 hand-modelled landmarks in this city · 2 bonus icons to spot en route</div>
+      <div class="cc-meta" style="margin-top:8px">${meta.ground ? 'Real 2025 aerial ground · lidar-measured roofs and trees' : '5 hand-modelled landmarks in this city · 2 bonus icons to spot en route'}</div>
     </div>
     <div class="cc-action">
       <div class="cc-sky">
@@ -522,7 +524,9 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
     if (weather.source === 'live' && weather.timezone) meta.tz = weather.timezone;
     if (!opts.live) cityWeather[meta.id] = weather;
     updateLoading('Raising the 3D city and warming the engine…', 86);
-    await loadSurfaceAssets();
+    // Without its photographs a surveyed place still drives, on the ordinary painted ground.
+    await Promise.all([loadSurfaceAssets(), meta.ground && loadAerialGround(meta.id, meta.radius).catch((e) => console.warn('Aerial ground unavailable', e))]);
+    if (!meta.ground) releaseAerialGround();
     if (seq !== launchSeq) return;
     const world = new CityWorld(raw);
     if (world.missions.length < 3) {
@@ -540,7 +544,7 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
     hideLoading();
     const rawMsg = err instanceof Error ? err.message : 'Something went wrong while preparing that drive. Try again or pick another city.';
     const msg = /overpass/i.test(rawMsg)
-      ? 'OpenStreetMap’s live servers are busy right now. Try again in a moment — or pick one of the ten ready-to-drive cities.'
+      ? 'OpenStreetMap’s live servers are busy right now. Try again in a moment — or pick one of the ready-to-drive places.'
       : rawMsg;
     showSearchError(msg);
     srAnnounce(msg);
@@ -838,7 +842,7 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
   } else if (meta.custom) {
     finishCopy.textContent = `Fetched live from OpenStreetMap and driven in ${formatTime(summary.timeSec)}. Three real postcards delivered in ${meta.name}.`;
   } else {
-    finishCopy.textContent = `That's all ten cities stamped. Every street real, every postcard delivered — a proper world driver.`;
+    finishCopy.textContent = `That's every place stamped. Every street real, every postcard delivered — a proper world driver.`;
   }
 
   const avgKmh = summary.timeSec > 0 ? (summary.distanceM / summary.timeSec) * 3.6 : 0;

@@ -3,7 +3,7 @@ import type { CityWorld, Road } from './world';
 import type { SignalController } from './streetFurniture';
 import { sidewalkWidthFor, sidewalkYFor, roadSurfaceY } from './streetFurniture';
 import type { ResolvedLandmark } from './landmarks/index';
-import { getCityArch } from './cityStyle';
+import { getCityArch, styleId } from './cityStyle';
 import {
   HIP_Y, HIP_Z, SHOULDER_Y, SHOULDER_Z,
   hatGeometry, bagGeometry,
@@ -268,7 +268,7 @@ export class PedestrianSystem {
     this.group.name = 'pedestrians';
     const tier = opts?.detail ?? 'high';
     const walkerCap = tier === 'high' ? 200 : tier === 'medium' ? 120 : 70;
-    const crowdCap = tier === 'high' ? 80 : tier === 'medium' ? 50 : 30;
+    const crowdCap = world.raw.walks ? 16 : tier === 'high' ? 80 : tier === 'medium' ? 50 : 30;
     const landmarks = opts?.landmarks ?? [];
     this.walkerCount = Math.max(0, Math.min(Math.round(count), walkerCap));
     this.total = this.walkerCount + (landmarks.length ? crowdCap : 0);
@@ -301,7 +301,7 @@ export class PedestrianSystem {
     const arch = getCityArch(world.raw.id);
     for (let i = 0; i < this.total; i++) {
       const p = new Person();
-      p.look = makeLook(this.rng, world.raw.id, arch);
+      p.look = makeLook(this.rng, styleId(world.raw.id), arch);
       this.people.push(p);
       this.peds.push(p);
       this.allocate(p);
@@ -455,7 +455,7 @@ export class PedestrianSystem {
   private buildSamples(): Float32Array {
     const out: number[] = [];
     for (const r of this.world.roads) {
-      if (r.cls === 0 || r.cls === 1 || r.cls === 9 || r.length < 10) continue;
+      if (r.cls === 0 || r.cls === 1 || r.cls === 9 || r.length < 10 || r.lift) continue;
       const n = r.pts.length / 2;
       let acc = 0;
       for (let i = 0; i < n - 1; i++) {
@@ -466,6 +466,8 @@ export class PedestrianSystem {
         for (let s = Math.max(2, 5 - acc); s < len - 1; s += 5) {
           const px = ax + ux * s, pz = az + uz * s;
           for (const side of [1, -1]) {
+            // Where pavements are surveyed people keep to them; quiet back streets have the odd walker on the verge.
+            if (r.kerbs != null && !(r.kerbs & (side === 1 ? 2 : 1)) && (r.cls <= 4 || r.hash % 3)) continue;
             const off = r.width / 2 + 1.15;
             const x = px - uz * off * side, z = pz + ux * off * side;
             const idx = out.length / 5;

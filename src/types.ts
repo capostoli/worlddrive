@@ -46,6 +46,14 @@ export interface CityMeta {
   accent?: string;
   custom?: boolean;
   searchQuery?: string;
+  /** County or area shown as one group on the home screen. */
+  region?: string;
+  /** Ground, trees and roofs come from aerial photographs and lidar (scripts/lee). */
+  ground?: boolean;
+  /** Old downtown grid: buildings that touch the street have a pavement in front. */
+  downtown?: boolean;
+  /** Streets paved in brick: name, latitude, longitude, reach in metres. */
+  brick?: [string, number, number, number][];
 }
 
 /** Compact city payload produced by scripts/fetch-cities.mjs. Coordinates are local metres (x east, y south). */
@@ -57,6 +65,12 @@ export interface RawRoad {
   p: number[]; // flat [x0,y0,x1,y1,...]
   s?: 0 | 1; // mapped surface: 1 = cobbles, setts or paving stones, 0 = asphalt / concrete
   l?: number; // mapped lane count
+  /** Surveyed kerbside pavement: bit 1 = left of the point order, bit 2 = right. Absent = lay it by street class. */
+  k?: 0 | 1 | 2 | 3;
+  /** Driving surface is a bridge deck. */
+  br?: 1;
+  /** Height of the road above the surrounding land in decimetres, one value per point (bridges and embankments). */
+  z?: number[];
 }
 
 /** Index order matches scripts/osm-detail.mjs. */
@@ -75,6 +89,8 @@ export interface RawLook {
   rd?: number; // compass bearing the roof slopes down towards
   ra?: 1; // ridge runs across the building instead of along it
   i?: number[][]; // courtyards: inner rings
+  /** Measured roof wings: ridge angle, then cx, cy, length, width, rise for each overlapping rectangle. */
+  w?: number[];
 }
 
 export interface RawBuilding extends RawLook {
@@ -97,6 +113,7 @@ export interface RawArea {
   p: number[];
   k: number; // index into AREA_KINDS
   n?: string;
+  i?: number[][]; // holes, such as islands in the sea
 }
 
 export interface RawWaterway {
@@ -139,6 +156,14 @@ export interface RawCityData {
   landmarks: RawLandmark[];
   spawn: { x: number; y: number; a?: number };
   trees: number[];
+  /** Measured tree heights in decimetres, one per tree; negative = palm. */
+  treeH?: number[];
+  /** Detached footpaths (surveyed), centre lines with a width. */
+  walks?: RawWaterway[];
+  /** Parking bays: x, y and heading in degrees of a car driven in nose first. */
+  bays?: number[];
+  /** Aerial ground: half-extent in metres of the near and far photographs. */
+  ground?: { near: number; far: number; tiles?: { size: number; have: string[] } };
   parts?: RawPart[];
   /** Mapped street objects: x,y pairs, except crossings (x,y,kind: 0 zebra, 1 plain lines). */
   props?: { signals: number[]; crossings: number[]; lamps: number[]; hydrants: number[] };

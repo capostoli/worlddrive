@@ -99,6 +99,11 @@ export const LANDMARKS: LandmarkDef[] = [
   { id: 'singapore-flyer', city: 'singapore', name: 'Singapore Flyer', kind: 'observation-wheel', lat: 1.2894104, lon: 103.8631253, clear: 24, yaw: Math.PI / 2 },
 ];
 
+/** Hand-built icons of the surveyed Lee County places. */
+LANDMARKS.push(
+  { id: 'sanibel-lighthouse', city: 'sanibel', name: 'Sanibel Lighthouse', kind: 'lighthouse', snapshotId: 'sanibel-lighthouse', yaw: 0.35 },
+);
+
 /** Project WGS84 lat/lon into a snapshot's local metre frame (same formula as scripts/fetch-cities.mjs). */
 export function projectLocal(lat: number, lon: number, center: [number, number]): [number, number] {
   const [lat0, lon0] = center;

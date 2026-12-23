@@ -173,7 +173,7 @@ export function defaultSettings(): Settings {
     },
     weather: { sky: 'live', custom: false, condition: 'clear', intensity: 0.5, windKmh: 12, tempC: 18, grip: 'real', lightning: true, skyChosen: false },
     drive: {
-      units: 'metric', quality: 'auto', learned: false,
+      units: typeof navigator !== 'undefined' && /^en-(US|LR)|^my/i.test(navigator.language) ? 'imperial' : 'metric', quality: 'auto', learned: false,
       keys: {
         throttle: 'KeyW', brake: 'KeyS', left: 'KeyA', right: 'KeyD', handbrake: 'Space',
         camera: 'KeyC', recover: 'KeyR', horn: 'KeyH', mute: 'KeyM', pause: 'KeyP',

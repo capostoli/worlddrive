@@ -54,6 +54,7 @@ float wdCanyonMix = 0.0;
 // Small per-pane tilt of the glass (tangent, up): real panes are never coplanar, so each mirrors a slightly different view.
 vec2 wdPaneTilt = vec2(0.0);
 uniform sampler2D uMasonry;
+uniform float uFresh; // 1 = repainted walls and suburban houses (Florida), 0 = weathered city masonry
 uniform vec2 uCanyonRoof;
 
 float wdHash21(vec2 p) {
@@ -275,15 +276,16 @@ if (wdWall > 0.5) {
   float wdRun = texture2D(uMasonry, vec2(wdU / 7.0 + wdSeed, wdV / 26.0)).b;
   // Painted stucco is repainted every few years; bare stone, brick and concrete keep their history.
   float wdSmooth = wdStyle > 3.5 && wdStyle < 5.5 ? 0.55 : (wdStyle > 1.5 && wdStyle < 2.5) || (wdStyle > 5.5 && wdStyle < 6.5) ? 0.35 : 0.85;
+  wdSmooth *= 1.0 - 0.72 * uFresh;
   wallCol *= mix(1.0, 0.62 + 0.76 * wdM1.r, 0.85 * wdSmooth);
   wallCol *= mix(vec3(1.0), mix(vec3(0.70, 0.69, 0.68), vec3(1.10, 1.08, 1.04), smoothstep(0.24, 0.72, wdM2.g)), 0.8 * wdSmooth);
   wallCol *= 1.0 - 0.30 * wdSmooth * smoothstep(0.52, 0.86, wdRun);
 
   // Universal weather grime, rain streaks and splash-back near pavement.
-  wallCol *= 0.94 + streak * 0.11;
+  wallCol *= mix(0.94 + streak * 0.11, 1.03, uFresh * 0.8);
   float grime = smoothstep(0.42, 0.9, streak * 0.62 + blotch * 0.45);
-  wallCol *= 1.0 - grime * 0.12;
-  wallCol *= mix(0.82, 1.0, smoothstep(0.0, 2.3, wdV));
+  wallCol *= 1.0 - grime * 0.12 * (1.0 - 0.7 * uFresh);
+  wallCol *= mix(mix(0.82, 0.94, uFresh), 1.0, smoothstep(0.0, mix(2.3, 0.7, uFresh), wdV));
   wdBaseGrime = grime;
   if (wdStyle < 0.5) wdFrameCol = wdBase * 1.02 + vec3(0.045);
   if (wdStyle >= 0.5 && wdStyle < 1.5) wdFrameCol = mix(wdBase * 1.3, vec3(0.58, 0.54, 0.48), 0.56);
@@ -342,6 +344,14 @@ if (wdWall > 0.5) {
     else if (wdStyle < 4.5) { xmin = 0.26; xmax = 0.74; ymin = 0.17; ymax = 0.81; panesX = 2.0; panesY = 2.0; frameW = 0.04; }
     else if (wdStyle < 5.5) { xmin = 0.2; xmax = 0.8; ymin = 0.25; ymax = 0.76; panesX = 2.0; panesY = 1.0; frameW = 0.026; }
     else { xmin = 0.29; xmax = 0.71; ymin = 0.28; ymax = 0.74; panesX = 2.0; panesY = 1.0; frameW = 0.045; }
+    // Block houses: wide sliders and single-hung windows with plenty of plain wall between them.
+    if (uFresh > 0.5 && vBldg.w > 1.5) {
+      float hw = wdHash21(vec2(cellX + 3.0, wdSeed * 7.0 + cellY));
+      panesX = hw > 0.72 ? 3.0 : 2.0; panesY = 1.0; frameW = 0.03;
+      float half1 = (hw > 0.72 ? 1.05 : 0.62) / cellW;
+      xmin = 0.5 - half1; xmax = 0.5 + half1; ymin = hw > 0.72 ? 0.03 : 0.31; ymax = 0.76;
+      if (hw < 0.36) { xmin = -9.0; xmax = -9.0; }
+    }
   }
 
   // Rain washes soot off the sills and down the wall below each window.
@@ -546,7 +556,7 @@ if (wdWall > 0.5) {
   float shutterMask = 0.0;
   vec3 shutterColV = vec3(0.25, 0.37, 0.35);
   if (wdStyle > 3.5 && wdStyle < 4.5 && isShop < 0.5) {
-    float shOn = step(0.56, wdHash21(vec2(wdSeed * 9.0, 3.1)));
+    float shOn = step(mix(0.56, 0.86, uFresh), wdHash21(vec2(wdSeed * 9.0, 3.1)));
     float shL = wdRect(fx, xmin - 0.165, xmin - 0.025, aaX) * wdRect(fy, ymin, ymax, aaY);
     float shR = wdRect(fx, xmax + 0.025, xmax + 0.165, aaX) * wdRect(fy, ymin, ymax, aaY);
     float slat = 0.72 + 0.28 * smoothstep(0.35, 0.5, abs(fract(fy * 46.0) - 0.5));

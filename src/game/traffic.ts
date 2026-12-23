@@ -1,3 +1,4 @@
+import { styleId } from './cityStyle';
 import type { CityMeta } from '../types';
 import type { CityWorld } from './world';
 import { clamp } from '../utils';
@@ -107,6 +108,7 @@ const COMMERCIAL_COLORS = [0, 0, 5, 5, 6, 3, 8];
 /** Per-city vehicle mix over the 8 body styles (hatch, saloon, SUV, van, taxi, bus, box truck, pickup). */
 const CITY_MIX: Record<string, number[]> = {
   'new-york': [8, 22, 20, 12, 30, 3, 3, 2],
+  florida: [10, 24, 36, 6, 1, 1, 3, 19],
   paris: [32, 26, 14, 12, 8, 4, 3, 1],
   london: [25, 30, 15, 12, 8, 6, 2, 2],
   tokyo: [30, 20, 7, 18, 20, 3, 2, 0],
@@ -205,7 +207,7 @@ export class TrafficSystem {
   constructor(world: CityWorld, meta: CityMeta, count = TRAFFIC_COUNT, variantCount = TRAFFIC_VARIANT_COUNT) {
     this.world = world;
     this.leftHanded = LEFT_DRIVING.has((meta.countryCode || '').toUpperCase());
-    this.cityId = world.raw.id || 'generic';
+    this.cityId = styleId(world.raw.id) || 'generic';
     this.variantCount = Math.max(1, variantCount);
     this.mix = CITY_MIX[this.cityId] || DEFAULT_MIX;
     const nodeCount = world.nodeX.length;
@@ -659,7 +661,8 @@ export class TrafficSystem {
       const dOut = out ? out.dOut : 0;
 
       // Base desired speed by street size.
-      let target = (e.cls <= 4 ? (e.w >= 11 ? 13.2 : 10.8) : e.cls <= 6 ? 9.2 : 7.8) * c.zest;
+      const arterial = this.cityId === 'florida' && e.cls <= 3; // 35-45 mph roads with few side streets
+      let target = (arterial ? (e.cls <= 1 ? 19 : e.cls === 2 ? 17 : 14) : e.cls <= 4 ? (e.w >= 11 ? 13.2 : 10.8) : e.cls <= 6 ? 9.2 : 7.8) * c.zest;
       // Ease off for the junction ahead: slower the sharper the turn.
       let turnSpeed = target;
       if (out) {
@@ -668,6 +671,8 @@ export class TrafficSystem {
         turnSpeed = 3.0 + ((dot + 1) / 2) * 8.5;
         const distToCurve = remaining - dOut;
         if (distToCurve < 17) target = Math.min(target, turnSpeed + clamp(distToCurve / 17, 0, 1) * 3.4);
+        // Faster traffic starts braking as far back as a comfortable 3.5 m/s² needs.
+        else target = Math.min(target, Math.sqrt((turnSpeed + 3.4) ** 2 + 7 * (distToCurve - 17)));
       }
       if (c.inCurve && c.s < c.inCurve.dIn) target = Math.min(target, turnSpeed + 1.2);
 
@@ -679,7 +684,7 @@ export class TrafficSystem {
         const probe = this.pointOnEdge(e, c.dir, Math.max(0, Math.min(c.s + 6, e.len)));
         const st = this.signalQuery(probe.x, probe.y, Math.atan2(fy, fx), 42);
         if (st === 'red' || (st === 'amber' && !(c.s > stopS - 6.5 && c.speed > 5.5))) {
-          target = Math.min(target, Math.max(0, (stopS - c.s) * 0.9));
+          target = Math.min(target, Math.max(0, (stopS - c.s) * 0.9), Math.sqrt(8 * Math.max(0, stopS - c.s)));
           holdForLight = stopS - c.s < 30;
         }
       }
@@ -700,7 +705,7 @@ export class TrafficSystem {
             const held = this.junctions.get(endNode);
             const i = held ? held.indexOf(c) : -1;
             if (held && i >= 0) { held.splice(i, 1); if (!held.length) this.junctions.delete(endNode); }
-            target = Math.min(target, Math.max(0, (stopS - c.s) * 0.9));
+            target = Math.min(target, Math.max(0, (stopS - c.s) * 0.9), Math.sqrt(8 * Math.max(0, stopS - c.s)));
             queueing = true;
           }
         }

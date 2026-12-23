@@ -36,6 +36,11 @@ export interface Road {
   cobbled?: boolean;
   /** Mapped lane count, 0 when unknown. */
   lanes: number;
+  /** Surveyed kerbside pavement (bit 1 left, bit 2 right); undefined = laid by street class. */
+  kerbs?: number;
+  /** Metres above the surrounding land at each point, for bridges and their approaches. */
+  lift: Float32Array | null;
+  bridge: boolean;
 }
 
 export interface Building {
@@ -72,6 +77,8 @@ export interface Area {
   kind: number;
   area: number;
   name?: string;
+  /** Holes, such as islands in the sea. */
+  holes: number[][];
 }
 
 export interface Waterway {
@@ -111,6 +118,8 @@ interface RoadSeg {
   y2: number;
   halfW: number;
   cls: number;
+  /** Index of the segment's first point within its road. */
+  at: number;
 }
 
 export interface AdjEdge {
@@ -199,7 +208,17 @@ function polyCentroid(pts: number[]): [number, number] {
   return [x / (3 * a), y / (3 * a)];
 }
 
-function makePolyPath(pts: number[]): Path2D {
+function makePolyPath(pts: number[], holes: number[][] = []): Path2D {
+  if (holes.length) {
+    // Fill with the even-odd rule: islands stay dry on the minimap.
+    const all = new Path2D();
+    for (const ring of [pts, ...holes]) {
+      all.moveTo(ring[0], ring[1]);
+      for (let i = 2; i + 1 < ring.length; i += 2) all.lineTo(ring[i], ring[i + 1]);
+      all.closePath();
+    }
+    return all;
+  }
   const p = new Path2D();
   p.moveTo(pts[0], pts[1]);
   for (let i = 2; i < pts.length; i += 2) p.lineTo(pts[i], pts[i + 1]);
@@ -338,6 +357,8 @@ export class CityWorld {
     const DENSITY: Record<string, number> = {
       'new-york': 0.86, paris: 0.8, london: 0.72, tokyo: 0.62, sydney: 0.7, rio: 0.66,
       reykjavik: 0.5, 'cape-town': 0.6, rome: 0.78, singapore: 0.5,
+      // Florida parks on driveways and in lots; only the old downtown grid has kerbside bays.
+      'fort-myers': 0.45, 'cape-coral': 0.06, 'fort-myers-beach': 0.05, sanibel: 0, 'bell-tower': 0, matlacha: 0.05,
     };
     const density = DENSITY[raw.id] ?? 0.65;
     let seed = hashString(raw.id || 'worlddrive') % 100000 + 7;
@@ -365,6 +386,7 @@ export class CityWorld {
       }
       return false;
     };
+    if (raw.bays) this.parkInBays(raw.bays, rnd);
     for (const r of this.roads) {
       if (r.cls < 2 || r.cls > 7 || r.width < 7.2 || r.length < 24) continue;
       const dens = density * (r.cls === 7 ? 0.3 : r.cls === 6 ? 0.62 : 1);
@@ -446,6 +468,23 @@ export class CityWorld {
           total += segLen;
         }
         if (side === -1) r.parkL = placed > 0; else r.parkR = placed > 0;
+      }
+    }
+  }
+
+  /** Fill a share of the marked parking bays. Drivers mostly pull in nose first. */
+  private parkInBays(bays: number[], rnd: () => number) {
+    const PCELL = 14;
+    for (let i = 0; i + 2 < bays.length; i += 3) {
+      // Whole rows fill up near the shops and thin out towards the edges.
+      const busy = 0.34 + 0.3 * Math.sin(bays[i] * 0.031) * Math.sin(bays[i + 1] * 0.027);
+      if (rnd() > busy) continue;
+      const x = bays[i], y = bays[i + 1], heading = bays[i + 2] * Math.PI / 180 + (rnd() < 0.86 ? 0 : Math.PI) + (rnd() - 0.5) * 0.05, roll = rnd();
+      const pi = this.parkedCars.length;
+      this.parkedCars.push({ x: x + (rnd() - 0.5) * 0.3, y: y + (rnd() - 0.5) * 0.3, heading, variant: roll < 0.08 ? 0 : roll < 0.36 ? 1 : roll < 0.92 ? 2 : 3, colorIdx: Math.floor(rnd() * 10), scale: 0.94 + rnd() * 0.1 });
+      for (let gx = Math.floor((x - 2.5) / PCELL); gx <= Math.floor((x + 2.5) / PCELL); gx++) for (let gy = Math.floor((y - 2.5) / PCELL); gy <= Math.floor((y + 2.5) / PCELL); gy++) {
+        const k = ckey(gx, gy), arr = this.parkedGrid.get(k);
+        if (arr) arr.push(pi); else this.parkedGrid.set(k, [pi]);
       }
     }
   }
@@ -545,7 +584,8 @@ export class CityWorld {
       const hash = hashString(`${r.p[0]},${r.p[1]},${r.c},${r.n}`);
       return {
         idx, cls: r.c, width: r.w, nameIdx: r.n, name, oneway: r.o === 1, pts: r.p,
-        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0,
+        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0, kerbs: r.k, bridge: r.br === 1,
+        lift: r.z && r.z.length === r.p.length / 2 ? Float32Array.from(r.z, (v) => v / 10) : null,
         path: makeLinePath(r.p), ...bb, length: polyLength(r.p), hash, parkL: false, parkR: false,
       };
     });
@@ -555,7 +595,7 @@ export class CityWorld {
     this.areas = rawAreas.map((a, idx) => {
       const bb = polyBBox(a.p);
       const [cx, cy] = polyCentroid(a.p);
-      return { idx, pts: a.p, path: makePolyPath(a.p), ...bb, cx, cy, kind: a.k, area: polyArea(a.p), name: a.n };
+      return { idx, pts: a.p, path: makePolyPath(a.p, a.i), ...bb, cx, cy, kind: a.k, area: polyArea(a.p), name: a.n, holes: a.i ?? [] };
     });
   }
 
@@ -618,7 +658,8 @@ export class CityWorld {
             break;
           }
           side = -side;
-          acc += spacing;
+          // Quiet Florida streets get a lamp at the corner and little more.
+          acc += r.kerbs == null || r.kerbs === 3 ? spacing : r.cls >= 5 ? 110 : 52;
         }
         acc -= segLen;
       }
@@ -627,6 +668,50 @@ export class CityWorld {
     const step = out.length / cap;
     this.lampCache = out.length <= cap ? out : Array.from({ length: cap }, (_, i) => out[Math.floor(i * step)]);
     return this.lampCache;
+  }
+
+  private lots?: PointGrid;
+  /** Paved ground away from the streets: parking lots drive like a road. */
+  isLot(x: number, y: number): boolean {
+    const bays = this.raw.bays;
+    if (!bays?.length) return false;
+    this.lots ??= new PointGrid(12, bays, 3);
+    return this.lots.some(x, y, 8.5);
+  }
+
+  private raised?: boolean;
+  /**
+   * Road surface height at a point. Where a bridge crosses another street both heights are possible, so the one
+   * nearest to where the vehicle already is wins.
+   */
+  deckAt(x: number, y: number, from = 0, margin = 0.5): number {
+    this.raised ??= this.roads.some((r) => r.lift);
+    if (!this.raised) return 0;
+    let best = 0, gap = Infinity;
+    for (const i of this.roadGrid.get(ckey(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) {
+      const s = this.segs[i], dx = s.x2 - s.x1, dy = s.y2 - s.y1, l2 = dx * dx + dy * dy || 1;
+      const t = clamp(((x - s.x1) * dx + (y - s.y1) * dy) / l2, 0, 1);
+      if (Math.hypot(x - s.x1 - dx * t, y - s.y1 - dy * t) > s.halfW + margin) continue;
+      const lift = this.roads[s.roadIdx].lift, h = lift ? lift[s.at] + (lift[s.at + 1] - lift[s.at]) * t : 0;
+      if (Math.abs(h - from) < gap) { gap = Math.abs(h - from); best = h; }
+    }
+    return best;
+  }
+
+  /** Keep a car between the parapets of a raised road. Returns the push back on, or null when it is clear. */
+  parapet(x: number, y: number, h: number, halfCar: number): { x: number; y: number; nx: number; ny: number } | null {
+    if (h < 0.9) return null;
+    let out: { x: number; y: number; nx: number; ny: number } | null = null, best = Infinity;
+    for (const i of this.roadGrid.get(ckey(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) {
+      const s = this.segs[i], lift = this.roads[s.roadIdx].lift;
+      if (!lift || Math.abs(lift[s.at] - h) > 2.5) continue;
+      const dx = s.x2 - s.x1, dy = s.y2 - s.y1, l2 = dx * dx + dy * dy || 1;
+      const t = clamp(((x - s.x1) * dx + (y - s.y1) * dy) / l2, 0, 1), cx = s.x1 + dx * t, cy = s.y1 + dy * t;
+      const d = Math.hypot(x - cx, y - cy), over = d - (s.halfW - halfCar);
+      if (over <= 0) return null; // clear on at least one deck
+      if (over < best) { best = over; const nx = (cx - x) / d, ny = (cy - y) / d; out = { x: x + nx * over, y: y + ny * over, nx, ny }; }
+    }
+    return best < 4 ? out : null;
   }
 
   /** The road under a point: the closest spot on its centreline and the direction it runs there. */
@@ -823,7 +908,7 @@ export class CityWorld {
       for (let i = 0; i + 3 < r.pts.length; i += 2) {
         const x1 = r.pts[i], y1 = r.pts[i + 1], x2 = r.pts[i + 2], y2 = r.pts[i + 3];
         const segIdx = this.segs.length;
-        this.segs.push({ roadIdx: r.idx, x1, y1, x2, y2, halfW: r.width / 2, cls: r.cls });
+        this.segs.push({ roadIdx: r.idx, x1, y1, x2, y2, halfW: r.width / 2, cls: r.cls, at: i / 2 });
         const pad = 3;
         const minCx = Math.floor((Math.min(x1, x2) - pad) / CELL), maxCx = Math.floor((Math.max(x1, x2) + pad) / CELL);
         const minCy = Math.floor((Math.min(y1, y2) - pad) / CELL), maxCy = Math.floor((Math.max(y1, y2) + pad) / CELL);
@@ -1052,7 +1137,9 @@ export class CityWorld {
         for (let i = 0; i < arr.length; i++) {
           const s = this.segs[arr[i]];
           // segment AABB quick check
-          if (x < Math.min(s.x1, s.x2) - best || x > Math.max(s.x1, s.x2) + best || y < Math.min(s.y1, s.y2) - best || y > Math.max(s.y1, s.y2) + best) continue;
+          // `best` is measured from the kerb, the box from the centreline: allow for half the road's width as well.
+          const reach = best + s.halfW;
+          if (x < Math.min(s.x1, s.x2) - reach || x > Math.max(s.x1, s.x2) + reach || y < Math.min(s.y1, s.y2) - reach || y > Math.max(s.y1, s.y2) + reach) continue;
           const d = segDist(x, y, s.x1, s.y1, s.x2, s.y2);
           const edgeDist = d - s.halfW;
           if (edgeDist < best) {
@@ -1078,7 +1165,7 @@ export class CityWorld {
     for (const wi of arr) {
       const w = this.waterAreas[wi];
       if (x < w.area.minX || x > w.area.maxX || y < w.area.minY || y > w.area.maxY) continue;
-      if (!pointInPoly(x, y, w.pts)) continue;
+      if (!pointInPoly(x, y, w.pts) || w.area.holes.some((h) => pointInPoly(x, y, h))) continue;
       if (ignoreRoads) return true;
       // if on bridge/road, not water
       if (!this.nearestRoad(x, y, 22).onRoad) return true;

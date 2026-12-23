@@ -65,6 +65,14 @@ interface CityPeople {
 }
 
 const CITY_PEOPLE: Record<string, CityPeople> = {
+  florida: {
+    tops: ['#dfe6ea', '#c9d8df', '#e8dcc8', '#8fb0bd'],
+    tees: ['#f0eee8', '#8ec1cf', '#e79a86', '#2f5f7d', '#f2d27a', '#7fae8c', '#d8d5cf', '#3a4450'],
+    bottoms: ['#c9b994', '#4d6078', '#e0d8c6', '#5b6670', '#2f3a48'],
+    dresses: ['#e79a86', '#7fc0c4', '#f1ead9', '#e2b7c0'],
+    skin: [3, 4, 3, 2, 1, 1, 1, 2], hair: [1, 2, 3, 3, 3, 3, 4, 3],
+    coat: 0.04, tee: 0.78, dress: 0.18, shorts: 0.72, bareArms: 0.95, hat: 0.4, bag: 0.25,
+  },
   'new-york': {
     tops: ['#1f2328', '#2b3340', '#3a3f46', '#4b4f45', '#5b4636', '#7a2f2f', '#8a8478'],
     tees: ['#d8d5cf', '#2f4a66', '#7a2a2a', '#3d5a45', '#c9a227', '#4a4a52'],

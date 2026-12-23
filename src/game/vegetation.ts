@@ -32,7 +32,14 @@ const TRANSLUCENCY = /* glsl */`
 }
 #endif`;
 
-export function makeLeafMaterial(assets: FoliageAssets, u: PlantUniforms, gain: number): THREE.MeshStandardMaterial {
+/** Centre and squared radius of the detailed trees: distant copies collapse to a point inside it, so the two never overlap. */
+export interface TreeLod { uLod: { value: THREE.Vector3 } }
+const LOD_HIDE = `
+#ifdef USE_INSTANCING
+{ vec2 wdLodD = instanceMatrix[3].xz - uLod.xy; if ( dot( wdLodD, wdLodD ) < uLod.z ) transformed = vec3( 0.0 ); }
+#endif`;
+
+export function makeLeafMaterial(assets: FoliageAssets, u: PlantUniforms, gain: number, lod?: TreeLod): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     map: assets.map, normalMap: assets.normalMap, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide,
     roughness: 0.78, metalness: 0, envMapIntensity: 0.4,
@@ -40,9 +47,9 @@ export function makeLeafMaterial(assets: FoliageAssets, u: PlantUniforms, gain: 
   mat.normalScale.set(0.55, 0.55);
   mat.color.setScalar(gain);
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, u);
+    Object.assign(shader.uniforms, u, lod);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aAo;\nvarying float vAo;\nuniform float uWindTime;')
+      .replace('#include <common>', '#include <common>\nattribute float aAo;\nvarying float vAo;\nuniform float uWindTime;\nuniform vec3 uLod;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAo = aAo;
 #ifdef USE_INSTANCING
@@ -53,7 +60,7 @@ vAo = aAo;
   transformed.z += cos(uWindTime * 0.9 + wdPh * 1.3) * wdH * 0.4;
   transformed += vec3(sin(uWindTime * 4.1 + position.z * 3.0 + wdPh), cos(uWindTime * 3.3 + position.x * 3.0), sin(uWindTime * 3.7 + position.y * 3.0)) * 0.012;
 }
-#endif`);
+#endif${lod ? LOD_HIDE : ''}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vAo;\nuniform float uTreeSnow;')
       .replace('#include <map_fragment>', `#include <map_fragment>\n${COVERAGE}\ndiffuseColor.rgb *= mix(0.42, 1.0, vAo);${SNOW}`)
@@ -61,12 +68,21 @@ vAo = aAo;
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${TRANSLUCENCY}\nreflectedLight.indirectDiffuse *= mix(0.45, 1.0, vAo);\nreflectedLight.indirectSpecular *= vAo * vAo;`);
   };
-  mat.customProgramCacheKey = () => 'worlddrive-leaf-v2';
+  mat.customProgramCacheKey = () => `worlddrive-leaf-v3-${lod ? 1 : 0}`;
   return mat;
 }
 
-export function makeBarkMaterial(assets: FoliageAssets, color: string): THREE.MeshStandardMaterial {
+export function makeBarkMaterial(assets: FoliageAssets, color: string, lod?: TreeLod): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ map: assets.bark, normalMap: assets.barkNormal, roughness: 0.95, metalness: 0, color, envMapIntensity: 0.4 });
   mat.normalScale.set(1.2, 1.2);
+  if (lod) {
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, lod);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uLod;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>${LOD_HIDE}`);
+    };
+    mat.customProgramCacheKey = () => 'worlddrive-bark-far';
+  }
   return mat;
 }

@@ -17,6 +17,7 @@ import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from 
 import type { LandmarkBatch } from './landmarks/kit';
 import { buildStreetFurniture, disposeStreetFurniture, type SignalController } from './streetFurniture';
 import { makeShopSignAtlas, MAX_REAL_SIGNS, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS, type ShopSignAtlas } from './shopSigns';
+import { GroundStream, getAerialGround, makeAerialMaterial, tintWater } from './aerialGround';
 import { FACADE_VERT_PARS, FACADE_VERT_MAIN, FACADE_FRAG_PARS, FACADE_FRAG_COLOR, FACADE_FRAG_NORMAL, LAMP_FRAG_PARS, lampLightChunk, hookFacadeShader } from './facadeShader';
 
 export interface CityLook {
@@ -236,6 +237,18 @@ interface RibbonSink {
   lanes?: { start: number; width: number };
   road?: number[];
   y: number;
+}
+
+/** Height of a raised road beside a point (0 for ordinary streets). */
+function liftAt(r: { pts: number[]; lift: Float32Array | null }, x: number, z: number): number {
+  if (!r.lift) return 0;
+  let best = Infinity, h = 0;
+  for (let i = 0; i + 3 < r.pts.length; i += 2) {
+    const ax = r.pts[i], az = r.pts[i + 1], dx = r.pts[i + 2] - ax, dz = r.pts[i + 3] - az;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2;
+    if (d < best) { best = d; h = r.lift[i / 2] + (r.lift[i / 2 + 1] - r.lift[i / 2]) * t; }
+  }
+  return h;
 }
 
 /** Append a flat, mitred ribbon along a polyline into a sink. */
@@ -585,7 +598,7 @@ interface WallEdge {
   u0: number;
 }
 
-function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, lobby: boolean, offsetBase = 0.025, courtyard = false): WallEdge[] {
+function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, lobby: boolean | 2, offsetBase = 0.025, courtyard = false): WallEdge[] {
   const wind = windingOf(corners) * (courtyard ? -1 : 1);
   const n = corners.length;
   const edges: WallEdge[] = [];
@@ -604,7 +617,7 @@ function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: TH
     const ctx = wallCtx(col, seed, style, gH, fH, bay, e.tx, e.tz);
     // Negative auxiliary width distinguishes ordinary walls from custom landmark openings.
     ctx.aux = [-e.len, u];
-    ctx.kind = lobby ? 1 : 0;
+    ctx.kind = lobby === 2 ? 2 : lobby ? 1 : 0; // 2 = detached house
     const ax = a[0] + e.nx * boff, az = a[1] + e.nz * boff;
     const bx = b[0] + e.nx * boff, bz = b[1] + e.nz * boff;
     w.quad(
@@ -798,6 +811,40 @@ function addRoofBox(w: BGeo, cx: number, cz: number, sx: number, sz: number, y0:
     { x: corners[2][0], y: y1, z: corners[2][1], u: 0, v: y1 }, { x: corners[3][0], y: y1, z: corners[3][1], u: 0, v: y1 },
     0, 1, 0, ctx,
   );
+}
+
+/** Roofing over measured wings: intersecting hipped or gabled roofs with overhanging eaves, fascia and soffit. */
+function addWingRoof(w: BGeo, wings: number[], eave: number, hipped: boolean, col: THREE.Color, kind: number, seed: number, wall: BCtx, trim: BCtx): void {
+  const cos = Math.cos(wings[0]), sin = Math.sin(wings[0]);
+  const over = 0.55, fascia = 0.2;
+  for (let k = 1; k + 4 < wings.length; k += 5) {
+    const [cx, cz, lx, lz, rise] = wings.slice(k, k + 5);
+    // Local frame: u along the ridge, v across it.
+    const turned = lz > lx, half = (turned ? lz : lx) / 2, hw = (turned ? lx : lz) / 2;
+    const ux = turned ? -sin : cos, uz = turned ? cos : sin, vx = -uz, vz = ux;
+    const slope = rise / hw, a = half + over, b = hw + over, y0 = eave - slope * over, y1 = eave + rise;
+    const ridge = hipped ? Math.max(0, half - hw) : a;
+    const at = (u: number, v: number, y: number): BV => ({ x: cx + ux * u + vx * v, y, z: cz + uz * u + vz * v, u, v: y });
+    const ctx = roofCtx(col, seed, kind), l = Math.hypot(1, slope);
+    for (const s of [1, -1]) {
+      const n = [vx * s * slope / l, 1 / l, vz * s * slope / l] as const;
+      w.quad(at(-a, b * s, y0), at(a, b * s, y0), at(ridge, 0, y1), at(-ridge, 0, y1), n[0], n[1], n[2], ctx);
+      if (hipped) w.tri(at(a * s, -b, y0), at(a * s, b, y0), at(ridge * s, 0, y1), ux * s * slope / l, 1 / l, uz * s * slope / l, ctx);
+      else w.tri({ ...at(half * s, -hw, eave), u: -hw }, { ...at(half * s, hw, eave), u: hw }, { ...at(half * s, 0, y1), u: 0 }, ux * s, 0, uz * s, { ...wall, gH: 0, tx: vx, tz: vz, bay: 40 });
+      w.quad(at(-a, b * s, y0 - fascia), at(a, b * s, y0 - fascia), at(a, b * s, y0), at(-a, b * s, y0), vx * s, 0, vz * s, trim);
+      if (hipped) w.quad(at(a * s, -b, y0 - fascia), at(a * s, b, y0 - fascia), at(a * s, b, y0), at(a * s, -b, y0), ux * s, 0, uz * s, trim);
+      else for (const t of [1, -1]) w.quad(at(a * s, b * t, y0 - fascia), at(a * s, 0, y1 - fascia), at(a * s, 0, y1), at(a * s, b * t, y0), ux * s, 0, uz * s, trim);
+    }
+    w.quad(at(-a, -b, y0 - fascia), at(a, -b, y0 - fascia), at(a, b, y0 - fascia), at(-a, b, y0 - fascia), 0, -1, 0, trim);
+  }
+}
+
+/** Shingle, metal or clay tile, judged from the colour the roof has in the photograph. */
+function roofingFor(c: THREE.Color): number {
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  if (hsl.s > 0.24 && hsl.h < 0.1) return 2;
+  return hsl.l > 0.5 ? 1 : 3;
 }
 
 /** The shape of a mapped roof between the eaves (y0) and the ridge or tip (y1). Flat roofs are handled by addRoofCap. */
@@ -1008,7 +1055,7 @@ const ROAD_FRAG_COLOR = /* glsl */`
   diffuseColor.rgb *= 1.0 - smoothstep(-.16, .0, wdAcross) * .10;
   // Irregular repairs with darker bitumen at the cut edges.
   float wdRepair = wdD1.r * .7 + wdD2.r * .3;
-  float wdPatch = smoothstep(.635, .655, wdRepair);
+  float wdPatch = smoothstep(.635, .655, wdRepair) * uPatched;
   diffuseColor.rgb *= mix(vec3(1.), vec3(.63,.65,.69), wdPatch);
   diffuseColor.rgb *= 1.0 - .28 * wdPatch * (1.0 - smoothstep(.655, .68, wdRepair));
   // Wet road: porous asphalt darkens, and standing water pools in the low spots.
@@ -1059,6 +1106,8 @@ export class CityScene {
   private readonly pbr: ProcTextureSet;
   private readonly detail: 'high' | 'medium' | 'low';
 
+  private readonly aerialMat: THREE.MeshStandardMaterial | null = null;
+  private readonly groundStream: GroundStream | null = null;
   private readonly outerLandMat: THREE.MeshStandardMaterial;
   private readonly parkMat: THREE.MeshStandardMaterial;
   private readonly parkPathMat: THREE.MeshStandardMaterial;
@@ -1110,7 +1159,7 @@ export class CityScene {
   private readonly waterNormal: THREE.DataTexture;
   private readonly groundTextures: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture };
   private walkTextures: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture } | null = null;
-  private readonly roadUniforms = { uDetail: { value: null as THREE.Texture | null }, uWet: { value: 0 } };
+  private readonly roadUniforms = { uDetail: { value: null as THREE.Texture | null }, uWet: { value: 0 }, uPatched: { value: 1 } };
   readonly lampUniforms = {
     uLampMap: { value: null as THREE.Texture | null },
     uLampSpan: { value: 4000 },
@@ -1120,6 +1169,7 @@ export class CityScene {
 
   private readonly buildingUniforms = {
     uNight: { value: 0 },
+    uFresh: { value: 0 },
     uSnow: { value: 0 },
     uWinGlow: { value: 1 },
     uBump: { value: 1.15 },
@@ -1155,8 +1205,15 @@ export class CityScene {
   private currentColors: LookColors | null = null;
   private time = 0;
 
+  /** Photographed ground, real coast and surveyed trees replace the invented surroundings of the other cities. */
+  private readonly surveyed: boolean;
+
   constructor(world: CityWorld, opts: { detail?: 'high' | 'medium' | 'low' } = {}) {
     this.world = world;
+    const aerial = getAerialGround(world.raw.id);
+    this.surveyed = aerial !== null;
+    this.buildingUniforms.uFresh.value = aerial ? 1 : 0;
+    this.roadUniforms.uPatched.value = aerial ? 0.35 : 1;
     this.detail = opts.detail ?? 'high';
     this.pbr = getProcTextures();
     this.arch = getCityArch(world.raw.id);
@@ -1221,7 +1278,12 @@ export class CityScene {
       const geo = new THREE.PlaneGeometry(15000, 15000, 1, 1);
       geo.rotateX(-Math.PI / 2);
       setWorldUV(geo, paved ? 4.2 : 7.5);
-      const ground = new THREE.Mesh(geo, this.groundMat);
+      if (aerial) {
+        const tiles = world.raw.ground?.tiles;
+        if (tiles && this.detail !== 'low') this.groundStream = new GroundStream(world.raw.id, aerial.nearHalf, tiles);
+        this.aerialMat = makeAerialMaterial(aerial, P.asphaltDetail, this.lampUniforms, this.roadUniforms.uWet, this.groundStream);
+      }
+      const ground = new THREE.Mesh(geo, this.aerialMat ?? this.groundMat);
       ground.position.y = -0.02;
       ground.receiveShadow = true;
       ground.name = 'ground';
@@ -1240,7 +1302,7 @@ export class CityScene {
       const outer = new THREE.Mesh(outerGeo, this.outerLandMat);
       outer.name = 'outer-land';
       outer.receiveShadow = false;
-      this.group.add(outer);
+      if (!aerial) this.group.add(outer);
     }
 
     /* ------------------------------ Green belt park, paths & riverbank ------------------------------ */
@@ -1315,7 +1377,7 @@ export class CityScene {
         const park = new THREE.Mesh(makeColoredGeo(pos, norm, null, uv), this.parkMat);
         park.name = 'park-belt';
         park.receiveShadow = true;
-        this.group.add(park);
+        if (!aerial) this.group.add(park);
       }
 
       this.parkPathMat = new THREE.MeshStandardMaterial({
@@ -1348,12 +1410,12 @@ export class CityScene {
       const pathMesh = new THREE.Mesh(makeColoredGeo(pathPos, pathNorm, null, pathUv), this.parkPathMat);
       pathMesh.name = 'park-paths';
       pathMesh.receiveShadow = true;
-      this.group.add(pathMesh);
+      if (!aerial) this.group.add(pathMesh);
 
       // Scatter deterministic copses and avenue trees across the green belt (visual, non-colliding).
       let rs = this.seed * 7919 + 41;
       const rnd = () => { rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0; return rs / 4294967296; };
-      for (let i = 0; i < this.beltTreeCount * 3 && this.extraTrees.length / 2 < this.beltTreeCount; i++) {
+      for (let i = 0; !aerial && i < this.beltTreeCount * 3 && this.extraTrees.length / 2 < this.beltTreeCount; i++) {
         const theta = rnd() * Math.PI * 2;
         const minR = parkInnerAt(theta) + 5;
         const maxR = playR - 26;
@@ -1377,9 +1439,11 @@ export class CityScene {
       const contour: THREE.Vector2[] = [];
       const pts = a.kind === 5 ? repairPolygon(a.pts) : a.pts;
       for (let i = 0; i + 1 < pts.length; i += 2) contour.push(new THREE.Vector2(pts[i], pts[i + 1]));
-      if (contour.length < 3) continue;
+      if (contour.length < 3 || (aerial && a.kind !== 8)) continue;
+      const islands = a.holes.map((h) => cornersFromFlat(h).map(([x, z]) => new THREE.Vector2(x, z)));
       let faces: number[][] = [];
-      try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch { continue; }
+      try { faces = THREE.ShapeUtils.triangulateShape(contour, islands); } catch { continue; }
+      for (const h of islands) contour.push(...h);
       if (!faces.length) continue;
       const pushUpTri = (contour: THREE.Vector2[], f: number[]): [THREE.Vector2, THREE.Vector2, THREE.Vector2] => {
         const p0 = contour[f[0]], p1 = contour[f[1]], p2 = contour[f[2]];
@@ -1401,7 +1465,7 @@ export class CityScene {
       addRibbon(w.pts, w.width + 0.8, { pos: waterPos, color: waterCol, uv: waterUv, kinds: waterKinds, kind: 1, y: 0.028 });
     }
     // Boundary river ring: a visible moat around the whole playable land disc (so the edge is never an invisible wall).
-    {
+    if (!aerial) {
       const rIn = world.playRadius, rOut = world.playRadius + world.waterRingWidth, y = 0.02;
       const segs = 256;
       for (let s = 0; s < segs; s++) {
@@ -1419,6 +1483,7 @@ export class CityScene {
     this.waterNormal.repeat.set(1, 1);
     const waterGeo = makeColoredGeo(waterPos, waterNormals, waterCol, waterUv, { aKind: { array: waterKinds, size: 1 } });
     this.waterMat = createWaterMaterial({ normalMap: this.waterNormal });
+    if (aerial) tintWater(this.waterMat, aerial);
     this.waterMesh = new THREE.Mesh(waterGeo, this.waterMat);
     this.waterMesh.name = 'water';
     this.waterMesh.receiveShadow = true;
@@ -1451,12 +1516,13 @@ export class CityScene {
     const cobblePos: number[] = [], cobbleNormals: number[] = [], cobbleUv: number[] = [];
     const mark: MarkSink = { pos: [], norm: [], uv: [] };
     const markYellow: MarkSink = { pos: [], norm: [], uv: [] };
+    const gutter: MarkSink = { pos: [], norm: [], uv: [] };
 
     const cobbleCities = new Set(['paris', 'rome', 'london', 'cape-town', 'reykjavik']);
     const cityAllowsCobble = cobbleCities.has(world.raw.id) || (world.raw.id !== 'new-york' && world.raw.id !== 'tokyo' && world.raw.id !== 'singapore' && world.raw.id !== 'sydney');
     const isCobbleRoad = (r: { cls: number; width: number; idx: number; hash: number; cobbled?: boolean }) => {
       if (r.cobbled != null) return r.cobbled;
-      if (!cityAllowsCobble) return false;
+      if (!cityAllowsCobble || aerial) return false;
       if (r.cls === 6 && r.width <= 9.5) return true;
       if (world.raw.id === 'paris' || world.raw.id === 'rome') return r.cls === 5 && r.width <= 8.6 && ((r.hash >>> 3) % 10) < 4;
       if (world.raw.id === 'london' || world.raw.id === 'cape-town') return r.cls === 5 && r.width <= 8.2 && ((r.hash >>> 4) % 10) < 2;
@@ -1683,7 +1749,9 @@ export class CityScene {
     const entrySeen = new WeakSet<CorridorEntry>();
 
 
+    const lifted = [roadPos, cobblePos, mark.pos, markYellow.pos, gutter.pos, sidewalkPos, curbPos];
     for (const r of world.roads) {
+      const marksAt = r.lift ? lifted.map((a) => a.length) : null;
       const y = roadY(r.cls);
       const cob = isCobbleRoad(r);
       // Use the same kerb offsets for paint and tyre wear. Parking strips
@@ -1701,12 +1769,17 @@ export class CityScene {
         addRibbon(r.pts, r.width, { pos: roadPos, color: roadCol, uv: roadUv, uvScale: 7.2, kinds: roadKinds, kind: clamp(r.cls, 0, 9), road: roadRoad, lanes, y }, 0.5);
       }
       const sw = r.cls <= 2 ? 3.8 : r.cls <= 4 ? 3.15 : r.cls === 7 ? 2.0 : 2.55;
-      addSidewalkSide(r, 1, sw);
-      addSidewalkSide(r, -1, sw);
+      // Poured concrete kerb and gutter along main roads and wherever there is a pavement.
+      if (aerial && (r.cls <= 4 || r.kerbs) && r.cls !== 7) for (const side of [1, -1]) if (r.cls <= 3 || (r.kerbs! & (side === 1 ? 2 : 1))) addPaintRibbon(r.pts, side * (r.width / 2 + 0.16), 0.56, 1e6, 1, gutter, 0.037);
+      if (r.kerbs == null) { addSidewalkSide(r, 1, sw); addSidewalkSide(r, -1, sw); }
+      else {
+        if (r.kerbs & 2) addSidewalkSide(r, 1, Math.min(sw, 2.4));
+        if (r.kerbs & 1) addSidewalkSide(r, -1, Math.min(sw, 2.4));
+      }
 
       // Lane paint: centre line + lane dividers on wider avenues.
-      if (!cob && r.cls <= 5 && r.length > 14 && r.width >= 6.4) {
-        const yellowCentre = !r.oneway && ['new-york', 'cape-town', 'rio', 'tokyo'].includes(world.raw.id) && usable >= 10.5;
+      if ((!cob || aerial) && r.cls <= (aerial ? 4 : 5) && r.length > 14 && r.width >= 6.4) {
+        const yellowCentre = !r.oneway && (aerial !== null || ['new-york', 'cape-town', 'rio', 'tokyo'].includes(world.raw.id) && usable >= 10.5);
         for (let lane = 1; lane < count && usable >= 6.3; lane++) {
           const x = start + lane * lanes.width;
           const centre = !r.oneway && lane * 2 === count;
@@ -1720,9 +1793,11 @@ export class CityScene {
         for (const side of [1, -1] as const) {
           const parked = side === 1 ? r.parkR : r.parkL;
           if (parked) addPaintRibbon(r.pts, side * (r.width * 0.5 - 2.3), 0.09, 1e6, 1, mark, y + 0.010, 0);
+          else if (aerial && (r.oneway || !(r.kerbs ?? 0))) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.3), 0.12, 1e6, 1, r.oneway && side === -1 && r.cls <= 3 ? markYellow : mark, y + 0.010, 0);
           else if (r.cls <= 3 && r.width >= 10.5) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.45), 0.1, 1e6, 1, mark, y + 0.010, 0);
         }
       }
+      if (marksAt) lifted.forEach((a, k) => { for (let i = marksAt[k]; i < a.length; i += 3) a[i + 1] += liftAt(r, a[i], a[i + 2]); });
     }
 
     const leftHand = ['london', 'tokyo', 'sydney', 'singapore', 'cape-town'].includes(world.raw.id);
@@ -1813,7 +1888,7 @@ export class CityScene {
           const step = 0.92;
           const count = Math.max(2, Math.min(16, Math.floor(usable / step)));
           const y = roadY(e.cls) + 0.011;
-          for (let k = 0; k < count && !surveyed; k++) {
+          for (let k = 0; k < count && !surveyed && !aerial; k++) {
             const lat = (k - (count - 1) / 2) * step;
             markQuad(ccx + px * lat, ccz + pz * lat, dx, dz, 1.42, 0.23, y);
           }
@@ -1836,8 +1911,16 @@ export class CityScene {
       }
     }
 
+    // Painted lines between parking bays.
+    for (let i = 0, b = world.raw.bays ?? []; i + 2 < b.length; i += 3) {
+      const a = b[i + 2] * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      for (const o of [-1.37, 1.37]) addPaintRibbon([b[i] - s * o - c * 2.5, b[i + 1] + c * o - s * 2.5, b[i] - s * o + c * 2.6, b[i + 1] + c * o + s * 2.6], 0, 0.1, 1e6, 1, mark, 0.014);
+    }
+    // Surveyed footpaths that keep their distance from the kerb.
+    for (const w of world.raw.walks ?? []) addRibbon(w.p, w.w, { pos: sidewalkPos, color: sidewalkCol, uv: sidewalkUv, uvScale: 4.2, y: 0.032 }, 0.4);
+
     // Promenade ring along the river edge + its quay wall.
-    {
+    if (!aerial) {
       const rIn = world.playRadius - 8, rOut = world.playRadius, yTop = 0.2, yBot = 0.01;
       const segs = 256;
       for (let s = 0; s < segs; s++) {
@@ -1869,6 +1952,7 @@ export class CityScene {
     }
 
     this.roadKinds = new Uint8Array(roadKinds);
+    sidewalkNormals.length = 0;
     upNormals(sidewalkPos.length / 3, sidewalkNormals);
     upNormals(roadPos.length / 3, roadNormals);
     upNormals(cobblePos.length / 3, cobbleNormals);
@@ -1907,6 +1991,13 @@ export class CityScene {
     this.curbMesh.receiveShadow = true;
     this.curbMesh.castShadow = false;
     this.group.add(this.curbMesh);
+    this.buildDecks();
+    if (gutter.pos.length) {
+      const mesh = new THREE.Mesh(makeColoredGeo(gutter.pos, gutter.norm, null, gutter.uv), this.curbMat);
+      mesh.name = 'gutters';
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
 
     const tarmac = getSurface('asphalt') ? cloneSet(P.asphalt) : P.asphalt;
     // Ribbon UVs span 7.2 m; the authored aggregate tile covers 2.4 m.
@@ -1925,7 +2016,7 @@ export class CityScene {
         .replace('#include <common>', '#include <common>\nattribute vec4 aRoad;\nvarying vec4 vRoad;\nvarying vec3 vWPosR;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvWPosR = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec4 vRoad;\nvarying vec3 vWPosR;\nuniform sampler2D uDetail;\nuniform float uWet;\n${LAMP_FRAG_PARS}`)
+        .replace('#include <common>', `#include <common>\nvarying vec4 vRoad;\nvarying vec3 vWPosR;\nuniform sampler2D uDetail;\nuniform float uWet;\nuniform float uPatched;\n${LAMP_FRAG_PARS}`)
         .replace('#include <map_fragment>', ROAD_FRAG_MAP)
         .replace('#include <color_fragment>', `#include <color_fragment>\n${ROAD_FRAG_COLOR}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${ROAD_FRAG_ROUGH}`)
@@ -1946,6 +2037,7 @@ export class CityScene {
       roughness: 1, metalness: 0.01, envMapIntensity: 0.5, color: '#ffffff',
     });
     this.cobbleMat.normalScale.set(1.0, 1.0);
+    if (aerial) Object.assign(this.cobbleMat, cloneSet(P.walkPavers));
     if (cobblePos.length) {
       const geo = makeColoredGeo(cobblePos, cobbleNormals, null, cobbleUv);
       this.cobbleMesh = new THREE.Mesh(geo, this.cobbleMat);
@@ -2021,12 +2113,13 @@ export class CityScene {
     }
 
     /* ------------------------------ Sidewalk pedestrians ------------------------------ */
-    this.pedestrians = new PedestrianSystem(world, 135, { signals: this.signals, landmarks: this.resolvedLandmarks, detail: this.detail });
+    this.pedestrians = new PedestrianSystem(world, aerial ? (world.roads.filter((r) => r.kerbs).length > 90 ? 70 : 28) : 135, { signals: this.signals, landmarks: this.resolvedLandmarks, detail: this.detail });
     this.group.add(this.pedestrians.group);
     this.group.add(this.waterfront.group);
 
     /* ------------------------------ Distant skyline across the river ------------------------------ */
-    this.buildOuterSkyline();
+    if (aerial) this.skylineMat = new THREE.MeshStandardMaterial();
+    else this.buildOuterSkyline();
 
     // Placeholder initialised by applyLook at the end of construction.
     this.treeMat = this.treeCrownMats[0] || new THREE.MeshStandardMaterial();
@@ -2034,6 +2127,100 @@ export class CityScene {
   }
 
   /* ================================================================ Buildings ================================================================ */
+
+  /** Bridges and embankments under raised roads: decks with parapets on piers over water, grassed slopes on land. */
+  private buildDecks(): void {
+    const pos: number[] = [], norm: number[] = [], uv: number[] = [], bank: number[] = [], bankN: number[] = [];
+    type V = [number, number, number];
+    const quad = (a: V, b: V, c: V, d: V, n: V, out = pos, outN = norm) => {
+      for (const tri of [orient(a, b, c, ...n), orient(a, c, d, ...n)]) for (const v of tri) {
+        out.push(v[0], v[1], v[2]); outN.push(...n);
+        // Texture runs along the wall, whatever way the bridge points.
+        if (out === pos) uv.push(...(n[1] ? [v[0] / 3.4, v[2] / 3.4] : [(v[2] * n[0] - v[0] * n[2]) / 3.4, v[1] / 3.4]));
+      }
+    };
+    const box = (x: number, z: number, ux: number, uz: number, hx: number, hz: number, y0: number, y1: number) => {
+      const at = (s: number, t: number, y: number): V => [x + ux * hx * s - uz * hz * t, y, z + uz * hx * s + ux * hz * t];
+      for (const s of [1, -1]) {
+        quad(at(s, -1, y0), at(s, 1, y0), at(s, 1, y1), at(s, -1, y1), [ux * s, 0, uz * s]);
+        quad(at(-1, s, y0), at(1, s, y0), at(1, s, y1), at(-1, s, y1), [-uz * s, 0, ux * s]);
+      }
+      quad(at(-1, -1, y1), at(1, -1, y1), at(1, 1, y1), at(-1, 1, y1), [0, 1, 0]);
+    };
+    for (const r of this.world.roads) {
+      if (!r.lift) continue;
+      const n = r.pts.length / 2;
+      // Mitred side directions, so parapets stay continuous round a curve.
+      const side: [number, number][] = [];
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = r.pts[b * 2] - r.pts[a * 2], dz = r.pts[b * 2 + 1] - r.pts[a * 2 + 1], l = Math.hypot(dx, dz) || 1;
+        side.push([-dz / l, dx / l]);
+      }
+      let since = 13;
+      for (let i = 0; i + 1 < n; i++) {
+        const x0 = r.pts[i * 2], z0 = r.pts[i * 2 + 1], x1 = r.pts[i * 2 + 2], z1 = r.pts[i * 2 + 3], h0 = r.lift[i], h1 = r.lift[i + 1], len = Math.hypot(x1 - x0, z1 - z0);
+        if (Math.max(h0, h1) < 0.12 || len < 0.05) continue;
+        for (const s of [1, -1]) {
+          const o = r.width / 2 + ((r.kerbs ?? 0) & (s === 1 ? 2 : 1) ? 2.4 : 0.42);
+          const at = (k: 0 | 1, d: number, y: number): V => k ? [x1 + side[i + 1][0] * s * d, y, z1 + side[i + 1][1] * s * d] : [x0 + side[i][0] * s * d, y, z0 + side[i][1] * s * d];
+          const nx = side[i][0] * s, nz = side[i][1] * s;
+          if (r.bridge) {
+            quad(at(0, o + 0.3, h0 - 1.25), at(1, o + 0.3, h1 - 1.25), at(1, o + 0.3, h1 + 0.84), at(0, o + 0.3, h0 + 0.84), [nx, 0, nz]);
+            quad(at(0, o, h0), at(1, o, h1), at(1, o + 0.1, h1 + 0.84), at(0, o + 0.1, h0 + 0.84), [-nx, 0, -nz]);
+            quad(at(0, o + 0.1, h0 + 0.84), at(1, o + 0.1, h1 + 0.84), at(1, o + 0.3, h1 + 0.84), at(0, o + 0.3, h0 + 0.84), [0, 1, 0]);
+            quad(at(0, 0, h0 - 1.25), at(1, 0, h1 - 1.25), at(1, o + 0.3, h1 - 1.25), at(0, o + 0.3, h0 - 1.25), [0, -1, 0]);
+          } else {
+            const l = Math.hypot(1, 1.9), b0 = o + 0.5 + h0 * 1.9, b1 = o + 0.5 + h1 * 1.9;
+            quad(at(0, r.width / 2, h0 + 0.03), at(1, r.width / 2, h1 + 0.03), at(1, o + 0.5, h1), at(0, o + 0.5, h0), [0, 1, 0], bank, bankN);
+            quad(at(0, o + 0.5, h0), at(1, o + 0.5, h1), at(1, b1, -0.05), at(0, b0, -0.05), [nx / l, 1.9 / l, nz / l], bank, bankN);
+          }
+        }
+        since += len;
+        const h = (h0 + h1) / 2;
+        if (r.bridge && h > 2.6 && since > 26) {
+          const x = (x0 + x1) / 2, z = (z0 + z1) / 2, ux = (x1 - x0) / len, uz = (z1 - z0) / len, hw = r.width / 2 + 0.3;
+          if (this.world.isInsideAnyRoad(x, z, 1.5, r.idx)) continue;
+          since = 0;
+          box(x, z, ux, uz, 0.75, hw, h - 2.4, h - 1.2);
+          for (const t of [-0.72, 0, 0.72]) box(x - uz * hw * t, z + ux * hw * t, ux, uz, 0.46, 0.46, -0.6, h - 2.3);
+        }
+      }
+    }
+    if (pos.length) {
+      const concrete = new THREE.MeshStandardMaterial({ map: this.curbMat.map, normalMap: this.curbMat.normalMap, roughness: 0.92, color: '#f4efe4', envMapIntensity: 0.4 });
+      const mesh = new THREE.Mesh(makeColoredGeo(pos, norm, null, uv), concrete);
+      mesh.name = 'bridges'; mesh.castShadow = true; mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
+    if (bank.length && this.aerialMat) {
+      const mesh = new THREE.Mesh(makeColoredGeo(bank, bankN, null, null), this.aerialMat);
+      mesh.name = 'embankments'; mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
+  }
+
+  /** Garage door and front door on the side of a house that looks at the street. */
+  private addHouseFront(w: BGeo, edges: WallEdge[], eave: number, seed: number): void {
+    let front: WallEdge | null = null, best = 42;
+    for (const e of edges) {
+      if (e.len < 5.6) continue;
+      const x = e.ox + e.tx * e.len / 2, z = e.oz + e.tz * e.len / 2;
+      for (let d = 3; d < best; d += 2.5) if (this.world.isInsideAnyRoad(x + e.nx * d, z + e.nz * d, 0.4)) { best = d - Math.min(4, e.len * 0.2); front = e; break; }
+    }
+    if (!front) return;
+    const e = front, wide = e.len > 9 ? 4.9 : 2.7, high = Math.min(2.2, eave - 0.25);
+    const right = rand(seed * 3.7) < 0.5, g0 = right ? e.len - wide - 0.7 : 0.7;
+    const trim = detailCtx(C('#efece5'), seed, 4), dark = detailCtx(C('#3d3f41'), seed, 4);
+    addWallBox(w, e, g0 - 0.12, g0 + wide + 0.12, 0, high + 0.12, 0, 0.05, trim);
+    const door = detailCtx(C(['#f0eee8', '#e4dccd', '#d8d2c6', '#c4b7a4'][Math.floor(rand(seed * 5.1) * 4)]), seed, 4);
+    for (let k = 0; k < 4; k++) addWallBox(w, e, g0, g0 + wide, 0.03 + k * high / 4, (k + 1) * high / 4 - 0.012, 0.04, 0.085, door);
+    addWallBox(w, e, g0, g0 + wide, 0, high, 0.03, 0.06, dark);
+    if (e.len < wide + 3.4) return;
+    const d0 = right ? g0 - 2.4 : g0 + wide + 1.4;
+    addWallBox(w, e, d0 - 0.1, d0 + 1.08, 0, 2.2, 0, 0.05, trim);
+    addWallBox(w, e, d0, d0 + 0.98, 0.04, 2.1, 0.04, 0.08, detailCtx(C(['#7a3b2e', '#2f5560', '#4b3a2c', '#f0eee8', '#35506b'][Math.floor(rand(seed * 7.9) * 5)]), seed, 4));
+    addWallBox(w, e, d0 - 0.5, d0 + 1.5, 0, 0.09, 0.02, 1.5, detailCtx(C('#c9c5bb'), seed, 4));
+  }
 
   private buildBuildings(): void {
     const world = this.world;
@@ -2231,7 +2418,8 @@ export class CityScene {
       const slateHex = arch.roofs.slate[Math.floor(r1 * arch.roofs.slate.length) % arch.roofs.slate.length];
 
       const guess = roofShape === undefined && !courtyards.length;
-      const mappedRoof = roofShape !== undefined && roofShape !== 'flat' && !courtyards.length;
+      const wingRoof = this.surveyed && b.look.w && !courtyards.length ? b.look.w : null;
+      const mappedRoof = !wingRoof && roofShape !== undefined && roofShape !== 'flat' && !courtyards.length;
       const hasMansard = guess && style === FACADE_STYLES.STONE && h > 8.5 && h < 34 && r2 < arch.mansard;
       const hasTileRoof = guess && style === FACADE_STYLES.STUCCO && h > 5.5 && h < 27 && r1 < arch.tileRoof && b.area > 70;
       const hasMetalRoof = guess && style === FACADE_STYLES.CORRUGATED && h > 4.5 && h < 24 && r2 < arch.metalRoof && b.area > 55;
@@ -2267,6 +2455,15 @@ export class CityScene {
           const es = addWallTier(w, t.corners, t.y0, t.y1, tc, seed, t.style, gH, fH, bay, lobby, 0.03);
           if (!baseEdges.length) baseEdges = es;
         }
+        tierTopY = h;
+      } else if (wingRoof) {
+        const eave = Math.max(2.4, h - (b.look.rh ?? 1.5)), roof = mappedColour(b.look.rc ?? '8b847a');
+        const house = gH === 0 && b.area < 620 && (use === 'home' || !use);
+        baseEdges = house
+          ? addWallTier(w, corners, 0, eave, wallCol, seed, FACADE_STYLES.STUCCO, 0, eave / Math.max(1, Math.round(eave / 3)), 3.9, 2)
+          : addWallTier(w, corners, 0, eave, wallCol, seed, style, gH, fH, bay, lobby);
+        if (house && b.area > 85 && this.detail !== 'low') this.addHouseFront(dw, baseEdges, eave, seed);
+        addWingRoof(w, wingRoof, eave, roofShape !== 'gabled', roof, roofingFor(roof), seed, wallCtx(wallCol, seed, style, 0, fH, bay), detailCtx(C('#e9e6de'), seed, 4));
         tierTopY = h;
       } else if (mappedRoof) {
         const rise = clamp(b.look.rh ?? Math.min(minDim * 0.32, h * 0.35), 0.6, h * 0.7);
@@ -2342,7 +2539,7 @@ export class CityScene {
 
       // Roof cap + rooftop life.
       const topY = tierTopY;
-      const topIsFlat = !(mappedRoof || hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
+      const topIsFlat = !(wingRoof || mappedRoof || hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
       const flatCol = b.look.rc ? mappedColour(b.look.rc) : C(flatRoofHex);
       for (const yard of courtyards) addWallTier(w, yard, 0, h, wallCol, seed, style, 0, fH, bay, false, 0.025, true);
       if (topIsFlat) {
@@ -2591,6 +2788,7 @@ export class CityScene {
   private generateStreetTrees(): number[] {
     const world = this.world;
     const out: number[] = [];
+    if (this.surveyed) return out;
     const DENSITY: Record<string, number> = {
       'new-york': 0.5, paris: 0.72, london: 0.55, tokyo: 0.42, sydney: 0.5, rio: 0.55,
       reykjavik: 0.14, 'cape-town': 0.42, rome: 0.4, singapore: 0.8,
@@ -2689,6 +2887,30 @@ export class CityScene {
     return out;
   }
 
+  /** Distant trees never change, so they live in fixed blocks the renderer can skip whole; only their colours follow the weather. */
+  private readonly treeBlocks: { mesh: THREE.InstancedMesh; x: number; z: number; from: Int32Array; bark: boolean }[] = [];
+  private readonly treeLod = { uLod: { value: new THREE.Vector3(0, 0, 0) } };
+
+  private addTreeBlocks(mesh: THREE.InstancedMesh, bark: boolean): void {
+    const SIZE = 620, src = mesh.instanceMatrix.array, blocks = new Map<string, number[]>();
+    for (let i = 0; i < mesh.count; i++) {
+      const key = `${Math.floor(src[i * 16 + 12] / SIZE)},${Math.floor(src[i * 16 + 14] / SIZE)}`;
+      const list = blocks.get(key);
+      if (list) list.push(i); else blocks.set(key, [i]);
+    }
+    const m = new THREE.Matrix4(), white = new THREE.Color('#ffffff');
+    for (const [key, list] of blocks) {
+      const [bx, bz] = key.split(',').map(Number);
+      const block = new THREE.InstancedMesh(mesh.geometry, mesh.material, list.length);
+      block.name = mesh.name;
+      block.receiveShadow = true;
+      list.forEach((i, k) => { mesh.getMatrixAt(i, m); block.setMatrixAt(k, m); if (!bark) block.setColorAt(k, white); });
+      block.computeBoundingSphere();
+      this.treeBlocks.push({ mesh: block, x: (bx + 0.5) * SIZE, z: (bz + 0.5) * SIZE, from: Int32Array.from(list), bark });
+      this.group.add(block);
+    }
+  }
+
   private registerTrees(mesh: THREE.InstancedMesh, minD = 0, maxD = Infinity): void {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
@@ -2714,6 +2936,10 @@ export class CityScene {
         + (this.playRadius + 32) * a.normal.distanceTo(b.normal) < padding;
     }
     if (reuse && !this.treeBatches.some(batch => batch.dirty)) return;
+    const near = this.treeBatches[0]?.maxD2 ?? 0;
+    this.treeLod.uLod.value.set(carX, carZ, Number.isFinite(near) ? near : 0);
+    // Trunks thinner than a pixel are not worth drawing.
+    for (const b of this.treeBlocks) if (b.bark) b.mesh.visible = Math.hypot(b.x - carX, b.z - carZ) < 440 + 380;
     this.treeView.copy(view);
     this.treeFocus.set(carX, carZ);
     const palette = this.currentColors.trees;
@@ -2761,16 +2987,23 @@ export class CityScene {
         : this.arch.id === 'new-york' ? ['locust', 'plane', 'linden'] : ['linden', 'locust', 'plane'],
     };
     const mix = KINDS[this.arch.trees] ?? KINDS.broadleaf;
+    /** Surveyed heights in decimetres; negative marks a palm. */
+    const measured = this.world.raw.treeH;
     const byKind = new Map<TreeKind, number[]>();
     for (let i = 0; i < count; i++) {
-      const kind = mix[Math.floor(rand(i * 53 + this.seed) * mix.length) % mix.length];
+      const roll = rand(i * 53 + this.seed), dm = measured?.[i];
+      const kind: TreeKind = dm === undefined ? mix[Math.floor(roll * mix.length) % mix.length]
+        : dm < 0 ? (roll < 0.5 ? 'palmA' : 'palmB') : roll < 0.62 ? 'plane' : roll < 0.85 ? 'linden' : 'locust';
       const list = byKind.get(kind);
       if (list) list.push(i); else byKind.set(kind, [i]);
     }
     const uniforms = { uTreeSnow: this.treeSnowUniform, uWindTime: this.windTime };
     const leafMat = makeLeafMaterial(foliage, uniforms, 1.12);
     this.treeCrownMats.push(leafMat);
-    const bark = makeBarkMaterial(foliage, '#c9c2b8'), palmBark = makeBarkMaterial(foliage, '#d8c8ad');
+    const bark = makeBarkMaterial(foliage, '#c9c2b8'), palmBark = makeBarkMaterial(foliage, this.surveyed ? '#efece4' : '#d8c8ad');
+    const farLeaf = makeLeafMaterial(foliage, uniforms, 1.12, this.treeLod);
+    this.treeCrownMats.push(farLeaf);
+    const farBark = makeBarkMaterial(foliage, '#c9c2b8', this.treeLod), farPalmBark = makeBarkMaterial(foliage, this.surveyed ? '#efece4' : '#d8c8ad', this.treeLod);
     const near = this.detail === 'high' ? 85 : this.detail === 'medium' ? 48 : 0;
     const mat4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler();
     const pos = new THREE.Vector3(), scl = new THREE.Vector3(), white = new THREE.Color('#ffffff');
@@ -2786,8 +3019,10 @@ export class CityScene {
         const far = part.endsWith('Far');
         if (!far && !near) continue;
         const leafy = part.startsWith('leaf');
+        // Whole blocks would flood the shadow map, so tiers whose distant trees cast shadows keep the culled list.
+        const fixed = far && near >= 80;
         // Geometry lives in the shared asset store; clone the handle so disposing a city never frees another city's buffers.
-        const mesh = new THREE.InstancedMesh(foliage.trees[kind][part].clone(), leafy ? leafMat : isPalm ? palmBark : bark, list.length);
+        const mesh = new THREE.InstancedMesh(foliage.trees[kind][part].clone(), leafy ? (fixed ? farLeaf : leafMat) : fixed ? (isPalm ? farPalmBark : farBark) : isPalm ? palmBark : bark, list.length);
         mesh.name = `trees-${kind}-${part}`;
         mesh.frustumCulled = false; mesh.receiveShadow = true;
         // The sun's shadow box ends 74 m from the car, so distant trees only need to cast when there is no near level.
@@ -2798,10 +3033,17 @@ export class CityScene {
           const street = i >= realCount && i < realCount + streetCount, belt = i >= realCount + streetCount;
           const s = own ? own[2] / 8.2 : (0.74 + rand(i * 23 + 5) * 0.42) * (belt ? 1.25 : street && this.avenueTrees.has(i - realCount) ? 1.38 : street ? 0.98 : 1);
           eul.set((rand(i * 41 + 7) - 0.5) * 0.05, rand(i * 37 + 3) * Math.PI * 2, (rand(i * 43 + 9) - 0.5) * 0.05);
-          const w = s * (0.92 + rand(i * 29 + 11) * 0.18);
-          mesh.setMatrixAt(k, mat4.compose(pos.set(x, 0, z), q.setFromEuler(eul), scl.set(w, s, w)));
+          let w = s * (0.92 + rand(i * 29 + 11) * 0.18), tall = s;
+          const dm = i >= 0 ? measured?.[i] : undefined;
+          if (dm !== undefined) {
+            // Live oaks and ficus spread wider than they are tall; a palm's head stays the same size whatever its height.
+            tall = Math.abs(dm) / 10 / (kind === 'palmB' ? 11.6 : kind === 'linden' || kind === 'locust' ? 9 : 10);
+            w = isPalm ? 0.62 + tall * 0.3 : tall * (1.25 + rand(i * 29 + 11) * 0.35);
+          }
+          mesh.setMatrixAt(k, mat4.compose(pos.set(x, 0, z), q.setFromEuler(eul), scl.set(w, tall, w)));
           if (leafy) mesh.setColorAt(k, white);
         });
+        if (fixed) { this.addTreeBlocks(mesh, !leafy); continue; }
         this.registerTrees(mesh, far ? near : 0, far ? Infinity : near);
         this.group.add(mesh);
       }
@@ -2977,8 +3219,15 @@ if (uTreeSnow > 0.001) {
 
   private buildLamps(): void {
     const world = this.world;
-    const chosen = world.lampSites();
-    this.lamps = chosen;
+    const sites = world.lampSites();
+    this.lamps = sites;
+    // The River District keeps white posts with acorn globes on its small streets; the through roads have ordinary arms.
+    const acorn = (l: { x: number; y: number }) => {
+      if (world.raw.id !== 'fort-myers') return false;
+      const { road: r } = world.nearestRoad(l.x, l.y, 4);
+      return !!r && (r.cls === 8 || r.cobbled === true);
+    };
+    const posts = sites.filter(acorn), chosen = posts.length ? sites.filter((l) => !acorn(l)) : sites;
     if (!chosen.length) return;
 
     const style = this.arch.lamp;
@@ -3017,7 +3266,7 @@ if (uTreeSnow > 0.001) {
     this.lampReach = armLen;
     const poleGeo = mergeGeometries(poleParts, false) || poleParts[0];
     const poleMat = new THREE.MeshStandardMaterial({
-      color: style === 'classic' ? '#1f2d2b' : style === 'cobra' ? '#30373a' : '#5a6064',
+      color: this.surveyed ? '#8b908f' : style === 'classic' ? '#1f2d2b' : style === 'cobra' ? '#30373a' : '#5a6064',
       roughness: style === 'modern' ? 0.45 : 0.62, metalness: 0.62,
     });
     const poles = new THREE.InstancedMesh(poleGeo, poleMat, chosen.length);
@@ -3059,7 +3308,7 @@ if (uTreeSnow > 0.001) {
       const l = chosen[i];
       eul.set(0, l.angle, 0);
       q.setFromEuler(eul);
-      pos.set(l.x, 0, l.y);
+      pos.set(l.x, this.world.deckAt(l.x, l.y, 99, 1.7), l.y);
       scl.set(1, 1, 1);
       mat4.compose(pos, q, scl);
       poles.setMatrixAt(i, mat4);
@@ -3075,6 +3324,21 @@ if (uTreeSnow > 0.001) {
     this.group.add(poles, heads, pools);
     this.lampPoleMesh = poles; this.lampHeadMesh = heads; this.lampPoolMesh = pools;
     this.lampHeadMat = headMat; this.lampPoolMat = poolMat; this.lampPoleMat = poleMat;
+    if (posts.length) {
+      const lathe = (p: [number, number][], seg: number) => new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+      // Fluted base, slim shaft and collar, then the globe with its little cap.
+      const shaft = mergeGeometries([
+        lathe([[0.27, 0], [0.27, 0.12], [0.2, 0.2], [0.19, 0.62], [0.12, 0.78], [0.085, 1.0], [0.06, 3.15], [0.11, 3.22], [0.13, 3.32], [0.1, 3.38]], 10),
+        lathe([[0.17, 3.98], [0.09, 4.08], [0.03, 4.2], [0, 4.28]], 10),
+      ]);
+      const globe = lathe([[0.09, 3.38], [0.2, 3.52], [0.23, 3.7], [0.19, 3.9], [0.12, 3.99]], 12);
+      const white = new THREE.MeshStandardMaterial({ color: '#e9e8e3', roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
+      const a = new THREE.InstancedMesh(shaft, white, posts.length), b = new THREE.InstancedMesh(globe, headMat, posts.length);
+      posts.forEach((l, i) => { mat4.makeTranslation(l.x + Math.sin(l.angle) * -0.1, this.world.deckAt(l.x, l.y, 99, 1.7), l.y + Math.cos(l.angle) * -0.1); a.setMatrixAt(i, mat4); b.setMatrixAt(i, mat4); });
+      a.castShadow = true; a.name = 'acorn-posts';
+      a.computeBoundingSphere(); b.computeBoundingSphere();
+      this.group.add(a, b);
+    }
   }
 
   /* ================================================================ Outer skyline ================================================================ */
@@ -3258,6 +3522,12 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     const wet = condition === 'rain' || condition === 'thunder' || condition === 'drizzle';
     const key = `${day ? 'd' : 'n'}|${condition}|${look.lampsOn ? 'l' : 'x'}`;
     const colors = computeLookColors(look);
+    if (this.surveyed) {
+      // Florida asphalt is old limestone aggregate, bleached tan-grey by the sun; the brick streets are red clay pavers.
+      for (const r of colors.roads) r.multiply(new THREE.Color(1.78, 1.7, 1.56)).lerp(C('#9b968c'), 0.2);
+      colors.cobble.multiply(C('#b57f6c'));
+      colors.curb.lerp(C('#d6d2c8'), 0.6);
+    }
     this.currentColors = colors;
 
     if (key !== this.lookKey) {
@@ -3280,6 +3550,11 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
       }
       // The next visibility update assigns the palette by original tree index.
       for (const batch of this.treeBatches) batch.dirty = true;
+      for (const b of this.treeBlocks) {
+        if (b.bark) continue;
+        b.from.forEach((i, k) => b.mesh.setColorAt(k, colors.trees[i % colors.trees.length]));
+        b.mesh.instanceColor!.needsUpdate = true;
+      }
     }
 
     // Ground & terrain.
@@ -3370,7 +3645,11 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     if (dt > 0) this.signals?.update(time);
   }
 
+  /** Load the sharp ground photographs around the camera (surveyed places only). */
+  streamGround(renderer: THREE.WebGLRenderer, x: number, z: number): void { this.groundStream?.update(renderer, x, z); }
+
   dispose(): void {
+    this.groundStream?.dispose();
     this.waterfront?.dispose(); this.waterfront = null;
     if (this.streetFurniture) { disposeStreetFurniture(this.streetFurniture); this.streetFurniture = null; }
     const geos = new Set<THREE.BufferGeometry>();

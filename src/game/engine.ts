@@ -152,6 +152,9 @@ export class Game {
   brakeVisual = 0;
 
   cameraMode: CameraMode = 'chase';
+  /** Height of the road under the car above the surrounding land, and its gradient along the car. */
+  lift = 0;
+  slope = 0;
   styleScore = 0;
   styleMult = 1;
   flowChain = 0;
@@ -625,6 +628,13 @@ export class Game {
       aLong -= sgn * Math.min(absV / Math.max(dt, 1e-4), coastDecel);
     }
 
+    // Climbing a bridge costs speed, rolling down the far side gives it back.
+    if (this.lift > 0.05) {
+      const ahead = this.world.deckAt(car.x + fx * 3, car.y + fy * 3, this.lift), behind = this.world.deckAt(car.x - fx * 3, car.y - fy * 3, this.lift);
+      this.slope += (clamp((ahead - behind) / 6, -0.12, 0.12) - this.slope) * Math.min(1, dt * 8);
+      if (absV > 0.3 || input.throttle > 0.01) aLong -= 9.81 * this.slope;
+    } else this.slope *= Math.exp(-6 * dt);
+
     // Off-road penalty
     if (!onRoad) {
       aLong -= sgn * Math.min(absV / Math.max(dt, 1e-4), 1.4 + 0.035 * absV);
@@ -693,7 +703,17 @@ export class Game {
       this.spawnSparks(nx - wallNx * 1.35, ny - wallNy * 1.35, Math.min(9, Math.round(wallImpact * 0.6)));
       this.crashPenalty(wallImpact);
     }
+    const rail = this.world.parapet(nx, ny, this.lift, 1.05);
+    if (rail) {
+      nx = rail.x; ny = rail.y;
+      const vn = car.vx * rail.nx + car.vy * rail.ny;
+      if (vn < 0) {
+        car.vx -= vn * rail.nx * 1.15; car.vy -= vn * rail.ny * 1.15;
+        if (-vn > 2.4) { this.shake = Math.min(13, this.shake - vn * 0.8); this.audio.crash(-vn / 14); this.spawnSparks(nx, ny, 6); this.crashPenalty(-vn); }
+      }
+    }
     car.x = nx; car.y = ny;
+    this.lift = this.world.deckAt(car.x, car.y, this.lift);
 
     // Traffic collisions (the traffic system also yields/slows near us, so most bumps are gentle)
     const trafficHits = this.traffic.collidePlayer(car);
@@ -716,6 +736,7 @@ export class Game {
 
     // Surface query (used next frame + effects)
     this.roadInfo = this.world.nearestRoad(car.x, car.y, 20);
+    if (!this.roadInfo.onRoad && this.world.isLot(car.x, car.y)) this.roadInfo = { ...this.roadInfo, dist: 0, onRoad: true, name: 'Parking lot' };
 
     // Drift detection & marks
     const slip = Math.abs(car.vr);
@@ -994,6 +1015,7 @@ export class Game {
     this.car.x = this.lastSafe.x;
     this.car.y = this.lastSafe.y;
     this.car.heading = this.lastSafe.heading;
+    this.lift = this.world.deckAt(this.car.x, this.car.y, this.lift); this.slope = 0;
     this.car.vx = 0; this.car.vy = 0; this.car.vf = 0; this.car.vr = 0; this.car.steer = 0; this.steer = 0;
     this.roadInfo = this.world.nearestRoad(this.car.x, this.car.y);
     this.recalcRoute();

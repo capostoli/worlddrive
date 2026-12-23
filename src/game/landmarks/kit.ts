@@ -790,7 +790,7 @@ export class LandmarkBatch {
       const facadeUniforms: FacadeUniformSet = opts.facadeUniforms ?? {
         uNight: { value: 0 }, uSnow: { value: 0 }, uWinGlow: { value: 1 }, uBump: { value: 1.15 },
         uShopA: { value: new THREE.Color('#8f2f25') }, uShopB: { value: new THREE.Color('#1f4e4b') }, uShopC: { value: new THREE.Color('#b37b26') }, uShopD: { value: new THREE.Color('#2e3f5c') },
-        uShopAtlas: { value: blank }, uShopGrid: { value: new THREE.Vector2(1, 1) }, uCanyon: { value: new THREE.Color(0.2, 0.19, 0.18) }, uCanyonAmt: { value: 0.85 }, uCanyonRoof: { value: new THREE.Vector2(14, 14) },
+        uShopAtlas: { value: blank }, uShopGrid: { value: new THREE.Vector2(1, 1) }, uFresh: { value: 0 }, uCanyon: { value: new THREE.Color(0.2, 0.19, 0.18) }, uCanyonAmt: { value: 0.85 }, uCanyonRoof: { value: new THREE.Vector2(14, 14) },
       };
       const lamp = { ...lampUniforms };
       if (!lamp.uLampMap || !lamp.uLampMap.value) lamp.uLampMap = { value: black };
