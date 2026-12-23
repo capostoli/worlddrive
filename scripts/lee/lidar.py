@@ -469,6 +469,20 @@ def vehicle_space(raw, n, half):
     return m > 0
 
 
+def white_balance(city, raw):
+    """Linear RGB gains that make the photographed parking bays (or streets, where there are few) a neutral grey."""
+    half = city['radius'] + 330
+    im = np.asarray(Image.open(os.path.join(ROOT, 'public', 'data', 'ground', city['id'] + '-near.webp')).convert('RGB'))
+    bays = np.array(raw.get('bays') or []).reshape(-1, 3)[:, :2]
+    p = [bays] if len(bays) > 150 else [np.array(r['p']).reshape(-1, 2) for r in raw['roads'] if r['c'] < 9]
+    i = ((np.concatenate(p) + half) / (2 * half) * im.shape[0]).astype(int)
+    i = i[(i > 0).all(1) & (i < im.shape[0]).all(1)]
+    r, g, b = (np.median(im[i[:, 1], i[:, 0]], 0) / 255) ** 2.2
+    k = np.array([1, r / g, np.clip(b, 0.86 * r, r) / b])
+    k *= np.dot([r, g, b], [0.2126, 0.7152, 0.0722]) / np.dot(k * [r, g, b], [0.2126, 0.7152, 0.0722])
+    return [round(float(v), 3) for v in np.clip(k, 0.75, 1.3)]
+
+
 def tiles(city, raw):
     """Full-resolution ground around the streets, cut into squares the game loads as the car moves."""
     z = np.load(os.path.join(WORK, city['id'] + '.npz'))
@@ -562,6 +576,7 @@ def build(city, folder):
     trees(raw, half, H, soft, img, ndvi, taken)
     raw['stats']['buildings'] = len(raw['buildings'])
     raw['ground'] = {'near': city['radius'] + 330, 'far': 7400, 'tiles': tiles(city, raw)}
+    raw['ground']['tint'] = white_balance(city, raw)
     json.dump(raw, open(path, 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))
 
 

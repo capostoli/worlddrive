@@ -163,7 +163,7 @@ export interface RawCityData {
   /** Parking bays: x, y and heading in degrees of a car driven in nose first. */
   bays?: number[];
   /** Aerial ground: half-extent in metres of the near and far photographs. */
-  ground?: { near: number; far: number; tiles?: { size: number; have: string[] } };
+  ground?: { near: number; far: number; /** White balance that turns this place's asphalt grey (linear RGB). */ tint?: number[]; tiles?: { size: number; have: string[] } };
   parts?: RawPart[];
   /** Mapped street objects: x,y pairs, except crossings (x,y,kind: 0 zebra, 1 plain lines). */
   props?: { signals: number[]; crossings: number[]; lamps: number[]; hydrants: number[] };

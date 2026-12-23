@@ -7,7 +7,7 @@ import { LAMP_FRAG_PARS, lampLightChunk } from './facadeShader';
  * Two square photographs share one plane: a sharp one over the drivable area and a coarse one to the horizon.
  * Up close a 40 cm pixel is a blur, so lawns, sand and paving get their own fine texture keyed to the photo's colour.
  */
-export interface AerialGround { near: THREE.Texture; far: THREE.Texture; nearHalf: number; farHalf: number }
+export interface AerialGround { near: THREE.Texture; far: THREE.Texture; nearHalf: number; farHalf: number; tint?: number[] }
 
 const FAR_HALF = 7400, NEAR_PAD = 330;
 let loaded: { id: string; ground: AerialGround } | null = null;
@@ -111,11 +111,12 @@ const PHOTO = /* glsl */`
 uniform sampler2D uPhotoNear;
 uniform sampler2D uPhotoFar;
 uniform vec2 uPhotoHalf;
+uniform vec3 uPhotoTint;
 vec3 aerialPhoto( vec2 p ) {
   vec2 a = p / ( 2.0 * uPhotoHalf.x ), b = p / ( 2.0 * uPhotoHalf.y );
   vec3 near = texture2D( uPhotoNear, vec2( a.x + 0.5, 0.5 - a.y ) ).rgb;
   vec3 far = texture2D( uPhotoFar, vec2( b.x + 0.5, 0.5 - b.y ) ).rgb;
-  return mix( near, far, smoothstep( 0.47, 0.497, max( abs( a.x ), abs( a.y ) ) ) );
+  return uPhotoTint * mix( near, far, smoothstep( 0.47, 0.497, max( abs( a.x ), abs( a.y ) ) ) );
 }`;
 
 const SHARP = /* glsl */`
@@ -124,7 +125,7 @@ uniform vec4 uSharpAt;
 uniform float uSharpOn[ 9 ];
 vec3 aerialSharp( vec2 p, vec3 base ) {
   vec2 t = ( p - uSharpAt.x ) / uSharpAt.y;
-  vec3 c = texture2D( uSharp, t / 3.0 ).rgb;
+  vec3 c = uPhotoTint * texture2D( uSharp, t / 3.0 ).rgb;
   vec2 cell = floor( t ), off = abs( cell - uSharpAt.zw );
   if ( max( off.x, off.y ) > 1.5 ) return base;
   vec2 s = mod( cell, 3.0 );
@@ -132,7 +133,7 @@ vec3 aerialSharp( vec2 p, vec3 base ) {
 }`;
 
 export function photoUniforms(g: AerialGround) {
-  return { uPhotoNear: { value: g.near }, uPhotoFar: { value: g.far }, uPhotoHalf: { value: new THREE.Vector2(g.nearHalf, g.farHalf) } };
+  return { uPhotoNear: { value: g.near }, uPhotoFar: { value: g.far }, uPhotoHalf: { value: new THREE.Vector2(g.nearHalf, g.farHalf) }, uPhotoTint: { value: new THREE.Vector3(...(g.tint ?? [1, 1, 1])) } };
 }
 
 export function makeAerialMaterial(g: AerialGround, detail: THREE.Texture, lamps: Record<string, { value: unknown }>, wet: { value: number }, stream: GroundStream | null): THREE.MeshStandardMaterial {
@@ -165,7 +166,7 @@ ${LAMP_FRAG_PARS}`)
   ${stream ? 'aCol = aerialSharp( aP, aCol );' : ''}
   float aSum = aCol.r + aCol.g + aCol.b + 1e-4;
   // Excess green separates lawns and hedges from sand, shell and concrete.
-  float aGreen = smoothstep( 0.015, 0.10, ( 2.0 * aCol.g - aCol.r - aCol.b ) / aSum );
+  float aGreen = smoothstep( 0.028, 0.105, ( 2.0 * aCol.g - aCol.r - aCol.b ) / aSum );
   float aNear = 1.0 - smoothstep( 25.0, 130.0, aDist );
   vec4 aD1 = texture2D( uDetail, aP / 13.0 ), aD2 = texture2D( uDetail, aP.yx / 2.9 + 0.31 );
   // Fine texture is applied as a ratio to its own average, so the photograph keeps its colour.

@@ -1218,6 +1218,7 @@ export class CityScene {
   constructor(world: CityWorld, opts: { detail?: 'high' | 'medium' | 'low' } = {}) {
     this.world = world;
     const aerial = getAerialGround(world.raw.id);
+    if (aerial) aerial.tint = world.raw.ground?.tint;
     this.surveyed = aerial !== null;
     this.buildingUniforms.uFresh.value = aerial ? 1 : 0;
     this.roadUniforms.uPatched.value = aerial ? 0.35 : 1;
