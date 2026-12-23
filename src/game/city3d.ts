@@ -790,8 +790,8 @@ const MATERIAL_STYLES: Record<string, number> = {
 };
 
 /** Curtain walls keep most of their glass tone: mapped colours there describe the tint, not a paint. */
-function tintFor(style: number, base: THREE.Color, hex: string): THREE.Color {
-  const c = mappedColour(hex);
+function tintFor(style: number, base: THREE.Color, hex: string, seen = false): THREE.Color {
+  const c = mappedColour(hex, seen ? 0.82 : undefined);
   return style === FACADE_STYLES.GLASS ? base.clone().lerp(c, 0.4) : c;
 }
 
@@ -912,7 +912,7 @@ function addTownFronts(w: BGeo, dw: BGeo, corners: Corner[], h: number, seed: nu
     for (let k = 0; k < units; k++) {
       const s0 = k * step, s1 = s0 + step, q = seed + i * 31 + k * 7;
       // Neighbours never share a colour: walk the palette in uneven steps.
-      const seen = look.seen && look.c ? mappedColour(look.c) : null;
+      const seen = look.seen && look.c ? mappedColour(look.c, 0.82) : null;
       const col = seen ?? new THREE.Color(paints[(Math.floor(rand(seed * 0.7 + i) * paints.length) + k * 3 + Math.floor(rand(q) * 2)) % paints.length]);
       const ctx = wallCtx(col, seed, look.seen && look.mt === 1 ? FACADE_STYLES.BRICK : FACADE_STYLES.STUCCO, gH, fH, 2.9, e.tx, e.tz);
       ctx.aux = [-step, u + s0];
@@ -1231,10 +1231,11 @@ function addMappedRoof(w: BGeo, corners: Corner[], y0: number, y1: number, shape
 }
 
 /** A mapped colour softened to sit in the scene's light: no pure white, black or neon walls. */
-function mappedColour(hex: string): THREE.Color {
+/** `palest` is higher for walls checked on the street: cream and white stucco would otherwise come out grey. */
+function mappedColour(hex: string, palest = 0.62): THREE.Color {
   const c = C('#' + hex), hsl = { h: 0, s: 0, l: 0 };
   c.getHSL(hsl);
-  return c.setHSL(hsl.h, Math.min(0.62, hsl.s * 0.85), clamp(hsl.l, 0.05, 0.62));
+  return c.setHSL(hsl.h, Math.min(0.62, hsl.s * 0.85), clamp(hsl.l, 0.05, palest));
 }
 
 /** Cylindrical rooftop water tank / vent stack. */
@@ -3012,7 +3013,7 @@ export class CityScene {
       if (isAccent) wallCol.lerp(C('#d8be98'), 0.42);
       // Bell Tower is one white-painted centre.
       if (store && world.raw.id === 'bell-tower' && !b.look.seen) wallCol.set('#e4e1d8').offsetHSL(0, 0, (r3 - 0.5) * 0.04);
-      if (b.look.c && (b.look.seen || !(store && world.raw.id === 'bell-tower'))) wallCol.copy(tintFor(style, wallCol, b.look.c));
+      if (b.look.c && (b.look.seen || !(store && world.raw.id === 'bell-tower'))) wallCol.copy(tintFor(style, wallCol, b.look.c, !!b.look.seen));
 
       // Detailed dimensional rhythm passed to the facade shader.
       const styleDefs: Record<number, { fH: number; bay: number }> = {

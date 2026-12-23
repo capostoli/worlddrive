@@ -1873,8 +1873,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "pine-island",
@@ -2180,8 +2179,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "san-carlos-park",

@@ -81,7 +81,8 @@ for (const m of meta) {
   for (const lm of raw.landmarks || []) if (Math.hypot(lm.x, lm.y) > raw.radius) errs.push(`landmark ${lm.n} outside radius`);
   errs.push(...wrongWayLegs(raw));
   // roads/buildings sizes
-  if (raw.buildings.length < 500) errs.push(`few buildings (${raw.buildings.length})`);
+  // The rural zip codes of Lee County really have fewer buildings than a city centre.
+  if (raw.buildings.length < (meta.find((c) => file === `${c.id}.json`)?.zip ? 250 : 500)) errs.push(`few buildings (${raw.buildings.length})`);
   if (raw.roads.length < (m.ground ? 40 : 100)) errs.push(`few roads (${raw.roads.length})`);
   if (m.ground) {
     // Surveyed places: every photograph and per-point measurement the game will ask for must be there.
