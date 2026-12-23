@@ -690,8 +690,9 @@ export class Geo {
     const push = (p: V3, u: number, v: number) => {
       sb.pos.push(p[0], p[1], p[2]); sb.nrm.push(0, 1, 0); sb.uv.push(u, v);
     };
-    push(A, r.u0, r.vBot); push(D, r.u0, r.vTop); push(Cc, r.u1, r.vTop);
-    push(A, r.u0, r.vBot); push(Cc, r.u1, r.vTop); push(B, r.u1, r.vBot);
+    // Looking along +Z from above, local +X is on the left, so u runs backwards to keep lettering readable.
+    push(A, r.u1, r.vBot); push(D, r.u1, r.vTop); push(Cc, r.u0, r.vTop);
+    push(A, r.u1, r.vBot); push(Cc, r.u0, r.vTop); push(B, r.u0, r.vBot);
   }
 
   get tris(): number {

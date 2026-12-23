@@ -39,6 +39,10 @@ export interface TrafficCar {
   /** Seconds spent queueing for a junction, and spent stationary for any reason other than a red light. */
   waiting: number;
   stuck: number;
+  /** The car this one is standing still for, if any. */
+  waitsFor: TrafficCar | null;
+  /** Seconds left of a right of way granted to break a standoff, and how firmly it is taken. */
+  push: number; pushes: number;
   /** Near-miss tracking while the player is alongside: closest body gap so far and the closing speed there. */
   passGap: number;
   passSpeed: number;
@@ -265,7 +269,7 @@ export class TrafficSystem {
       len: TRAFFIC_VARIANT_INFO[variant]?.length ?? 4.1, wid: TRAFFIC_VARIANT_INFO[variant]?.width ?? 1.84,
       braking: false, stun: 0, nearMissCooldown: 0, hitCooldown: 0,
       zest: 0.86 + Math.random() * 0.28, blocked: 0,
-      waiting: 0, stuck: 0, passGap: Infinity, passSpeed: 0, passHit: false,
+      waiting: 0, stuck: 0, waitsFor: null, push: 0, pushes: 0, passGap: Infinity, passSpeed: 0, passHit: false,
       inCurve: null, outCurve: null,
     };
     if (!this.assignCar(car, px, py, minR, maxR)) return false;
@@ -564,7 +568,11 @@ export class TrafficSystem {
       if (!theirs || !car.outCurve) continue;
       // Following the same car out of the same lane is ordinary car-following, not a conflict.
       if (theirs.p0x === car.outCurve.p0x && theirs.p0z === car.outCurve.p0z) continue;
-      if (this.pathsConflict(car.outCurve, theirs, this.halfWid(car) + this.halfWid(o) + 0.35)) return false;
+      if (this.pathsConflict(car.outCurve, theirs, this.halfWid(car) + this.halfWid(o) + 0.35)) {
+        if (car.push > 0) continue;
+        car.waitsFor = o;
+        return false;
+      }
     }
     list.push(car);
     return true;
@@ -580,7 +588,8 @@ export class TrafficSystem {
     let room = Infinity;
     for (const o of this.cars) {
       if (o === car || o.edge !== car.nextEdge || o.dir !== car.nextDir) continue;
-      room = Math.min(room, o.s - this.halfLen(o) + (o.speed > 2.5 ? 6 : 0));
+      const gap = o.s - this.halfLen(o) + (o.speed > 2.5 ? 6 : 0);
+      if (gap < room) { room = gap; if (car.push <= 0 && gap < 12) car.waitsFor = o; }
     }
     return room;
   }
@@ -588,18 +597,21 @@ export class TrafficSystem {
   private readonly probe = { x: 0, y: 0, heading: 0 };
 
   /** Metres the car can drive along its path before its nose reaches another vehicle's body, up to `range`. */
-  private freePath(c: TrafficCar, range: number, player: PlayerPose, stop: { player: boolean }): number {
+  private freePath(c: TrafficCar, range: number, player: PlayerPose, stop: { player: boolean; car: TrafficCar | null }): number {
     const hl = this.halfLen(c), hw = this.halfWid(c);
     let free = range;
-    stop.player = false;
-    const near: { x: number; y: number; heading: number; hl: number; hw: number; player: boolean }[] = [];
+    stop.player = false; stop.car = null;
+    const near: { x: number; y: number; heading: number; hl: number; hw: number; player: boolean; car: TrafficCar | null }[] = [];
     const reach = range + hl + 8;
     for (const o of this.cars) {
       if (o === c || Math.abs(o.x - c.x) > reach || Math.abs(o.y - c.y) > reach) continue;
-      near.push({ x: o.x, y: o.y, heading: o.heading, hl: this.halfLen(o), hw: this.halfWid(o), player: false });
+      // Breaking a standoff: first squeeze by with folded mirrors, and if that is not enough drive on regardless.
+      if (c.push > 0 && c.pushes > 1 && (o === c.waitsFor || (c.pushes > 2 && o.speed < 0.3 && Math.cos(o.heading - c.heading) < 0.8))) continue;
+      const tight = c.push > 0 && o === c.waitsFor ? 0.55 : 0;
+      near.push({ x: o.x, y: o.y, heading: o.heading, hl: this.halfLen(o) - tight, hw: this.halfWid(o) - tight, player: false, car: o });
     }
     if (Math.abs(player.x - c.x) < reach && Math.abs(player.y - c.y) < reach) {
-      near.push({ x: player.x, y: player.y, heading: player.heading, hl: this.playerHL, hw: PLAYER_HW, player: true });
+      near.push({ x: player.x, y: player.y, heading: player.heading, hl: this.playerHL, hw: PLAYER_HW, player: true, car: null });
     }
     if (!near.length) return free;
     const p = this.probe;
@@ -615,18 +627,31 @@ export class TrafficSystem {
         // A body already level with our own nose centre and mostly behind it is beside us, not ahead.
         if (d === 0 && (o.x - c.x) * Math.cos(c.heading) + (o.y - c.y) * Math.sin(c.heading) < 0) continue;
         free = d;
-        stop.player = o.player;
+        stop.player = o.player; stop.car = o.car;
         break;
       }
     }
     return free;
   }
 
+  /** When cars wait for each other in a ring nobody would ever move: give one of them the right of way. */
+  private breakStandoff(c: TrafficCar): void {
+    let o = c.waitsFor;
+    for (let i = 0; i < 12 && o; i++) {
+      if (o === c) {
+        c.push = 5; c.pushes++; c.stuck = 0;
+        return;
+      }
+      if (o.speed > 0.3 || o.push > 0) return;
+      o = o.waitsFor;
+    }
+  }
+
   /** Advance every ambient car. Call once per driving frame. */
   update(dt: number, player: PlayerPose): void {
     if (!this.active) return;
     const pfx = Math.cos(player.heading), pfy = Math.sin(player.heading);
-    const stop = { player: false };
+    const stop: { player: boolean; car: TrafficCar | null } = { player: false, car: null };
     // Targets are evaluated before motion so spacing checks use the previous frame's poses (stable and cheap).
     for (const c of this.cars) {
       c.nearMissCooldown = Math.max(0, c.nearMissCooldown - dt);
@@ -676,6 +701,8 @@ export class TrafficSystem {
       }
       if (c.inCurve && c.s < c.inCurve.dIn) target = Math.min(target, turnSpeed + 1.2);
 
+      if (c.push > 0) c.push -= dt;
+      else c.waitsFor = null;
       let holdForLight = false;
       // Traffic signals: stop before the junction arc unless already committed to it.
       const stopS = e.len - dOut - hl - 0.4;
@@ -700,7 +727,7 @@ export class TrafficSystem {
           if (!this.claimJunction(c, endNode)) this.junctions.get(endNode)!.push(c);
         } else if (stopS - c.s < brake) {
           const need = Math.min(out.dIn + hl * 2 + 1, this.edges[c.nextEdge].len);
-          const clear = !holdForLight && (this.roomAfterJunction(c) > need || c.waiting > 14);
+          const clear = !holdForLight && (this.roomAfterJunction(c) > need || c.waiting > 14 || c.push > 0);
           if (!clear || !this.claimJunction(c, endNode)) {
             const held = this.junctions.get(endNode);
             const i = held ? held.indexOf(c) : -1;
@@ -722,6 +749,7 @@ export class TrafficSystem {
       const range = 5 + c.speed * 1.6;
       const free = this.freePath(c, range, player, stop);
       if (free < range) target = Math.min(target, Math.max(0, (free - QUEUE_GAP) * 0.95));
+      if (c.push <= 0 && stop.car && free < 5) c.waitsFor = stop.car;
       if (stop.player && free < 5) c.blocked += dt;
       else c.blocked = Math.max(0, c.blocked - dt * 2);
 
@@ -730,6 +758,8 @@ export class TrafficSystem {
       else c.speed = Math.max(target, c.speed - rateDown * dt);
       c.braking = target < 0.6 || c.speed > target + 0.9;
       c.stuck = c.speed < 0.3 && !holdForLight ? c.stuck + dt : 0;
+      if (c.stuck > 5 && c.push <= 0) this.breakStandoff(c);
+      else if (c.speed > 4 && c.push <= 0) c.pushes = 0;
 
       c.s += c.speed * dt;
       this.syncPose(c);

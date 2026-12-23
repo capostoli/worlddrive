@@ -1,5 +1,6 @@
 import type { PropKit, Station, SideSpot, Geo, FB, RGB, Col, V3, SignDesign } from './streetFurniture';
 import type { CityWorld, Road } from './world';
+import { PointGrid } from './pointGrid';
 
 /* ================================================================
  *  WorldDrive — street furniture, part 2
@@ -1553,7 +1554,7 @@ function decals(c: Ctx): void {
   }
 
   /* 4 — STOP / 止まれ lettering on the approaches of minor junctions. */
-  const roadText = signCell(c, 'roadtext');
+  const roadText = signCell(c, 'roadtext'), zebras = new PointGrid(12, world.raw.props?.crossings, 3);
   let nTxt = 0;
   if (roadText && kit.cands.length) {
     for (const cand of kit.cands) {
@@ -1571,9 +1572,11 @@ function decals(c: Ctx): void {
       const y = kit.roadSurfaceY(minorIsB ? cand.clsB : cand.clsA) + 0.018;
       for (const [dx, dz] of dirs) {
         if (rnd() < 0.45) continue;
-        const d = crossW * 0.5 + 6.5;
-        const px = ox - dx * d - dz * lane, pz = oz - dz * d + dx * lane;
-        if (world.isInsideAnyRoad(px, pz, -0.2, -1) && false) continue;
+        const d = crossW * 0.5 + 8.6;
+        const cx = ox - dx * d, cz = oz - dz * d, at = world.roadFrame(cx, cz);
+        // Only where traffic really arrives this way, and never across a zebra crossing.
+        if (!at || (at.road.oneway && at.dx * dx + at.dy * dz < 0.5) || zebras.some(cx, cz, 5.5)) continue;
+        const side = at.road.oneway ? 0 : lane, px = cx - dz * side, pz = cz + dx * side;
         g.decal(roadText.cell, px, pz, roadText.w, roadText.h, Math.atan2(dx, dz), y);
         nTxt++;
       }
