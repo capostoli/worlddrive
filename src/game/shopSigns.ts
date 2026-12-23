@@ -11,6 +11,18 @@ export const SHOP_ATLAS_COLS = 5;
 export const SHOP_ATLAS_ROWS = 16;
 const CELL_W = 384;
 const CELL_H = 64;
+/** Mapped business names use smaller cells below the generic directory. */
+const REAL_SCALE = 0.625;
+const REAL_COLS = 8, REAL_ROWS = 76;
+export const MAX_REAL_SIGNS = REAL_COLS * REAL_ROWS;
+
+export interface ShopSignAtlas {
+  texture: THREE.CanvasTexture;
+  /** Share of the atlas height used by the generic directory. */
+  span: number;
+  /** Atlas rectangle [u0, v0, u1, v1] of each mapped business name. */
+  cells: Map<string, [number, number, number, number]>;
+}
 
 const LATIN = '"Arial Narrow", "Helvetica Neue", Arial, "Segoe UI", sans-serif';
 const JP = '"Yu Gothic", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Meiryo", "MS Gothic", sans-serif';
@@ -181,20 +193,23 @@ function hasNonLatin(s: string): 'jp' | 'cjk' | null {
  * Build the per-city shop-sign atlas. Returns null when the 2D canvas is unavailable.
  * The atlas is fully deterministic for a given city.
  */
-export function makeShopSignAtlas(arch: CityArchStyle): THREE.CanvasTexture | null {
+export function makeShopSignAtlas(arch: CityArchStyle, realNames: string[] = []): ShopSignAtlas | null {
   if (typeof document === 'undefined') return null;
   const names = NAMES[arch.id] || NAMES.generic;
   const canvas = document.createElement('canvas');
   canvas.width = SHOP_ATLAS_COLS * CELL_W;
-  canvas.height = SHOP_ATLAS_ROWS * CELL_H;
+  const genericH = SHOP_ATLAS_ROWS * CELL_H;
+  const real = realNames.slice(0, MAX_REAL_SIGNS);
+  canvas.height = real.length ? genericH * 4 : genericH;
   const g = canvas.getContext('2d');
   if (!g) return null;
   const bgs = [...arch.shopSigns, ...BG_EXTRA];
   const count = SHOP_ATLAS_COLS * SHOP_ATLAS_ROWS;
-  for (let i = 0; i < count; i++) {
-    // Spread longer bilingual directories over all available cells.
-    const name = names[names.length > count ? Math.floor(i * names.length / count) : i % names.length];
-    const x = (i % SHOP_ATLAS_COLS) * CELL_W, y = Math.floor(i / SHOP_ATLAS_COLS) * CELL_H;
+  const paint = (name: string, i: number, left0: number, top0: number, scale: number) => {
+    const x = 0, y = 0;
+    g.save();
+    g.translate(left0, top0);
+    g.scale(scale, scale);
     const style = (i * 3 + Math.floor(i / 5) * 2) % 5; // fascia, lightbox, serif, script, block
     const mark = tradeMark(name);
     let bg = pick(bgs, i, 1);
@@ -263,7 +278,20 @@ export function makeShopSignAtlas(arch: CityArchStyle): THREE.CanvasTexture | nu
     }
     g.fillText(name, x + CELL_W / 2 + (mark ? 28 : 0), y + CELL_H / 2 + 2, maxW);
     g.restore();
+    g.restore();
+  };
+  for (let i = 0; i < count; i++) {
+    // Spread longer bilingual directories over all available cells.
+    const name = names[names.length > count ? Math.floor(i * names.length / count) : i % names.length];
+    paint(name, i, (i % SHOP_ATLAS_COLS) * CELL_W, Math.floor(i / SHOP_ATLAS_COLS) * CELL_H, 1);
   }
+  const cells: ShopSignAtlas['cells'] = new Map();
+  const rw = CELL_W * REAL_SCALE, rh = CELL_H * REAL_SCALE;
+  real.forEach((name, i) => {
+    const x = (i % REAL_COLS) * rw, y = genericH + Math.floor(i / REAL_COLS) * rh;
+    paint(name, i + count, x, y, REAL_SCALE);
+    cells.set(name, [x / canvas.width, 1 - (y + rh) / canvas.height, (x + rw) / canvas.width, 1 - y / canvas.height]);
+  });
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -272,5 +300,5 @@ export function makeShopSignAtlas(arch: CityArchStyle): THREE.CanvasTexture | nu
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
   tex.name = 'shop-sign-atlas';
-  return tex;
+  return { texture: tex, span: genericH / canvas.height, cells };
 }

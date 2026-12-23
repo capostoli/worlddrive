@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Condition } from '../types';
+import { ROOF_SHAPES, WALL_MATERIALS, type Condition, type RawLook } from '../types';
 import type { CityWorld } from './world';
 import { clamp, rand } from '../utils';
 import { getProcTextures, type PBRSet, type ProcTextureSet } from './procTextures';
@@ -15,7 +15,7 @@ import { difference } from 'polygon-clipping';
 import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
 import type { LandmarkBatch } from './landmarks/kit';
 import { buildStreetFurniture, disposeStreetFurniture, type SignalController } from './streetFurniture';
-import { makeShopSignAtlas, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS } from './shopSigns';
+import { makeShopSignAtlas, MAX_REAL_SIGNS, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS, type ShopSignAtlas } from './shopSigns';
 import { FACADE_VERT_PARS, FACADE_VERT_MAIN, FACADE_FRAG_PARS, FACADE_FRAG_COLOR, FACADE_FRAG_NORMAL, LAMP_FRAG_PARS, lampLightChunk, hookFacadeShader } from './facadeShader';
 
 export interface CityLook {
@@ -430,14 +430,34 @@ interface BCtx {
   aux: [number, number];
 }
 
+/** Growable float buffer: a city's facades need tens of millions of numbers, far too many for plain arrays. */
+class FloatBuf {
+  private data = new Float32Array(4096);
+  length = 0;
+  push(...v: number[]): void {
+    if (this.length + v.length > this.data.length) {
+      const next = new Float32Array(this.data.length * 2);
+      next.set(this.data);
+      this.data = next;
+    }
+    for (let i = 0; i < v.length; i++) this.data[this.length++] = v[i];
+  }
+  /** A tightly sized copy for the GPU; the buffer itself is released. */
+  take(): Float32Array {
+    const out = this.data.slice(0, this.length);
+    this.data = new Float32Array(0);
+    return out;
+  }
+}
+
 class BGeo {
-  pos: number[] = [];
-  norm: number[] = [];
-  col: number[] = [];
-  fac: number[] = [];
-  bld: number[] = [];
-  tan: number[] = [];
-  aux: number[] = [];
+  pos = new FloatBuf();
+  norm = new FloatBuf();
+  col = new FloatBuf();
+  fac = new FloatBuf();
+  bld = new FloatBuf();
+  tan = new FloatBuf();
+  aux = new FloatBuf();
 
   private emit(v: BV, nx: number, ny: number, nz: number, ctx: BCtx) {
     this.pos.push(v.x, v.y, v.z);
@@ -490,8 +510,36 @@ function centroidOf(corners: Corner[]): [number, number] {
   return [cx / corners.length, cz / corners.length];
 }
 
-/** Shrink a footprint toward its centroid by `inset` metres (clamped so tiny sheds stay valid). */
+/** +1 / -1 for the winding of a ring; walls use it to know which side is outside, whatever the footprint's shape. */
+function windingOf(corners: Corner[]): number {
+  return polyAreaSigned(corners) >= 0 ? 1 : -1;
+}
+
+/** Move every wall inwards by `inset` metres. Null when the footprint is too narrow for it. */
+function offsetRing(corners: Corner[], inset: number): Corner[] | null {
+  const n = corners.length, s = windingOf(corners);
+  const dirs = corners.map((a, i) => {
+    const b = corners[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    return [dx / l, dz / l];
+  });
+  const out: Corner[] = corners.map((c, i) => {
+    const [px, pz] = dirs[(i + n - 1) % n], [qx, qz] = dirs[i];
+    // Inward normals of the two walls meeting here, joined with a mitre.
+    const mx = -(pz + qz) * s, mz = (px + qx) * s;
+    const k = Math.max(0.35, (mx * -qz + mz * qx) * s);
+    return [c[0] + (mx * inset) / k, c[1] + (mz * inset) / k];
+  });
+  for (let i = 0; i < n; i++) {
+    const a = out[i], b = out[(i + 1) % n];
+    if ((b[0] - a[0]) * dirs[i][0] + (b[1] - a[1]) * dirs[i][1] <= 0) return null;
+  }
+  return out;
+}
+
+/** Shrink a footprint by `inset` metres, falling back to scaling toward the centroid for narrow shapes. */
 function insetCorners(corners: Corner[], inset: number): Corner[] {
+  const exact = offsetRing(corners, inset);
+  if (exact) return exact;
   const [cx, cz] = centroidOf(corners);
   let maxD = 1;
   for (const c of corners) maxD = Math.max(maxD, Math.hypot(c[0] - cx, c[1] - cz));
@@ -499,12 +547,31 @@ function insetCorners(corners: Corner[], inset: number): Corner[] {
   return corners.map((c) => [cx + (c[0] - cx) * k, cz + (c[1] - cz) * k]);
 }
 
-function edgeOutward(a: Corner, b: Corner, cx: number, cz: number): { nx: number; nz: number; len: number; tx: number; tz: number } {
+/** Wall frame with the normal pointing outside. `winding` (see windingOf) is required for footprints that may be concave. */
+function edgeOutward(a: Corner, b: Corner, cx: number, cz: number, winding = 0): { nx: number; nz: number; len: number; tx: number; tz: number } {
   const dx = b[0] - a[0], dz = b[1] - a[1];
   const len = Math.hypot(dx, dz) || 1;
   let nx = dz / len, nz = -dx / len;
-  if (nx * ((a[0] + b[0]) * 0.5 - cx) + nz * ((a[1] + b[1]) * 0.5 - cz) < 0) { nx = -nx; nz = -nz; }
+  const outside = winding || nx * ((a[0] + b[0]) * 0.5 - cx) + nz * ((a[1] + b[1]) * 0.5 - cz);
+  if (outside < 0) { nx = -nx; nz = -nz; }
   return { nx, nz, len, tx: dx / len, tz: dz / len };
+}
+
+/** How a building's walls are drawn; its parts inherit it so one tower reads as one building. */
+interface FacadeLook {
+  seed: number; style: number; wallCol: THREE.Color; gH: number; fH: number; bay: number;
+  roofCol: THREE.Color; mapped: RawLook;
+}
+
+const MATERIAL_STYLES: Record<string, number> = {
+  stone: FACADE_STYLES.STONE, brick: FACADE_STYLES.BRICK, glass: FACADE_STYLES.GLASS,
+  concrete: FACADE_STYLES.RIBBON, plaster: FACADE_STYLES.STUCCO, panel: FACADE_STYLES.TILE,
+};
+
+/** Curtain walls keep most of their glass tone: mapped colours there describe the tint, not a paint. */
+function tintFor(style: number, base: THREE.Color, hex: string): THREE.Color {
+  const c = mappedColour(hex);
+  return style === FACADE_STYLES.GLASS ? base.clone().lerp(c, 0.4) : c;
 }
 
 /** One straight wall segment of a tier, with the frame needed to hang facade details on it. */
@@ -517,8 +584,8 @@ interface WallEdge {
   u0: number;
 }
 
-function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, offsetBase = 0.025): WallEdge[] {
-  const [cx, cz] = centroidOf(corners);
+function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: THREE.Color, seed: number, style: number, gH: number, fH: number, bay: number, offsetBase = 0.025, courtyard = false): WallEdge[] {
+  const wind = windingOf(corners) * (courtyard ? -1 : 1);
   const n = corners.length;
   const edges: WallEdge[] = [];
   let u = 0;
@@ -527,11 +594,10 @@ function addWallTier(w: BGeo, corners: Corner[], y0: number, y1: number, col: TH
     // Order every wall so its u axis runs to the right as seen from outside (shop lettering must not mirror).
     {
       const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
-      const n0x = dz / len, n0z = -dx / len;
-      const mx = (a[0] + b[0]) * 0.5 - cx, mz = (a[1] + b[1]) * 0.5 - cz;
-      if (n0x * mx + n0z * mz > 0) { const t = a; a = b; b = t; }
+      if (len < 0.05) continue;
+      if (wind > 0) { const t = a; a = b; b = t; }
     }
-    const e = edgeOutward(a, b, cx, cz);
+    const e = edgeOutward(a, b, 0, 0, -1);
     if (e.len < 0.05) continue;
     const boff = offsetBase + (i % 3) * 0.008;
     const ctx = wallCtx(col, seed, style, gH, fH, bay, e.tx, e.tz);
@@ -612,8 +678,8 @@ function addFireEscape(w: BGeo, e: WallEdge, centre: number, levels: number[], f
 }
 
 /** Flat-roof parapet: outer face, coping, inner face and the recessed roof deck inside it. */
-function addParapet(w: BGeo, corners: Corner[], y: number, height: number, thick: number, wallCol: THREE.Color, deckCol: THREE.Color, seed: number): void {
-  const [cx, cz] = centroidOf(corners);
+function addParapet(w: BGeo, corners: Corner[], y: number, height: number, thick: number, wallCol: THREE.Color, seed: number): void {
+  const wind = windingOf(corners);
   const n = corners.length;
   const inner = insetCorners(corners, thick);
   const ctx = detailCtx(wallCol, seed, 4);
@@ -621,7 +687,7 @@ function addParapet(w: BGeo, corners: Corner[], y: number, height: number, thick
   for (let i = 0; i < n; i++) {
     const a = corners[i], b = corners[(i + 1) % n];
     const ai = inner[i], bi = inner[(i + 1) % n];
-    const e = edgeOutward(a, b, cx, cz);
+    const e = edgeOutward(a, b, 0, 0, wind);
     if (e.len < 0.05) continue;
     const o = 0.03;
     const ax = a[0] + e.nx * o, az = a[1] + e.nz * o, bx = b[0] + e.nx * o, bz = b[1] + e.nz * o;
@@ -632,31 +698,33 @@ function addParapet(w: BGeo, corners: Corner[], y: number, height: number, thick
     // inner face (faces the roof)
     w.quad({ x: ai[0], y, z: ai[1], u: 0, v: y }, { x: bi[0], y, z: bi[1], u: 0, v: y }, { x: bi[0], y: y + height, z: bi[1], u: 0, v: y + height }, { x: ai[0], y: y + height, z: ai[1], u: 0, v: y + height }, -e.nx, 0, -e.nz, ctx);
   }
-  addRoofCap(w, inner, y, deckCol, seed, 0);
 }
 
-function addRoofCap(w: BGeo, corners: Corner[], y: number, col: THREE.Color, seed: number, roofKind: number): void {
+/** Flat deck over a footprint, leaving courtyards open. `under` turns it into the soffit of a raised block. */
+function addRoofCap(w: BGeo, corners: Corner[], y: number, col: THREE.Color, seed: number, roofKind: number, courtyards: Corner[][] = [], under = false): void {
   const contour = corners.map((c) => new THREE.Vector2(c[0], c[1]));
+  const holes = courtyards.map((h) => h.map((c) => new THREE.Vector2(c[0], c[1])));
   let faces: number[][] = [];
-  try { faces = THREE.ShapeUtils.triangulateShape(contour, []); } catch { faces = []; }
+  try { faces = THREE.ShapeUtils.triangulateShape(contour, holes); } catch { faces = []; }
   if (!faces.length) for (let i = 1; i + 1 < corners.length; i++) faces.push([0, i, i + 1]);
   const ctx = roofCtx(col, seed, roofKind);
+  const all = [contour, ...holes].flat();
   for (const f of faces) {
-    const a = contour[f[0]], b = contour[f[1]], c = contour[f[2]];
-    w.tri({ x: a.x, y, z: a.y, u: 0, v: y }, { x: b.x, y, z: b.y, u: 0, v: y }, { x: c.x, y, z: c.y, u: 0, v: y }, 0, 1, 0, ctx);
+    const a = all[f[0]], b = all[f[1]], c = all[f[2]];
+    w.tri({ x: a.x, y, z: a.y, u: 0, v: y }, { x: b.x, y, z: b.y, u: 0, v: y }, { x: c.x, y, z: c.y, u: 0, v: y }, 0, under ? -1 : 1, 0, ctx);
   }
 }
 
 /** Sloped roof shell (mansard / hip / gable approximation) from footprint at y0 to inset footprint at y1. */
 function addHipRoof(w: BGeo, corners: Corner[], y0: number, y1: number, inset: number, col: THREE.Color, seed: number, roofKind: number): Corner[] {
   const top = insetCorners(corners, inset);
-  const [cx, cz] = centroidOf(corners);
+  const wind = windingOf(corners);
   const n = corners.length;
   const rise = y1 - y0;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     const a = corners[i], b = corners[j], a2 = top[i], b2 = top[j];
-    const e = edgeOutward(a, b, cx, cz);
+    const e = edgeOutward(a, b, 0, 0, wind);
     const slopeN = Math.hypot(rise, inset) || 1;
     const nx = (e.nx * rise) / slopeN, ny = inset / slopeN, nz = (e.nz * rise) / slopeN;
     const ctx = roofCtx(col, seed, roofKind);
@@ -673,12 +741,12 @@ function addHipRoof(w: BGeo, corners: Corner[], y0: number, y1: number, inset: n
 
 /** Thin projecting band around a footprint: front fascia + top ledge. */
 function addCornice(w: BGeo, corners: Corner[], y: number, out: number, thick: number, col: THREE.Color, seed: number, roofKind = 0): void {
-  const [cx, cz] = centroidOf(corners);
+  const wind = windingOf(corners);
   const n = corners.length;
   const ctx = roofCtx(col, seed, roofKind);
   for (let i = 0; i < n; i++) {
     const a = corners[i], b = corners[(i + 1) % n];
-    const e = edgeOutward(a, b, cx, cz);
+    const e = edgeOutward(a, b, 0, 0, wind);
     if (e.len < 0.1) continue;
     const ax = a[0] + e.nx * out, az = a[1] + e.nz * out;
     const bx = b[0] + e.nx * out, bz = b[1] + e.nz * out;
@@ -726,6 +794,98 @@ function addRoofBox(w: BGeo, cx: number, cz: number, sx: number, sz: number, y0:
     { x: corners[2][0], y: y1, z: corners[2][1], u: 0, v: y1 }, { x: corners[3][0], y: y1, z: corners[3][1], u: 0, v: y1 },
     0, 1, 0, ctx,
   );
+}
+
+/** The shape of a mapped roof between the eaves (y0) and the ridge or tip (y1). Flat roofs are handled by addRoofCap. */
+function addMappedRoof(w: BGeo, corners: Corner[], y0: number, y1: number, shape: string, col: THREE.Color, wall: BCtx, seed: number, look: RawLook = {}): void {
+  const rise = y1 - y0;
+  const [cx, cz] = centroidOf(corners);
+  const n = corners.length;
+  if (shape === 'hipped' || shape === 'mansard') {
+    let minD = Infinity;
+    const wind = windingOf(corners);
+    for (let i = 0; i < n; i++) {
+      const e = edgeOutward(corners[i], corners[(i + 1) % n], 0, 0, wind);
+      if (e.len > 2) minD = Math.min(minD, Math.abs((cx - corners[i][0]) * e.nx + (cz - corners[i][1]) * e.nz));
+    }
+    const inset = Math.max(0.3, Math.min(Number.isFinite(minD) ? minD * 0.92 : 2, shape === 'mansard' ? Math.max(0.6, rise * 0.45) : 99));
+    const top = addHipRoof(w, corners, y0, y1, inset, col, seed, 3);
+    addRoofCap(w, top, y1, col.clone().multiplyScalar(0.9), seed, 3);
+    return;
+  }
+  if (shape === 'pyramidal' || shape === 'cone' || shape === 'dome') {
+    const ctx = roofCtx(col, seed, 1);
+    const steps = shape === 'dome' ? 7 : 1;
+    const ring = (k: number) => {
+      const a = (k / steps) * Math.PI / 2, r = shape === 'dome' ? Math.cos(a) : 1 - k / steps, y = y0 + rise * (shape === 'dome' ? Math.sin(a) : k / steps);
+      return corners.map((c): BV => ({ x: cx + (c[0] - cx) * r, y, z: cz + (c[1] - cz) * r, u: 0, v: y }));
+    };
+    for (let k = 0; k < steps; k++) {
+      const lo = ring(k), hi = ring(k + 1);
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const mx = (lo[i].x + lo[j].x) / 2 - cx, mz = (lo[i].z + lo[j].z) / 2 - cz, r = Math.hypot(mx, mz) || 1;
+        const run = r - Math.hypot((hi[i].x + hi[j].x) / 2 - cx, (hi[i].z + hi[j].z) / 2 - cz), up = hi[i].y - lo[i].y, l = Math.hypot(run, up) || 1;
+        w.quad(lo[i], lo[j], hi[j], hi[i], (mx / r) * (up / l), run / l, (mz / r) * (up / l), ctx);
+      }
+    }
+    return;
+  }
+  // Gabled, round and lean-to roofs: a height profile across the building, straight along its longest wall.
+  let best = 0, ax = 1, az = 0;
+  for (let i = 0; i < n; i++) {
+    const a = corners[i], b = corners[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l > best) { best = l; ax = (b[0] - a[0]) / l; az = (b[1] - a[1]) / l; }
+  }
+  if (look.rd != null) { ax = Math.cos(look.rd * Math.PI / 180); az = Math.sin(look.rd * Math.PI / 180); }
+  else if (look.ra) [ax, az] = [-az, ax];
+  const across = (c: Corner) => (c[0] - cx) * -az + (c[1] - cz) * ax;
+  let lo = Infinity, hi = -Infinity;
+  for (const c of corners) { lo = Math.min(lo, across(c)); hi = Math.max(hi, across(c)); }
+  const span = Math.max(0.5, hi - lo);
+  const profile = (t: number) => y0 + rise * (shape === 'skillion' ? t : shape === 'round' ? Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)) : 1 - Math.abs(2 * t - 1));
+  const cuts = shape === 'skillion' ? [0, 1] : shape === 'round' ? [0, 0.07, 0.2, 0.35, 0.5, 0.65, 0.8, 0.93, 1] : [0, 0.5, 1];
+  const ctx = roofCtx(col, seed, 3);
+  const clip = (ring: Corner[], at: number, keep: 1 | -1): Corner[] => {
+    const out: Corner[] = [];
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length], da = (across(a) - at) * keep, db = (across(b) - at) * keep;
+      if (da >= 0) out.push(a);
+      if ((da > 0 && db < 0) || (da < 0 && db > 0)) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    return out;
+  };
+  const wind = windingOf(corners);
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const t0 = cuts[k], t1 = cuts[k + 1];
+    const piece = clip(clip(corners, lo + span * t0, 1), lo + span * t1, -1);
+    if (piece.length < 3) continue;
+    const slope = (profile(t1) - profile(t0)) / (span * (t1 - t0)), l = Math.hypot(1, slope);
+    const at = (c: Corner): BV => { const y = profile(t0) + slope * (across(c) - lo - span * t0); return { x: c[0], y, z: c[1], u: c[0] * ax + c[1] * az, v: y }; };
+    // Leaning tower faces are mapped as very steep roofs: they are facades, not roofing.
+    const face = Math.abs(slope) > 1.8 ? { ...wall, tx: ax, tz: az } : ctx;
+    let faces: number[][] = [];
+    try { faces = THREE.ShapeUtils.triangulateShape(piece.map((c) => new THREE.Vector2(c[0], c[1])), []); } catch { /* degenerate sliver */ }
+    for (const f of faces) w.tri(at(piece[f[0]]), at(piece[f[1]]), at(piece[f[2]]), (az * slope) / l, 1 / l, (-ax * slope) / l, face);
+    // Close the gable ends below the slope.
+    for (let i = 0; i < piece.length; i++) {
+      const a = piece[i], b = piece[(i + 1) % piece.length], e = edgeOutward(a, b, 0, 0, wind);
+      const onCut = (t: number) => t > 0 && t < 1 && Math.abs(across(a) - lo - span * t) < 0.02 && Math.abs(across(b) - lo - span * t) < 0.02;
+      if (e.len < 0.05 || onCut(t0) || onCut(t1)) continue;
+      // Window coordinates run along this wall, not along the ridge.
+      const along = (c: Corner): BV => ({ ...at(c), u: c[0] * e.tx + c[1] * e.tz });
+      const ta = along(a), tb = along(b);
+      if (ta.y - y0 < 0.03 && tb.y - y0 < 0.03) continue;
+      w.quad({ ...ta, y: y0, v: y0 }, { ...tb, y: y0, v: y0 }, tb, ta, e.nx, 0, e.nz, { ...wall, tx: e.tx, tz: e.tz });
+    }
+  }
+}
+
+/** A mapped colour softened to sit in the scene's light: no pure white, black or neon walls. */
+function mappedColour(hex: string): THREE.Color {
+  const c = C('#' + hex), hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  return c.setHSL(hsl.h, Math.min(0.62, hsl.s * 0.85), clamp(hsl.l, 0.05, 0.62));
 }
 
 /** Cylindrical rooftop water tank / vent stack. */
@@ -951,6 +1111,7 @@ export class CityScene {
     uShopD: { value: new THREE.Color('#2e3f5c') },
     uShopAtlas: { value: null as THREE.Texture | null },
     uShopGrid: { value: new THREE.Vector2(SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS) },
+    uShopSpan: { value: 1 },
     uCanyon: { value: new THREE.Color(0.2, 0.19, 0.18) },
     uCanyonAmt: { value: 0.85 },
     /** Lowest roofline and spread (metres) of the frontages mirrored in glass. */
@@ -958,6 +1119,11 @@ export class CityScene {
   };
   private readonly skylineUniforms = { uNight: { value: 0 }, uWinGlow: { value: 1 } };
   private shopAtlas: THREE.Texture | null = null;
+  private realSigns: ShopSignAtlas['cells'] = new Map();
+  /** Building blocks of the city: the shell is always drawn, the fine detail only near the camera. */
+  private readonly buildingChunks: { x: number; z: number; detail: THREE.Mesh }[] = [];
+  /** Distance in metres up to which facade detail is drawn. The renderer lowers it when it steps down a quality tier. */
+  detailRange = 420;
 
   /** Hand-modelled landmark layer (see src/game/landmarks). */
   landmarkBatch: LandmarkBatch | null = null;
@@ -984,10 +1150,12 @@ export class CityScene {
       const signs = this.arch.shopSigns;
       const keys = ['uShopA', 'uShopB', 'uShopC', 'uShopD'] as const;
       keys.forEach((k, i) => this.buildingUniforms[k].value.set(signs[i % Math.max(1, signs.length)] || '#5b5b5b'));
-      const atlas = makeShopSignAtlas(this.arch);
+      const atlas = makeShopSignAtlas(this.arch, this.commonBusinesses());
       if (atlas) {
-        this.shopAtlas = atlas;
-        this.buildingUniforms.uShopAtlas.value = atlas;
+        this.shopAtlas = atlas.texture;
+        this.realSigns = atlas.cells;
+        this.buildingUniforms.uShopAtlas.value = atlas.texture;
+        this.buildingUniforms.uShopSpan.value = atlas.span;
       } else {
         const blank = new THREE.DataTexture(new Uint8Array([200, 190, 170, 255]), 1, 1, THREE.RGBAFormat);
         blank.colorSpace = THREE.SRGBColorSpace;
@@ -1268,7 +1436,8 @@ export class CityScene {
 
     const cobbleCities = new Set(['paris', 'rome', 'london', 'cape-town', 'reykjavik']);
     const cityAllowsCobble = cobbleCities.has(world.raw.id) || (world.raw.id !== 'new-york' && world.raw.id !== 'tokyo' && world.raw.id !== 'singapore' && world.raw.id !== 'sydney');
-    const isCobbleRoad = (r: { cls: number; width: number; idx: number; hash: number }) => {
+    const isCobbleRoad = (r: { cls: number; width: number; idx: number; hash: number; cobbled?: boolean }) => {
+      if (r.cobbled != null) return r.cobbled;
       if (!cityAllowsCobble) return false;
       if (r.cls === 6 && r.width <= 9.5) return true;
       if (world.raw.id === 'paris' || world.raw.id === 'rome') return r.cls === 5 && r.width <= 8.6 && ((r.hash >>> 3) % 10) < 4;
@@ -1504,7 +1673,9 @@ export class CityScene {
       const start = -r.width / 2 + (r.parkR ? 2.3 : 0);
       const end = r.width / 2 - (r.parkL ? 2.3 : 0);
       const usable = Math.max(2.5, end - start);
-      const count = r.oneway ? Math.max(1, Math.floor(usable / 3.15)) : 2 * Math.max(1, Math.floor(usable / 6.25));
+      // Mapped lane counts often include the parking lanes, so only trust them when the lanes come out a sensible width.
+      const mappedLanes = r.lanes > 0 && usable / r.lanes > 2.5 && usable / r.lanes < 4.6 && (r.oneway || r.lanes % 2 === 0);
+      const count = mappedLanes ? r.lanes : r.oneway ? Math.max(1, Math.floor(usable / 3.15)) : 2 * Math.max(1, Math.floor(usable / 6.25));
       const lanes = { start, width: usable / count };
       if (cob) {
         addRibbon(r.pts, r.width, { pos: cobblePos, uv: cobbleUv, uvScale: 2.8, y }, 0.5);
@@ -1556,10 +1727,35 @@ export class CityScene {
       };
       // Close junction nodes would paint several crossings on top of one another at different angles.
       const painted: [number, number][] = [];
+      // Mapped crossings first, painted exactly where they are; junctions the map leaves blank get the usual layout.
+      const mapped = world.raw.props?.crossings ?? [];
+      for (let i = 0; i + 2 < mapped.length; i += 3) {
+        const x = mapped[i], z = mapped[i + 1];
+        const at = world.roadFrame(x, z);
+        if (!at || at.road.cls > 6 || isCobbleRoad(at.road) || at.road.width < 4) continue;
+        if (painted.some(([px, pz]) => (px - at.x) ** 2 + (pz - at.y) ** 2 < 3.4 ** 2)) continue;
+        painted.push([at.x, at.y]);
+        const { dx, dy: dz } = at, y = roadY(at.road.cls) + 0.011;
+        if (mapped[i + 2] === 1) {
+          for (const k of [-1.45, 1.45]) markQuad(at.x + dx * k, at.y + dz * k, dx, dz, 0.15, at.road.width / 2 - 0.3, y);
+          continue;
+        }
+        const step = 0.92, count = Math.max(2, Math.min(24, Math.floor((at.road.width - 0.7) / step)));
+        for (let k = 0; k < count; k++) {
+          const lat = (k - (count - 1) / 2) * step;
+          markQuad(at.x - dz * lat, at.y + dx * lat, dx, dz, 1.42, 0.23, y);
+        }
+      }
+      const mappedCount = painted.length;
+      const hasMapped = (x: number, z: number): boolean => {
+        for (let i = 0; i < mappedCount; i++) if ((painted[i][0] - x) ** 2 + (painted[i][1] - z) ** 2 < 24 ** 2) return true;
+        return false;
+      };
       for (let u = 0; u < world.nodeX.length; u++) {
         if (world.nodeComp[u] !== world.mainComp) continue;
         const adj = world.adj[u];
         if (!adj || adj.length < 3) continue;
+        const surveyed = hasMapped(world.nodeX[u], world.nodeY[u]);
         for (const e of adj) {
           // Paint this junction's end only. A bend at the other end may
           // have a lower node ID and will never visit this branch.
@@ -1584,17 +1780,25 @@ export class CityScene {
           const ccz = uz + dz * dist;
           const usable = Math.min(e.w - 0.9, 13.5);
           if (usable < 2.4) continue;
-          if (painted.some(([x, z]) => (x - ccx) ** 2 + (z - ccz) ** 2 < 5.5 ** 2)) continue;
-          painted.push([ccx, ccz]);
+          // At a surveyed junction only the stop bar is added, behind a crossing that really exists on this arm.
+          let stopD = dist + 2.15;
+          if (surveyed) {
+            const own = painted.slice(0, mappedCount).map(([x, z]) => [(x - ux) * dx + (z - uz) * dz, Math.abs((x - ux) * px + (z - uz) * pz)])
+              .find(([along, off]) => along > 2 && along < 26 && off < e.w / 2);
+            if (!own) continue;
+            stopD = own[0] + 2.15;
+          } else {
+            if (painted.some(([x, z]) => (x - ccx) ** 2 + (z - ccz) ** 2 < 5.5 ** 2)) continue;
+            painted.push([ccx, ccz]);
+          }
           const step = 0.92;
           const count = Math.max(2, Math.min(16, Math.floor(usable / step)));
           const y = roadY(e.cls) + 0.011;
-          for (let k = 0; k < count; k++) {
+          for (let k = 0; k < count && !surveyed; k++) {
             const lat = (k - (count - 1) / 2) * step;
             markQuad(ccx + px * lat, ccz + pz * lat, dx, dz, 1.42, 0.23, y);
           }
           // Stop bar just before the crossing (2 m further from the junction).
-          const stopD = dist + 2.15;
           // Only approaching traffic stops. Express both parking strips in
           // the directed edge's frame, even when it reverses the OSM way.
           if (stopD + .6 < limit && e.oneway <= 0) {
@@ -1797,7 +2001,24 @@ export class CityScene {
   private buildBuildings(): void {
     const world = this.world;
     const arch = this.arch;
-    const w = new BGeo();
+    // One mesh pair per city block of 260 m, so off-screen streets and distant facade detail cost nothing.
+    const CHUNK = 260;
+    const chunks = new Map<string, { shell: BGeo; detail: BGeo; x: number; z: number }>();
+    const chunkAt = (x: number, z: number) => {
+      const ix = Math.floor(x / CHUNK), iz = Math.floor(z / CHUNK), key = `${ix},${iz}`;
+      let c = chunks.get(key);
+      if (!c) { c = { shell: new BGeo(), detail: new BGeo(), x: (ix + 0.5) * CHUNK, z: (iz + 0.5) * CHUNK }; chunks.set(key, c); }
+      return c;
+    };
+    const parts = world.raw.parts ?? [];
+    /** Tallest part of each building, so a tower's podium gets the tower's style. */
+    const partTop = new Map<number, number>();
+    const siblings = new Map<number, typeof parts>();
+    for (const p of parts) if (p.b != null) (siblings.get(p.b) ?? siblings.set(p.b, []).get(p.b)!).push(p);
+    for (const p of parts) if (p.b != null) partTop.set(p.b, Math.max(partTop.get(p.b) ?? 0, p.h));
+    const hidden = new Set<number>();
+    const looks = new Map<number, FacadeLook>();
+    const shopWalls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[] = [];
     const accent = world.missions.map((m) => ({ x: m.x, y: m.y }));
     const seedBase = this.seed;
     const square = this.resolvedLandmarks.find(l => l.def.id === 'times-square');
@@ -1806,6 +2027,70 @@ export class CityScene {
     const facesStreet = (e: WallEdge): boolean => {
       const mx = e.ox + e.tx * e.len * 0.5, mz = e.oz + e.tz * e.len * 0.5;
       return world.isInsideAnyRoad(mx + e.nx * 5, mz + e.nz * 5, 0.3) || world.isInsideAnyRoad(mx + e.nx * 8.5, mz + e.nz * 8.5, 0.3);
+    };
+
+    const wrapLed = (baseEdges: WallEdge[], cx: number, cz: number, h: number, seed: number): void => {
+      // Wrap the block at the real facade planes, below any tower setback.
+      if (square && h > 11 && Math.hypot(cx - square.x, cz - square.y) < 145) {
+        for (const e of baseEdges) {
+          const x = e.ox + e.tx * e.len / 2, z = e.oz + e.tz * e.len / 2;
+          const dx = square.x - x, dz = square.y - z;
+          if (e.len < 3 || Math.hypot(dx, dz) > 108 || dx * e.nx + dz * e.nz < -6) continue;
+          if (!facesStreet(e) && !world.isInsideAnyRoad(x + e.nx * 14, z + e.nz * 14, 1)) continue;
+          this.landmarkBatch?.ledWall(x, z, Math.atan2(e.nx, e.nz), e.len, Math.min(36, h * .78), seed);
+        }
+      }
+    };
+    const dressStreet = (dw: BGeo, baseEdges: WallEdge[], look: Omit<FacadeLook, 'roofCol' | 'mapped'>, h: number, { r2, r3 }: { r2: number; r3: number }): void => {
+      const { seed, style, wallCol, gH, fH, bay } = look;
+      // ---- Street-level and facade detail: sign fascias, awnings, balconies, fire escapes ----
+      if (this.detail !== 'low' && h >= 5) {
+        const streetEdges = baseEdges.filter((e) => e.len >= 3.2 && facesStreet(e));
+        if (streetEdges.length) {
+          for (const e of streetEdges) shopWalls.push({ e, gH, dw, seed, taken: [] });
+          const qSeed = Math.floor(seed * 16 + 0.5) / 16;
+          const hasShops = style !== FACADE_STYLES.GLASS && h >= gH;
+          const cellW = Math.max(3.3, bay * 1.38);
+          const signBandH = clamp((0.92 * cellW) / 6, 0.085 * gH, 0.2 * gH);
+          const signY0 = 0.915 * gH - signBandH;
+          const fasciaCtx = detailCtx(C('#23272b'), seed, 3);
+          const ironCtx = detailCtx(C('#1c1f22'), seed, 5);
+          const railCtx = detailCtx(C('#1c1f22'), seed, 8);
+          for (const e of streetEdges) {
+            if (hasShops) {
+              // A shallow signboard box; its front face is shaded as wall so the shop names land on it.
+              addWallBox(dw, e, 0.02, e.len - 0.02, signY0, 0.915 * gH, 0.02, 0.12, fasciaCtx, wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
+              const k0 = Math.ceil((e.u0 + 0.2) / cellW + qSeed * 0.37), k1 = Math.floor((e.u0 + e.len - 0.2) / cellW + qSeed * 0.37);
+              for (let k = k0; k <= k1; k++) {
+                if (rand(seed * 3.3 + k * 17.7 + 0.5) > 0.42) continue;
+                const s0 = (k - qSeed * 0.37) * cellW - e.u0 + cellW * 0.07, s1 = s0 + cellW * 0.86;
+                if (s0 < 0.1 || s1 > e.len - 0.1) continue;
+                const ac = C(arch.shopSigns[Math.floor(rand(seed * 1.9 + k * 5.1 + 0.3) * arch.shopSigns.length) % arch.shopSigns.length]);
+                addAwning(dw, e, s0, s1, gH * 0.715, 0.4 + rand(seed * 0.9 + k * 2.3) * 0.12, 1.15 + rand(seed * 0.7 + k * 9.1) * 0.35, detailCtx(ac, seed + k, 1));
+              }
+            }
+            if (arch.balconies && style === FACADE_STYLES.STONE && h >= gH + fH * 4.6 && e.len >= 5) {
+              const slabCtx = detailCtx(wallCol.clone().multiplyScalar(1.03), seed, 4);
+              for (const cy of [1, 4]) {
+                const yF = gH + cy * fH;
+                addWallBox(dw, e, 0.3, e.len - 0.3, yF - 0.15, yF, 0.02, 0.8, slabCtx);
+                // Railing: front and back faces so it reads from both sides.
+                dw.quad(wallPoint(e, 0.3, yF, 0.76, [0.3, 0]), wallPoint(e, e.len - 0.3, yF, 0.76, [e.len - 0.3, 0]), wallPoint(e, e.len - 0.3, yF + 0.95, 0.76, [e.len - 0.3, 1]), wallPoint(e, 0.3, yF + 0.95, 0.76, [0.3, 1]), e.nx, 0, e.nz, railCtx);
+                dw.quad(wallPoint(e, 0.3, yF, 0.755, [0.3, 0]), wallPoint(e, e.len - 0.3, yF, 0.755, [e.len - 0.3, 0]), wallPoint(e, e.len - 0.3, yF + 0.95, 0.755, [e.len - 0.3, 1]), wallPoint(e, 0.3, yF + 0.95, 0.755, [0.3, 1]), -e.nx, 0, -e.nz, railCtx);
+              }
+            }
+          }
+          // Iron fire escapes on older walk-ups.
+          const fireEscapeCity = arch.id === 'new-york' || arch.id === 'london';
+          if (this.detail === 'high' && fireEscapeCity && (style === FACADE_STYLES.BRICK || style === FACADE_STYLES.DARK_BRICK || style === FACADE_STYLES.STONE) && h > 12 && h < 36 && r2 < (arch.id === 'new-york' ? 0.6 : 0.3)) {
+            let best = streetEdges[0];
+            for (const e of streetEdges) if (e.len > best.len) best = e;
+            const levels: number[] = [];
+            for (let cy = 1; gH + cy * fH < h - 1.4; cy++) levels.push(gH + cy * fH + 0.02);
+            if (best.len >= 4.4 && levels.length >= 2) addFireEscape(dw, best, best.len * (0.36 + r3 * 0.28), levels, fH, ironCtx);
+          }
+        }
+      }
     };
 
     for (const b of world.buildings) {
@@ -1823,29 +2108,34 @@ export class CityScene {
         // landmark relations (e.g. NYC's 494 x 732 m "Grand Central Terminal" polygon whose centroid lies far away).
         if (ex * ex + ey * ey <= 1 || (z.onlyLandmark && pointInPoly(z.x, z.y, b.pts))) { hideForLandmark = true; break; }
       }
-      if (hideForLandmark) continue;
+      if (hideForLandmark) { hidden.add(b.idx); continue; }
+      const { shell: w, detail: dw } = chunkAt(b.cx, b.cy);
       const isAccent = b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14);
       const [cx, cz] = centroidOf(corners);
       const bw = b.maxX - b.minX, bd = b.maxY - b.minY;
       const minDim = Math.max(3, Math.min(bw, bd));
-      let h = b.h ?? 10;
-      h = clamp(isAccent ? Math.max(h, 12) : h, 3.4, 210);
+      const h = clamp(isAccent ? Math.max(b.h, 12) : b.h, 2.4, 900);
+      const styleH = Math.max(h, partTop.get(b.idx) ?? 0);
       // Small integer seeds survive the float32 trip to the shader exactly, so CPU and GPU agree on per-shop randomness.
       const seed = (b.idx * 17 + 3 + seedBase) % 1024;
       const r1 = rand(seed * 0.13 + 1.7);
       const r2 = rand(seed * 0.29 + 9.3);
       const r3 = rand(seed * 0.47 + 4.1);
-      let style = pickFacadeStyle(arch, h, b.area, r1);
+      let style = pickFacadeStyle(arch, styleH, b.area, r1);
       if (isAccent) style = h >= 34 ? FACADE_STYLES.STONE : style === FACADE_STYLES.GLASS ? FACADE_STYLES.STONE : style;
       if (b.area < 45 && h > 35) style = FACADE_STYLES.STUCCO; // skinny towers look wrong
       if (arch.id === 'paris' && h < 34 && r2 < 0.9) style = FACADE_STYLES.STONE;
       if (arch.id === 'rome' && h < 30 && r3 < 0.82) style = (r1 < 0.55 ? FACADE_STYLES.STUCCO : FACADE_STYLES.STONE);
 
-      // Wall / roof colours from the city palette.
+      const material = MATERIAL_STYLES[WALL_MATERIALS[b.look.mt ?? -1]];
+      if (material != null) style = material === FACADE_STYLES.RIBBON && styleH < 20 ? FACADE_STYLES.STUCCO : material;
+
+      // Wall / roof colours: mapped where known, otherwise from the city palette.
       const walls = styleWallPalette(arch, style);
       const hex = walls[Math.floor(r3 * walls.length) % walls.length];
       const wallCol = C(hex).offsetHSL((r2 - 0.5) * 0.012, (r1 - 0.5) * 0.04, (r3 - 0.5) * 0.06);
       if (isAccent) wallCol.lerp(C('#d8be98'), 0.42);
+      if (b.look.c) wallCol.copy(tintFor(style, wallCol, b.look.c));
 
       // Detailed dimensional rhythm passed to the facade shader.
       const styleDefs: Record<number, { fH: number; bay: number }> = {
@@ -1864,17 +2154,24 @@ export class CityScene {
       const bay = sd.bay * (0.94 + r3 * 0.13);
 
       // Roof material kind: 0 flat/tar, 1 metal/zinc, 2 clay tile, 3 slate.
+      looks.set(b.idx, { seed, style, wallCol, gH, fH, bay, roofCol: C(arch.roofs.flat[Math.floor(r1 * arch.roofs.flat.length) % arch.roofs.flat.length]), mapped: b.look });
+      if (b.outlineOnly) continue;
+      const roofShape = ROOF_SHAPES[b.look.r ?? -1];
+      const courtyards = (b.look.i ?? []).map(cornersFromFlat);
       const flatRoofHex = arch.roofs.flat[Math.floor(r1 * arch.roofs.flat.length) % arch.roofs.flat.length];
       const zincHex = arch.roofs.zinc[Math.floor(r3 * arch.roofs.zinc.length) % arch.roofs.zinc.length];
       const tileHex = arch.roofs.tile[Math.floor(r2 * arch.roofs.tile.length) % arch.roofs.tile.length];
       const metalHex = arch.roofs.metal[Math.floor(r3 * arch.roofs.metal.length) % arch.roofs.metal.length];
       const slateHex = arch.roofs.slate[Math.floor(r1 * arch.roofs.slate.length) % arch.roofs.slate.length];
 
-      const hasMansard = style === FACADE_STYLES.STONE && h > 8.5 && h < 34 && r2 < arch.mansard;
-      const hasTileRoof = style === FACADE_STYLES.STUCCO && h > 5.5 && h < 27 && r1 < arch.tileRoof && b.area > 70;
-      const hasMetalRoof = style === FACADE_STYLES.CORRUGATED && h > 4.5 && h < 24 && r2 < arch.metalRoof && b.area > 55;
-      const hasSlateRoof = (style === FACADE_STYLES.BRICK || style === FACADE_STYLES.STONE) && !hasMansard && h > 7 && h < 30 && r3 < arch.slateRoof && b.area > 90;
-      const isTower = h >= 48 && style !== FACADE_STYLES.STONE || (isAccent && h >= 44);
+      const guess = roofShape === undefined && !courtyards.length;
+      const mappedRoof = roofShape !== undefined && roofShape !== 'flat' && !courtyards.length;
+      const hasMansard = guess && style === FACADE_STYLES.STONE && h > 8.5 && h < 34 && r2 < arch.mansard;
+      const hasTileRoof = guess && style === FACADE_STYLES.STUCCO && h > 5.5 && h < 27 && r1 < arch.tileRoof && b.area > 70;
+      const hasMetalRoof = guess && style === FACADE_STYLES.CORRUGATED && h > 4.5 && h < 24 && r2 < arch.metalRoof && b.area > 55;
+      const hasSlateRoof = guess && (style === FACADE_STYLES.BRICK || style === FACADE_STYLES.STONE) && !hasMansard && h > 7 && h < 30 && r3 < arch.slateRoof && b.area > 90;
+      // Setbacks are invented, so they are only used where the map does not describe real ones.
+      const isTower = !parts.length && (h >= 48 && style !== FACADE_STYLES.STONE || (isAccent && h >= 44));
       const isGlass = style === FACADE_STYLES.GLASS;
 
       let tierTopY = 0;
@@ -1905,10 +2202,16 @@ export class CityScene {
           if (!baseEdges.length) baseEdges = es;
         }
         tierTopY = h;
+      } else if (mappedRoof) {
+        const rise = clamp(b.look.rh ?? Math.min(minDim * 0.32, h * 0.35), 0.6, h * 0.7);
+        baseEdges = addWallTier(w, corners, 0, h - rise, wallCol, seed, style, gH, fH, bay);
+        addCornice(dw, corners, h - rise, 0.16, 0.2, wallCol.clone().multiplyScalar(1.05), seed, 0);
+        addMappedRoof(w, corners, h - rise, h, roofShape, b.look.rc ? mappedColour(b.look.rc) : C(slateHex), wallCtx(wallCol, seed, style, gH, fH, bay), seed, b.look);
+        tierTopY = h;
       } else if (hasMansard) {
         baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
         // Cornice below the zinc mansard.
-        addCornice(w, corners, h, 0.26, 0.28, wallCol.clone().multiplyScalar(1.06), seed, 0);
+        addCornice(dw, corners, h, 0.26, 0.28, wallCol.clone().multiplyScalar(1.06), seed, 0);
         const mH = clamp(2.2 + r1 * 1.1, 2.2, 3.3);
         const insetM = clamp(minDim * 0.055 + 0.35, 0.55, 1.25);
         const top = addHipRoof(w, corners, h, h + mH, insetM, C(zincHex), seed, 1);
@@ -1925,12 +2228,12 @@ export class CityScene {
             const t = count === 1 ? 0.5 : k === 0 ? 0.3 : 0.7;
             const px = a[0] + (b2[0] - a[0]) * t - e.nx * insetM * 0.42;
             const pz = a[1] + (b2[1] - a[1]) * t - e.nz * insetM * 0.42;
-            addRoofBox(w, px, pz, 1.05, 1.15, h + mH * 0.28, h + mH * 0.86, C('#8d98a0'), seed + i, 1, Math.atan2(e.tz, e.tx));
+            addRoofBox(dw, px, pz, 1.05, 1.15, h + mH * 0.28, h + mH * 0.86, C('#8d98a0'), seed + i, 1, Math.atan2(e.tz, e.tx));
           }
         }
       } else if (hasTileRoof) {
         baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
-        addCornice(w, corners, h, 0.18, 0.2, wallCol.clone().multiplyScalar(1.06), seed, 0);
+        addCornice(dw, corners, h, 0.18, 0.2, wallCol.clone().multiplyScalar(1.06), seed, 0);
         const roofH = clamp(minDim * 0.14, 1.15, 2.5) * (0.85 + r2 * 0.35);
         const inset = clamp(minDim * 0.22, 1.1, 2.7);
         const top = addHipRoof(w, corners, h, h + roofH, inset, C(tileHex), seed, 2);
@@ -1939,7 +2242,7 @@ export class CityScene {
         topCorners = top;
       } else if (hasMetalRoof) {
         baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
-        addCornice(w, corners, h, 0.14, 0.18, C(metalHex).multiplyScalar(0.8), seed, 1);
+        addCornice(dw, corners, h, 0.14, 0.18, C(metalHex).multiplyScalar(0.8), seed, 1);
         const roofH = clamp(minDim * 0.16, 1.1, 2.3) * (0.85 + r1 * 0.3);
         const inset = clamp(minDim * 0.3, 1.0, 2.4);
         const top = addHipRoof(w, corners, h, h + roofH, inset, C(metalHex), seed, 1);
@@ -1948,7 +2251,7 @@ export class CityScene {
         topCorners = top;
       } else if (hasSlateRoof) {
         baseEdges = addWallTier(w, corners, 0, h, wallCol, seed, style, gH, fH, bay);
-        addCornice(w, corners, h, 0.22, 0.24, wallCol.clone().multiplyScalar(1.06), seed, 0);
+        addCornice(dw, corners, h, 0.22, 0.24, wallCol.clone().multiplyScalar(1.06), seed, 0);
         const roofH = clamp(minDim * 0.15, 1.2, 2.4) * (0.85 + r3 * 0.3);
         const inset = clamp(minDim * 0.24, 1.0, 2.5);
         const top = addHipRoof(w, corners, h, h + roofH, inset, C(slateHex), seed, 3);
@@ -1961,84 +2264,30 @@ export class CityScene {
         topCorners = corners;
         // Classical string course above the shopfronts, then crown cornice or dark metal cap.
         if (h > gH + 2.6 && (style === FACADE_STYLES.STONE || style === FACADE_STYLES.BRICK || style === FACADE_STYLES.STUCCO || style === FACADE_STYLES.DARK_BRICK)) {
-          addCornice(w, corners, gH + 0.1, 0.085, 0.13, wallCol.clone().multiplyScalar(1.04), seed, 0);
+          addCornice(dw, corners, gH + 0.1, 0.085, 0.13, wallCol.clone().multiplyScalar(1.04), seed, 0);
         }
         if (isGlass || style === FACADE_STYLES.RIBBON || style === FACADE_STYLES.TILE) {
-          addCornice(w, corners, h, 0.14, 0.34, C(isGlass ? '#515c66' : '#6f7274'), seed, 0);
+          addCornice(dw, corners, h, 0.14, 0.34, C(isGlass ? '#515c66' : '#6f7274'), seed, 0);
         } else {
           const fascia = style === FACADE_STYLES.CORRUGATED ? wallCol.clone().multiplyScalar(0.86) : wallCol.clone().multiplyScalar(1.07);
-          addCornice(w, corners, h, style === FACADE_STYLES.DARK_BRICK ? 0.2 : 0.24, 0.26, fascia, seed, 0);
+          addCornice(dw, corners, h, style === FACADE_STYLES.DARK_BRICK ? 0.2 : 0.24, 0.26, fascia, seed, 0);
         }
       }
 
       // Roof cap + rooftop life.
       const topY = tierTopY;
-      const topIsFlat = !(hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
-      const flatCol = C(flatRoofHex);
+      const topIsFlat = !(mappedRoof || hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
+      const flatCol = b.look.rc ? mappedColour(b.look.rc) : C(flatRoofHex);
+      for (const yard of courtyards) addWallTier(w, yard, 0, h, wallCol, seed, style, 0.01, fH, bay, 0.025, true);
       if (topIsFlat) {
         // Real flat roofs are ringed by a parapet; the deck sits a little below the coping.
         const modern = isGlass || style === FACADE_STYLES.RIBBON || style === FACADE_STYLES.TILE;
-        addParapet(w, topCorners, topY, modern ? 1.3 + r2 * 0.5 : 0.75 + r3 * 0.6, 0.32, wallCol.clone().multiplyScalar(0.97), flatCol, seed);
+        addRoofCap(w, topCorners, topY, flatCol, seed, 0, courtyards);
+        addParapet(dw, topCorners, topY, modern ? 1.3 + r2 * 0.5 : 0.75 + r3 * 0.6, 0.32, wallCol.clone().multiplyScalar(0.97), seed);
       }
 
-      // Wrap the block at the real facade planes, below any tower setback.
-      if (square && h > 11 && Math.hypot(cx - square.x, cz - square.y) < 145) {
-        for (const e of baseEdges) {
-          const x = e.ox + e.tx * e.len / 2, z = e.oz + e.tz * e.len / 2;
-          const dx = square.x - x, dz = square.y - z;
-          if (e.len < 3 || Math.hypot(dx, dz) > 108 || dx * e.nx + dz * e.nz < -6) continue;
-          if (!facesStreet(e) && !world.isInsideAnyRoad(x + e.nx * 14, z + e.nz * 14, 1)) continue;
-          this.landmarkBatch?.ledWall(x, z, Math.atan2(e.nx, e.nz), e.len, Math.min(36, h * .78), seed);
-        }
-      }
-
-      // ---- Street-level and facade detail: sign fascias, awnings, balconies, fire escapes ----
-      if (this.detail !== 'low' && h >= 5) {
-        const streetEdges = baseEdges.filter((e) => e.len >= 3.2 && facesStreet(e));
-        if (streetEdges.length) {
-          const qSeed = Math.floor(seed * 16 + 0.5) / 16;
-          const hasShops = style !== FACADE_STYLES.GLASS && h >= gH;
-          const cellW = Math.max(3.3, bay * 1.38);
-          const signBandH = clamp((0.92 * cellW) / 6, 0.085 * gH, 0.2 * gH);
-          const signY0 = 0.915 * gH - signBandH;
-          const fasciaCtx = detailCtx(C('#23272b'), seed, 3);
-          const ironCtx = detailCtx(C('#1c1f22'), seed, 5);
-          const railCtx = detailCtx(C('#1c1f22'), seed, 8);
-          for (const e of streetEdges) {
-            if (hasShops) {
-              // A shallow signboard box; its front face is shaded as wall so the shop names land on it.
-              addWallBox(w, e, 0.02, e.len - 0.02, signY0, 0.915 * gH, 0.02, 0.12, fasciaCtx, wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
-              const k0 = Math.ceil((e.u0 + 0.2) / cellW + qSeed * 0.37), k1 = Math.floor((e.u0 + e.len - 0.2) / cellW + qSeed * 0.37);
-              for (let k = k0; k <= k1; k++) {
-                if (rand(seed * 3.3 + k * 17.7 + 0.5) > 0.42) continue;
-                const s0 = (k - qSeed * 0.37) * cellW - e.u0 + cellW * 0.07, s1 = s0 + cellW * 0.86;
-                if (s0 < 0.1 || s1 > e.len - 0.1) continue;
-                const ac = C(arch.shopSigns[Math.floor(rand(seed * 1.9 + k * 5.1 + 0.3) * arch.shopSigns.length) % arch.shopSigns.length]);
-                addAwning(w, e, s0, s1, gH * 0.715, 0.4 + rand(seed * 0.9 + k * 2.3) * 0.12, 1.15 + rand(seed * 0.7 + k * 9.1) * 0.35, detailCtx(ac, seed + k, 1));
-              }
-            }
-            if (arch.balconies && style === FACADE_STYLES.STONE && h >= gH + fH * 4.6 && e.len >= 5) {
-              const slabCtx = detailCtx(wallCol.clone().multiplyScalar(1.03), seed, 4);
-              for (const cy of [1, 4]) {
-                const yF = gH + cy * fH;
-                addWallBox(w, e, 0.3, e.len - 0.3, yF - 0.15, yF, 0.02, 0.8, slabCtx);
-                // Railing: front and back faces so it reads from both sides.
-                w.quad(wallPoint(e, 0.3, yF, 0.76, [0.3, 0]), wallPoint(e, e.len - 0.3, yF, 0.76, [e.len - 0.3, 0]), wallPoint(e, e.len - 0.3, yF + 0.95, 0.76, [e.len - 0.3, 1]), wallPoint(e, 0.3, yF + 0.95, 0.76, [0.3, 1]), e.nx, 0, e.nz, railCtx);
-                w.quad(wallPoint(e, 0.3, yF, 0.755, [0.3, 0]), wallPoint(e, e.len - 0.3, yF, 0.755, [e.len - 0.3, 0]), wallPoint(e, e.len - 0.3, yF + 0.95, 0.755, [e.len - 0.3, 1]), wallPoint(e, 0.3, yF + 0.95, 0.755, [0.3, 1]), -e.nx, 0, -e.nz, railCtx);
-              }
-            }
-          }
-          // Iron fire escapes on older walk-ups.
-          const fireEscapeCity = arch.id === 'new-york' || arch.id === 'london';
-          if (this.detail === 'high' && fireEscapeCity && (style === FACADE_STYLES.BRICK || style === FACADE_STYLES.DARK_BRICK || style === FACADE_STYLES.STONE) && h > 12 && h < 36 && r2 < (arch.id === 'new-york' ? 0.6 : 0.3)) {
-            let best = streetEdges[0];
-            for (const e of streetEdges) if (e.len > best.len) best = e;
-            const levels: number[] = [];
-            for (let cy = 1; gH + cy * fH < h - 1.4; cy++) levels.push(gH + cy * fH + 0.02);
-            if (best.len >= 4.4 && levels.length >= 2) addFireEscape(w, best, best.len * (0.36 + r3 * 0.28), levels, fH, ironCtx);
-          }
-        }
-      }
+      wrapLed(baseEdges, cx, cz, h, seed);
+      dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay }, h, { r2, r3 });
 
       // Mechanical plant / penthouses / antennas / water tanks / landmark crowns.
       const [tcx, tcz] = centroidOf(topCorners);
@@ -2049,11 +2298,11 @@ export class CityScene {
         // Crown + spire for landmark high-rises; warm stone lantern for lower landmarks.
         if (topIsFlat) {
           const crownH = h >= 60 ? 7.5 : 4.2;
-          addRoofBox(w, tcx, tcz, Math.min(7.5, topBw * 0.46), Math.min(7.5, topBd * 0.46), topY, topY + crownH, wallCol.clone().multiplyScalar(0.96), seed, 0);
-          addRoofBox(w, tcx, tcz, Math.min(4.6, topBw * 0.3), Math.min(4.6, topBd * 0.3), topY + crownH, topY + crownH + crownH * 0.55, wallCol.clone().multiplyScalar(1.04), seed, 0);
+          addRoofBox(dw, tcx, tcz, Math.min(7.5, topBw * 0.46), Math.min(7.5, topBd * 0.46), topY, topY + crownH, wallCol.clone().multiplyScalar(0.96), seed, 0);
+          addRoofBox(dw, tcx, tcz, Math.min(4.6, topBw * 0.3), Math.min(4.6, topBd * 0.3), topY + crownH, topY + crownH + crownH * 0.55, wallCol.clone().multiplyScalar(1.04), seed, 0);
           if (h >= 50) {
             const spH = clamp(8 + h * 0.1, 10, 26);
-            addRoofBox(w, tcx, tcz, 0.72, 0.72, topY + crownH * 1.55, topY + crownH * 1.55 + spH, metalA, seed, 0, Math.PI / 4);
+            addRoofBox(dw, tcx, tcz, 0.72, 0.72, topY + crownH * 1.55, topY + crownH * 1.55 + spH, metalA, seed, 0, Math.PI / 4);
           }
         }
       } else if (topIsFlat) {
@@ -2066,15 +2315,15 @@ export class CityScene {
           const sx = 1.4 + rand(b.idx * 7 + k * 11 + 1) * 2.6;
           const sz = 1.2 + rand(b.idx * 19 + k * 13 + 3) * 2.2;
           const bh = 0.8 + rand(b.idx * 23 + k * 17 + 9) * 1.7 + (h > 45 ? 1.0 : 0);
-          addRoofBox(w, rx, rz, sx, sz, topY, topY + bh, k % 2 ? metalA : metalB, seed + k, 0, r1 * 0.7);
+          addRoofBox(dw, rx, rz, sx, sz, topY, topY + bh, k % 2 ? metalA : metalB, seed + k, 0, r1 * 0.7);
           placed++;
         }
         if (h > 42 && b.area > 340) {
           const ph = h > 95 ? 5.0 : 3.1;
-          addRoofBox(w, tcx, tcz, Math.max(2, Math.min(topBw * 0.3, 7.0)), Math.max(2, Math.min(topBd * 0.3, 7.0)), topY, topY + ph, metalC, seed, 0, r2 * 0.5);
+          addRoofBox(dw, tcx, tcz, Math.max(2, Math.min(topBw * 0.3, 7.0)), Math.max(2, Math.min(topBd * 0.3, 7.0)), topY, topY + ph, metalC, seed, 0, r2 * 0.5);
           if (r3 > 0.32) {
             const sp = 4.5 + rand(b.idx * 43 + 7) * (h > 90 ? 12 : 6);
-            addRoofBox(w, tcx, tcz, 0.28, 0.28, topY + ph, topY + ph + sp, metalB, seed, 0, 0);
+            addRoofBox(dw, tcx, tcz, 0.28, 0.28, topY + ph, topY + ph + sp, metalB, seed, 0, 0);
           }
         }
         // Classic wooden water tanks on older New York / London rooftops.
@@ -2083,11 +2332,11 @@ export class CityScene {
           if (pointInPoly(tx, tz, topCorners)) {
             const rad = 1.15 + r1 * 0.45;
             const tankY0 = topY + 1.25, tankY1 = tankY0 + 2.5 + r2 * 0.8;
-            addRoofBox(w, tx - rad * 0.55, tz - rad * 0.45, 0.18, 0.18, topY, tankY0, metalB, seed, 0);
-            addRoofBox(w, tx + rad * 0.55, tz - rad * 0.45, 0.18, 0.18, topY, tankY0, metalB, seed, 0);
-            addRoofBox(w, tx - rad * 0.55, tz + rad * 0.45, 0.18, 0.18, topY, tankY0, metalB, seed, 0);
-            addRoofBox(w, tx + rad * 0.55, tz + rad * 0.45, 0.18, 0.18, topY, tankY0, metalB, seed, 0);
-            addDrum(w, tx, tz, rad, tankY0, tankY1, C('#6b5442'), seed, 10, 0.9 + r3 * 0.4);
+            addRoofBox(dw, tx - rad * 0.55, tz - rad * 0.45, 0.18, 0.18, topY, tankY0, metalB, seed, 0);
+            addRoofBox(dw, tx + rad * 0.55, tz - rad * 0.45, 0.18, 0.18, topY, tankY0, metalB, seed, 0);
+            addRoofBox(dw, tx - rad * 0.55, tz + rad * 0.45, 0.18, 0.18, topY, tankY0, metalB, seed, 0);
+            addRoofBox(dw, tx + rad * 0.55, tz + rad * 0.45, 0.18, 0.18, topY, tankY0, metalB, seed, 0);
+            addDrum(dw, tx, tz, rad, tankY0, tankY1, C('#6b5442'), seed, 10, 0.9 + r3 * 0.4);
           }
         }
         // Air-conditioning condensers and, on some roofs, a solar array.
@@ -2100,7 +2349,7 @@ export class CityScene {
             const sx = 1.1 + rand(b.idx * 41 + k * 43 + 1) * 1.7, sz = 0.9 + rand(b.idx * 43 + k * 47 + 2) * 1.1;
             const bh = 0.85 + rand(b.idx * 47 + k * 53 + 4) * 0.75;
             const col = k % 3 === 0 ? metalB : metalA;
-            addRoofBox(w, rx, rz, sx, sz, topY, topY + bh, col, seed + k, 0, r2 * 0.6, detailCtx(col, seed + k, 3));
+            addRoofBox(dw, rx, rz, sx, sz, topY, topY + bh, col, seed + k, 0, r2 * 0.6, detailCtx(col, seed + k, 3));
           }
           if (r1 < 0.22 && b.area > 320 && minDim > 9) {
             const rot = Math.atan2(topCorners[1][1] - topCorners[0][1], topCorners[1][0] - topCorners[0][0]);
@@ -2111,7 +2360,7 @@ export class CityScene {
               for (let ci = -2; ci <= 2; ci++) {
                 const px = tcx + ci * 1.12 * cs - row * 2.0 * sn, pz = tcz + ci * 1.12 * sn + row * 2.0 * cs;
                 if (!pointInPoly(px, pz, topCorners) || !pointInPoly(px + 1.2, pz + 1.2, topCorners) || !pointInPoly(px - 1.2, pz - 1.2, topCorners)) continue;
-                w.quad(P(px, pz, -0.52, -0.86, 0, 0, 0), P(px, pz, 0.52, -0.86, 0, 1, 0), P(px, pz, 0.52, 0.86, 0.3, 1, 1), P(px, pz, -0.52, 0.86, 0.3, 0, 1), 0, 1, 0, solarCtx);
+                dw.quad(P(px, pz, -0.52, -0.86, 0, 0, 0), P(px, pz, 0.52, -0.86, 0, 1, 0), P(px, pz, 0.52, 0.86, 0.3, 1, 1), P(px, pz, -0.52, 0.86, 0.3, 0, 1), 0, 1, 0, solarCtx);
               }
             }
           }
@@ -2119,18 +2368,151 @@ export class CityScene {
       }
     }
 
-    const buildingGeo = makeColoredGeo(
-      w.pos, w.norm, w.col, null,
-      { aFacade: { array: w.fac, size: 4 }, aBldg: { array: w.bld, size: 4 }, aTangent: { array: w.tan, size: 2 }, aAux: { array: w.aux, size: 2 } },
-    );
+    // ---- Mapped building parts: the real setbacks, towers, wings, crowns and skybridges ----
+    parts.forEach((p, i) => {
+      if (p.b != null && hidden.has(p.b)) return;
+      const ring = cornersFromFlat(p.p), area = Math.abs(polyAreaSigned(p.p));
+      if (ring.length < 3 || area < 1) return;
+      const [cx, cz] = centroidOf(ring);
+      const { shell: w, detail: dw } = chunkAt(cx, cz);
+      const seed = (i * 13 + 7 + seedBase) % 1024;
+      const parent = p.b != null ? looks.get(p.b) : undefined;
+      const r1 = rand(seed * 0.13 + 1.7), r2 = rand(seed * 0.29 + 9.3), r3 = rand(seed * 0.47 + 4.1);
+      let style = parent?.style ?? pickFacadeStyle(arch, p.h, area, r1);
+      const material = MATERIAL_STYLES[WALL_MATERIALS[p.mt ?? -1]];
+      if (material != null) style = material === FACADE_STYLES.RIBBON && p.h < 20 ? FACADE_STYLES.STUCCO : material;
+      const palette = styleWallPalette(arch, style);
+      let wallCol = parent && parent.style === style ? parent.wallCol.clone() : C(palette[Math.floor(r3 * palette.length) % palette.length]);
+      if (p.c) wallCol = tintFor(style, wallCol, p.c);
+      const gH = parent?.gH ?? 4.1, fH = parent?.fH ?? 3.4, bay = parent?.bay ?? 2.7, wallSeed = parent?.seed ?? seed;
+      const base = p.m ?? 0;
+      const shape = ROOF_SHAPES[p.r ?? 0];
+      const courtyards = (p.i ?? []).map(cornersFromFlat);
+      const pitched = shape !== 'flat' && !courtyards.length;
+      const xs = ring.map((c) => c[0]), zs = ring.map((c) => c[1]);
+      const minDim = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+      const body = p.h - base;
+      const rise = pitched ? clamp(p.rh ?? Math.min(minDim * 0.5, body * 0.6), 0.2, body) : 0;
+      const eaves = p.h - rise;
+      const roofCol = p.rc ? mappedColour(p.rc) : pitched ? wallCol.clone().lerp(C('#59636b'), 0.55) : parent?.roofCol ?? C(arch.roofs.flat[0]);
+      const offset = 0.02 + (i % 5) * 0.009; // neighbouring parts share wall planes; keep them from flickering
+      // Masts, chimneys and lift overruns are plain; anything a person could stand in gets windows.
+      const slim = area < 22 || body < 2.6;
+      let edges: WallEdge[] = [];
+      if (eaves - base > 0.05) {
+        if (slim) {
+          const plain = detailCtx(wallCol, seed, 4), wind = windingOf(ring);
+          for (let k = 0; k < ring.length; k++) {
+            const a = ring[k], b = ring[(k + 1) % ring.length], e = edgeOutward(a, b, 0, 0, wind);
+            w.quad({ x: a[0], y: base, z: a[1], u: 0, v: base }, { x: b[0], y: base, z: b[1], u: 0, v: base }, { x: b[0], y: eaves, z: b[1], u: 0, v: eaves }, { x: a[0], y: eaves, z: a[1], u: 0, v: eaves }, e.nx, 0, e.nz, plain);
+          }
+        } else {
+          edges = addWallTier(w, ring, base, eaves, wallCol, wallSeed, style, gH, fH, bay, offset);
+          for (const yard of courtyards) addWallTier(w, yard, base, eaves, wallCol, wallSeed, style, 0.01, fH, bay, offset, true);
+        }
+      }
+      if (base > 2.2) addRoofCap(w, ring, base, wallCol.clone().multiplyScalar(0.7), seed, 0, courtyards, true);
+      if (pitched) {
+        addMappedRoof(w, ring, eaves, p.h, shape, roofCol, wallCtx(wallCol, wallSeed, style, gH, fH, bay), seed, p);
+      } else {
+        addRoofCap(w, ring, p.h, roofCol, seed, 0, courtyards);
+        if (!slim && area > 45 && body > 5) addParapet(dw, ring, p.h, 0.7 + r3 * 0.5, 0.3, wallCol.clone().multiplyScalar(0.97), seed);
+        // Rooftop plant and water tanks, kept off the spots where a taller part of the same building stands.
+        const free = (x: number, z: number) => pointInPoly(x, z, ring) && !(siblings.get(p.b ?? -1) ?? []).some((q) => q !== p && q.h > p.h + 0.5 && pointInPoly(x, z, q.p));
+        if (!slim && area > 90 && body > 5) {
+          const w0 = Math.max(...xs) - Math.min(...xs), d0 = Math.max(...zs) - Math.min(...zs);
+          for (let k = 0; k < Math.min(8, 2 + Math.floor(area / 240)); k++) {
+            const x = cx + (rand(i * 31 + k * 37 + 3) - 0.5) * w0 * 0.75, z = cz + (rand(i * 37 + k * 41 + 5) - 0.5) * d0 * 0.75;
+            if (![[0, 0], [1.8, 1.8], [-1.8, 1.8], [1.8, -1.8], [-1.8, -1.8]].every(([ox, oz]) => free(x + ox, z + oz))) continue;
+            const tone = C(k % 2 ? '#8b9094' : '#6a7075');
+            if (k === 0 && p.h > 14 && p.h < 110 && style !== FACADE_STYLES.GLASS && r1 < arch.waterTowers) {
+              for (const [ox, oz] of [[-0.7, -0.6], [0.7, -0.6], [-0.7, 0.6], [0.7, 0.6]]) addRoofBox(dw, x + ox, z + oz, 0.18, 0.18, p.h, p.h + 1.3, tone, seed, 0);
+              addDrum(dw, x, z, 1.35, p.h + 1.3, p.h + 4.1, C('#6b5442'), seed, 10, 1.1);
+            } else {
+              addRoofBox(dw, x, z, 1.2 + rand(i + k * 43) * 2, 1 + rand(i + k * 47) * 1.6, p.h, p.h + 0.9 + rand(i + k * 53) * 1.5, tone, seed + k, 0, r2 * 0.6, detailCtx(tone, seed + k, 3));
+            }
+          }
+        }
+      }
+      if (base < 1 && !slim) {
+        wrapLed(edges, cx, cz, p.h, wallSeed);
+        dressStreet(dw, edges, { seed: wallSeed, style, wallCol, gH, fH, bay }, p.h, { r2, r3 });
+      }
+    });
+    this.hangRealSigns(shopWalls);
+
     const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.65 });
-    hookFacadeShader(buildingMat, this.buildingUniforms, this.lampUniforms, 'worlddrive-buildings-v3');
+    hookFacadeShader(buildingMat, this.buildingUniforms, this.lampUniforms, 'worlddrive-buildings-v4');
     this.buildingMat = buildingMat;
-    const buildingMesh = new THREE.Mesh(buildingGeo, buildingMat);
-    buildingMesh.name = 'buildings';
-    buildingMesh.castShadow = true;
-    buildingMesh.receiveShadow = true;
-    this.group.add(buildingMesh);
+    for (const c of chunks.values()) {
+      for (const [g, isDetail] of [[c.shell, false], [c.detail, true]] as const) {
+        if (!g.pos.length) continue;
+        const geo = new THREE.BufferGeometry();
+        const attrs: [string, FloatBuf, number][] = [
+          ['position', g.pos, 3], ['normal', g.norm, 3], ['color', g.col, 3],
+          ['aFacade', g.fac, 4], ['aBldg', g.bld, 4], ['aTangent', g.tan, 2], ['aAux', g.aux, 2],
+        ];
+        for (const [name, buf, size] of attrs) geo.setAttribute(name, new THREE.BufferAttribute(buf.take(), size));
+        geo.computeBoundingSphere();
+        const mesh = new THREE.Mesh(geo, buildingMat);
+        mesh.name = 'buildings';
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+        if (isDetail) this.buildingChunks.push({ x: c.x, z: c.z, detail: mesh });
+      }
+    }
+  }
+
+  /** Names for the sign atlas: the most common businesses first, then those closest to the centre. */
+  private commonBusinesses(): string[] {
+    const { shops = [], shopNames = [] } = this.world.raw;
+    const score = shopNames.map(() => ({ n: 0, d: Infinity }));
+    for (let i = 0; i + 2 < shops.length; i += 3) {
+      const s = score[shops[i + 2]];
+      s.n++;
+      s.d = Math.min(s.d, Math.hypot(shops[i], shops[i + 1]));
+    }
+    return shopNames.map((name, i) => ({ name, ...score[i] })).sort((a, b) => b.n - a.n || a.d - b.d).slice(0, MAX_REAL_SIGNS).map((s) => s.name);
+  }
+
+  /** Hang each mapped business's own sign on the street wall it stands behind. */
+  private hangRealSigns(walls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[]): void {
+    const { shops = [], shopNames = [] } = this.world.raw;
+    if (!shops.length || !this.realSigns.size) return;
+    const CELL = 24, grid = new Map<string, number[]>();
+    walls.forEach(({ e }, i) => {
+      const seen = new Set<string>();
+      for (let s = 0; s <= e.len + CELL / 2; s += CELL / 2) {
+        const t = Math.min(s, e.len), key = `${Math.floor((e.ox + e.tx * t) / CELL)},${Math.floor((e.oz + e.tz * t) / CELL)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        (grid.get(key) ?? grid.set(key, []).get(key)!).push(i);
+      }
+    });
+    for (let i = 0; i + 2 < shops.length; i += 3) {
+      const x = shops[i], z = shops[i + 1], uv = this.realSigns.get(shopNames[shops[i + 2]]);
+      if (!uv) continue;
+      let best = 18, wall = -1, at = 0;
+      const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
+      for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) for (const k of grid.get(`${gx + ox},${gz + oz}`) ?? []) {
+        const { e } = walls[k];
+        const s = clamp((x - e.ox) * e.tx + (z - e.oz) * e.tz, 0, e.len);
+        const d = Math.hypot(x - e.ox - e.tx * s, z - e.oz - e.tz * s);
+        if (d < best) { best = d; wall = k; at = s; }
+      }
+      if (wall < 0) continue;
+      const { e, gH, dw, seed, taken } = walls[wall];
+      const width = Math.min(4.6, e.len - 0.3), height = width / 6;
+      if (width < 2) continue;
+      const s0 = clamp(at - width / 2, 0.15, e.len - width - 0.15), s1 = s0 + width;
+      if (taken.some(([a, b]) => s0 < b + 0.2 && s1 > a - 0.2)) continue;
+      taken.push([s0, s1]);
+      const y1 = 0.93 * gH, y0 = y1 - height;
+      addWallBox(dw, e, s0, s1, y0, y1, 0.05, 0.2, detailCtx(C('#23272b'), seed, 3));
+      const face = (s: number, y: number, u: number, v: number) => wallPoint(e, s, y, 0.206, [u, v]);
+      dw.quad(face(s0, y0, uv[0], uv[1]), face(s1, y0, uv[2], uv[1]), face(s1, y1, uv[2], uv[3]), face(s0, y1, uv[0], uv[3]), e.nx, 0, e.nz, detailCtx(C('#ffffff'), seed, 2));
+    }
   }
 
   /* ================================================================ Trees ================================================================ */
@@ -2249,6 +2631,8 @@ export class CityScene {
   /** Keep one draw per variant. Include nearby off-screen shadow casters in
    * the same list, even when aiming the photo camera away from the car. */
   updateTreeVisibility(view: THREE.Frustum, carX: number, carZ: number): void {
+    const reach = this.detailRange + 130;
+    for (const c of this.buildingChunks) c.detail.visible = (c.x - carX) ** 2 + (c.z - carZ) ** 2 < reach * reach;
     if (!this.currentColors) return;
     // Bound the change in signed plane distance over the whole city.
     // Eight metres of padding covers the interval until the next rebuild.
@@ -2523,44 +2907,7 @@ if (uTreeSnow > 0.001) {
 
   private buildLamps(): void {
     const world = this.world;
-    const lampPts: { x: number; y: number; angle: number }[] = [];
-    for (const r of world.roads) {
-      if (r.cls <= 1 || r.length < 16) continue;
-      const spacing = r.cls <= 4 ? 35 : r.cls <= 5 ? 33 : 41;
-      let acc = spacing * 0.42;
-      let side = 1;
-      for (let i = 0; i + 3 < r.pts.length; i += 2) {
-        const x1 = r.pts[i], y1 = r.pts[i + 1], x2 = r.pts[i + 2], y2 = r.pts[i + 3];
-        const dx = x2 - x1, dy = y2 - y1;
-        const segLen = Math.hypot(dx, dy);
-        if (segLen < 0.01) continue;
-        while (acc <= segLen) {
-          const t = acc / segLen;
-          const px = x1 + dx * t, py = y1 + dy * t;
-          const ang = Math.atan2(dy, dx);
-          const off = r.width / 2 + 1.15;
-          const nx = -Math.sin(ang), ny = Math.cos(ang);
-          const lx = px + nx * off * side, ly = py + ny * off * side;
-          const armLx = -nx * side, armLz = -ny * side;
-          if (!world.isPointBlocked(lx, ly, 0.12)) {
-            lampPts.push({ x: lx, y: ly, angle: Math.atan2(armLx, armLz) });
-          } else {
-            const rx = px - nx * off * side, ry = py - ny * off * side;
-            const armRx = nx * side, armRz = ny * side;
-            if (!world.isPointBlocked(rx, ry, 0.12)) lampPts.push({ x: rx, y: ry, angle: Math.atan2(armRx, armRz) });
-          }
-          side = -side;
-          acc += spacing;
-        }
-        acc -= segLen;
-      }
-    }
-    const cap = 2600;
-    let chosen = lampPts;
-    if (lampPts.length > cap) {
-      const step = lampPts.length / cap;
-      chosen = Array.from({ length: cap }, (_, i) => lampPts[Math.floor(i * step)]);
-    }
+    const chosen = world.lampSites();
     this.lamps = chosen;
     if (!chosen.length) return;
 

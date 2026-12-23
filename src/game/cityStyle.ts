@@ -82,7 +82,8 @@ const CITY_ARCH: Record<string, CityArchStyle> = {
       [FACADE_STYLES.STONE]: ['#bab3a8', '#b1a99e', '#c6beb3', '#a59d93', '#beb6ab', '#cbc4b9'],
       // Brownstone & red brick: slightly desaturated and darker so they stop glowing orange in full sun.
       [FACADE_STYLES.BRICK]: ['#82483b', '#905446', '#733d34', '#98604f', '#7d4d43', '#683b34'],
-      [FACADE_STYLES.GLASS]: ['#4f6a83', '#415d78', '#637f97', '#768b9c', '#3b556e', '#8895a0'],
+      // Midtown curtain walls: mostly neutral bronze, grey and black frames, a few cool ones.
+      [FACADE_STYLES.GLASS]: ['#5a6670', '#4a545c', '#6f7a82', '#7f8a90', '#43505c', '#5e5a54', '#8895a0', '#4f6474'],
       // Concrete-and-glass office slabs (ribbon windows) in cool greys.
       [FACADE_STYLES.RIBBON]: ['#868b8f', '#9a9c9b', '#747a80', '#adaca7', '#6b7278'],
       [FACADE_STYLES.STUCCO]: ['#c5bcad', '#b4a999', '#cfc6b8'],

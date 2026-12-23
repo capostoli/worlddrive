@@ -27,7 +27,7 @@ No API keys. No install. No fake maps.
 - **Third-person driving with three cameras** — a chase camera that leans into speed and drifts and dodges buildings, a windscreen/hood camera just above the bonnet, and a high drone camera for skyline views. Press `C` or the camera pill to cycle. Drag the view to orbit around the car, scroll to zoom, and enjoy a short cinematic sweep into the chase position during the countdown.
 - **Living streets & traffic** — 34 ambient cars (four lofted body styles: hatchback, saloon, SUV and city van/taxi) follow the real road graph, keep to the correct side of the road (left-hand traffic in London, Tokyo, Sydney, Cape Town and Singapore), slow for bends, stop at red lights, queue at their real length, take turns through junctions and brake for the player. Kerbside-parked cars line the wide avenues, animated pedestrians walk the pavements, and every nearby collision matches the body you can see. Thread past moving traffic at speed for **near-miss** bonuses.
 - **Style & flow chain** — hold a drift or pass close to traffic to build a flow multiplier up to **×5**. Drifts, near misses and postcard deliveries score multiplied points; crashes, splashes and manual recoveries break the chain and cost points. The best style score is saved with each passport stamp, and the finish certificate shows Style alongside time, distance, top speed and drifting.
-- **10 real cities, 6 continents** — New York, Paris, London, Tokyo, Sydney, Rio de Janeiro, Reykjavík, Cape Town, Rome and Singapore. Every road, building footprint, park, lake, river, tree and landmark is real OpenStreetMap data pulled with the Overpass API and baked into compact offline snapshots (329–714 KB each).
+- **10 real cities, 6 continents** — New York, Paris, London, Tokyo, Sydney, Rio de Janeiro, Reykjavík, Cape Town, Rome and Singapore. Every road, building footprint, park, lake, river, tree and landmark is real OpenStreetMap data pulled with the Overpass API and baked into compact offline snapshots (330 KB to 1.3 MB each).
 - **Anywhere on Earth (live)** — type a city into the atlas search and WorldDrive geocodes it with Nominatim, fetches real OSM geometry from Overpass in the browser, picks six promising landmarks, and routes you to the best three that are actually reachable by car.
 - **Real turn-by-turn routing** — A* pathfinding over the real road graph, a floating coral route ribbon with animated chevrons, next-turn instructions with real street names, automatic re-routing if you wander off, a pulsing beacon ring and light pillar at the drop-off point, and an off-screen arrow that always knows where your postcard stop is.
 - **Real weather, in 3D** — current temperature, weather code, wind and day/night come live from Open-Meteo (batched in one request for the atlas, cached for 10 minutes). Rain, drizzle, thunder, snow, fog, overcast and clear skies all change the sky dome, lighting, fog, wet-road reflections, window glow, snow-capped roofs and frosted trees, GPU precipitation particles and driving grip. Snow and rain genuinely reduce grip.
@@ -94,7 +94,7 @@ The pause menu has a close button, backdrop click, **Resume**, **Restart from sc
 
 | City | Country | Postcard stops (real OSM landmarks) | Bonus drive-by landmarks | Snapshot |
 | --- | --- | --- | --- | --- |
-| New York | United States | Times Square · Grand Central Terminal · Empire State Building | Chrysler Building · New York Public Library | 453 KB |
+| New York | United States | Times Square · Grand Central Terminal · Empire State Building | Chrysler Building · New York Public Library | 1.3 MB |
 | Paris | France | Notre-Dame Cathedral · The Louvre · Musée d'Orsay | Sainte-Chapelle · Centre Pompidou | 659 KB |
 | London | United Kingdom | Big Ben · London Eye · Buckingham Palace | Westminster Abbey · Trafalgar Square | 672 KB |
 | Tokyo | Japan | Tokyo Station · Mitsubishi Ichigokan Museum · Kabukiza Theatre | Imperial Palace Nijubashi Bridge · Ginza Wako | 472 KB |
@@ -225,9 +225,12 @@ Weather values are cached in `sessionStorage` for 10 minutes. If Open-Meteo fail
 
 ```bash
 npm run fetch:cities                       # all ten cities (Overpass; slow and rate-limited by nature)
+npm run fetch:cities -- --only=new-york --cached   # reprocess the last download without querying Overpass again
 node scripts/fetch-cities.mjs --only paris # one city
 node scripts/validate-data.mjs             # validate schema, spawn, graph connectivity, reachability
 ```
+
+**Detailed cities.** The importer also reads OpenStreetMap's 3D building data: `building:part` volumes, real heights without a cap, roof shapes and directions, colours, materials and courtyards. It adds mapped road surfaces, lane counts, crossings, traffic signals, street lamps, hydrants and business names too. Where parts describe a building, they replace its plain block, and the outline stays as the collision footprint. `scripts/osm-detail.mjs` parses the tags. **Only New York has been re-imported so far**; the other nine snapshots and live-searched cities use the earlier footprint-and-height data, and gain the detail when they are refetched (live search needs the same parsing added to `customCity.ts`).
 
 `fetch-cities.mjs` queries Overpass with `out geom`, stitches multipolygon outer rings, clips oversized relations (rivers, huge parks) to a square around the city centre, simplifies buildings/areas to sub-metre tolerances, thins tree points, attaches curated landmark metadata by matching OSM names/aliases, picks a wide building-free spawn on the largest connected component, and records reachability. The 3D renderer consumes those compact snapshots unchanged. `patch-spawns.mjs` is the extracted spawn-selection utility that was used to refine the shipped snapshots; the same logic is integrated in the fetcher.
 

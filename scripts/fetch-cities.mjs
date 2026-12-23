@@ -4,11 +4,12 @@
  * Pulls streets, buildings, parks, water and landmarks from OpenStreetMap via the Overpass API,
  * projects them into compact local-metre game coordinates and writes public/data/cities/<id>.json.
  *
- * Usage: node scripts/fetch-cities.mjs [--only paris,london] [--skip-buildings]
+ * Usage: node scripts/fetch-cities.mjs [--only paris,london] [--skip-buildings] [--cached]
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { coverage, parseColour, parseMaterial, parseMinHeight, parseRoof, parseRoofDirection, parseRoofHeight, parseSurface, parseTopHeight, pointInRing } from './osm-detail.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = join(ROOT, 'public', 'data', 'cities');
@@ -19,6 +20,9 @@ const args = process.argv.slice(2);
 const onlyArg = args.find((a) => a.startsWith('--only=')) || (args.includes('--only') ? `--only=${args[args.indexOf('--only') + 1]}` : '');
 const ONLY = onlyArg ? onlyArg.split('=')[1].split(',').map((s) => s.trim()).filter(Boolean) : null;
 const SKIP_BUILDINGS = args.includes('--skip-buildings');
+/** Reuse the raw Overpass answers saved by the previous run (scripts/out/raw), to iterate on processing offline. */
+const USE_CACHE = args.includes('--cached');
+const RAW_DIR = join(ROOT, 'scripts', 'out', 'raw');
 
 const ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -252,9 +256,10 @@ function lineToRuns(xy, maxR, simplifyTol = 0) {
 }
 
 /** Extract polygon rings (outer only) in projected coordinates from an Overpass element with `out geom`. */
-function ringsFromElement(el, lat0, lon0) {
+function ringsFromElement(el, lat0, lon0, role = 'outer') {
   const projectGeom = (g) => g.map((p) => project(p.lat, p.lon, lat0, lon0));
   if (el.type === 'way' && Array.isArray(el.geometry)) {
+    if (role === 'inner') return [];
     const ring = projectGeom(el.geometry);
     if (ring.length < 4) return [];
     return [ring];
@@ -264,7 +269,8 @@ function ringsFromElement(el, lat0, lon0) {
     const closed = [];
     for (const m of el.members) {
       if (m.type !== 'way' || !Array.isArray(m.geometry) || m.geometry.length < 2) continue;
-      if (m.role === 'inner') continue;
+      // type=building relations also list their parts; those are imported on their own.
+      if (m.role === 'part' || (m.role === 'inner') !== (role === 'inner')) continue;
       const g = projectGeom(m.geometry);
       if (g.length >= 4 && Math.hypot(g[0][0] - g[g.length - 1][0], g[0][1] - g[g.length - 1][1]) < 0.8) closed.push(g);
       else outers.push(g);
@@ -393,6 +399,8 @@ out geom;`;
 (
   way(${around})["building"];
   relation(${around})["building"];
+  way(${around})["building:part"];
+  relation(${around})["building:part"];
 );
 out geom;`;
   const greenQ = `[out:json][timeout:150];
@@ -406,7 +414,16 @@ out geom;`;
   node(${around})["natural"="tree"];
 );
 out geom;`;
-  return { landmarkQ, roadsQ, buildingsQ, greenQ };
+  // Street objects and named businesses.
+  const detailQ = `[out:json][timeout:120];
+(
+  node(${around})["highway"~"^(traffic_signals|crossing|street_lamp)$"];
+  node(${around})["emergency"="fire_hydrant"];
+  nwr(${around})["shop"]["name"];
+  nwr(${around})["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|theatre|cinema)$"]["name"];
+);
+out center tags;`;
+  return { landmarkQ, roadsQ, buildingsQ, greenQ, detailQ };
 }
 
 /* --------------------------- Landmark resolution --------------------------- */
@@ -531,7 +548,12 @@ function processCity(city, raw) {
       const runs = lineToRuns(xy, R + 210, 0.35);
       for (const p of runs) {
         if (p.length < 4 || lineLength(p) < 5) continue;
-        roads.push({ c: cls, w, n, o, p });
+        const road = { c: cls, w, n, o, p };
+        const surface = parseSurface(t.surface);
+        if (surface != null) road.s = surface;
+        const lanes = parseInt(t.lanes, 10);
+        if (lanes > 0 && lanes < 10) road.l = lanes;
+        roads.push(road);
       }
     } else if (el.type === 'way' && t.waterway) {
       if (!Array.isArray(el.geometry)) continue;
@@ -549,50 +571,7 @@ function processCity(city, raw) {
   }
 
   /* ---- Buildings ---- */
-  const buildings = [];
-  const buildingLandmarkNames = [];
-  for (const el of raw.buildings.elements || []) {
-    const t = el.tags || {};
-    if (!t.building || t.building === 'no') continue;
-    const isLandmark = t.name && lmNames.has(norm(t.name));
-    if ((t.building === 'roof' || t.building === 'carport') && !isLandmark) continue;
-    const seed = hashStr(t.name || `${el.type}${el.id}`);
-    for (const ring of ringsFromElement(el, lat0, lon0)) {
-      const clipped = clipRing(ring, CLIP);
-      if (clipped.length < 3) continue;
-      const simp = simplifyRing(clipped, 0.22);
-      if (simp.length < 3) continue;
-      const area = areaOf(simp);
-      const tinyKind = ['garage', 'garages', 'shed', 'hut', 'kiosk', 'roof', 'carport', 'toilets', 'service'].includes(t.building);
-      const minArea = tinyKind && !isLandmark ? 85 : 26;
-      if (area < minArea) continue;
-      const [cx, cy] = centroidOf(simp);
-      const dCenter = Math.hypot(cx, cy);
-      if (dCenter > R * 1.03) continue;
-      const pts = flat(simp);
-      if (pts.length > 160) continue;
-      const item = { p: pts };
-      if (isLandmark) {
-        item.k = 1;
-        item.n = t.name;
-        item.h = parseHeight({ ...t, building: t.building || 'commercial' }, seed + 7);
-        buildingLandmarkNames.push(t.name);
-      } else {
-        // only compute height for buildings with real height tags or large footprints; others get lightweight default
-        const hasHeight = t.height || t['building:levels'];
-        item.h = hasHeight ? parseHeight(t, seed) : round1(clamp(8 + (seed % 9) + Math.min(area / 250, 8), 7, 26));
-      }
-      buildings.push({ item, d: dCenter, area, landmark: isLandmark });
-    }
-  }
-  buildings.sort((a, b) => (Number(b.landmark) - Number(a.landmark)) || (a.d - b.d));
-  const MAX_BUILDINGS = 3200;
-  let keptBuildings = buildings.slice(0, MAX_BUILDINGS).map((b) => b.item);
-  if (buildings.length > MAX_BUILDINGS) {
-    // Keep spatial coverage: re-add the largest far buildings beyond the cap
-    const extra = buildings.slice(MAX_BUILDINGS).sort((a, b) => b.area - a.area).slice(0, 250);
-    keptBuildings = keptBuildings.concat(extra.map((b) => b.item));
-  }
+  const { buildings: keptBuildings, parts } = processBuildings(raw.buildings.elements || [], { lat0, lon0, R, CLIP, lmNames });
 
   /* ---- Green areas, plaza & trees ---- */
   for (const el of raw.green.elements || []) {
@@ -631,9 +610,9 @@ function processCity(city, raw) {
     const [x, y] = project(el.lat, el.lon, lat0, lon0);
     if (Math.hypot(x, y) <= R * 0.99) trees.push([x, y]);
   }
-  if (trees.length > 1400) {
-    const step = trees.length / 1400;
-    trees = Array.from({ length: 1400 }, (_, i) => trees[Math.floor(i * step)]);
+  if (trees.length > MAX_TREES) {
+    const step = trees.length / MAX_TREES;
+    trees = Array.from({ length: MAX_TREES }, (_, i) => trees[Math.floor(i * step)]);
   }
   const flatTrees = [];
   for (const [x, y] of trees) flatTrees.push(x, y);
@@ -778,6 +757,7 @@ function processCity(city, raw) {
     roads: roads.length,
     roadKm: round1(roads.reduce((s, r) => s + lineLength(r.p), 0) / 1000),
     buildings: keptBuildings.length,
+    parts: parts.length,
     areas: finalAreas.length,
     waterways: waterways.length,
     trees: flatTrees.length / 2,
@@ -795,6 +775,8 @@ function processCity(city, raw) {
     roadNames,
     roads,
     buildings: keptBuildings,
+    parts,
+    ...processStreetObjects(raw.detail?.elements || [], lat0, lon0, R),
     areas: finalAreas,
     waterways,
     pois: [],
@@ -806,37 +788,170 @@ function processCity(city, raw) {
   return out;
 }
 
+/* ------------------------------ Buildings & street objects ------------------------------ */
+
+const MAX_BUILDINGS = 12000;
+const MAX_TREES = 6000;
+const MAX_CORNERS = 120;
+
+/** Simplify just enough to keep very detailed outlines instead of dropping them. */
+function outline(ring, clip) {
+  const clipped = clipRing(ring, clip);
+  if (clipped.length < 3) return null;
+  let tol = 0.22, simp = simplifyRing(clipped, tol);
+  while (simp.length > MAX_CORNERS && tol < 4) { tol *= 1.6; simp = simplifyRing(clipped, tol); }
+  return simp.length >= 3 && simp.length <= MAX_CORNERS ? simp : null;
+}
+
+/** Appearance tags shared by buildings and their parts. */
+function appearance(t) {
+  const out = {};
+  const c = parseColour(t['building:colour'] ?? t['building:color']), rc = parseColour(t['roof:colour'] ?? t['roof:color']);
+  const mt = parseMaterial(t['building:material'] ?? t['building:facade:material'] ?? t['building:cladding']), r = parseRoof(t['roof:shape']);
+  if (c) out.c = c;
+  if (rc) out.rc = rc;
+  if (mt != null) out.mt = mt;
+  if (r != null) out.r = r;
+  const rh = parseRoofHeight(t);
+  if (r && rh != null && rh > 0) out.rh = round1(rh);
+  const rd = r ? parseRoofDirection(t['roof:direction']) : undefined;
+  if (rd != null) out.rd = rd;
+  if (r && t['roof:orientation'] === 'across') out.ra = 1;
+  return out;
+}
+
+function processBuildings(elements, { lat0, lon0, R, CLIP, lmNames }) {
+  const buildings = [], parts = [];
+  for (const el of elements) {
+    const t = el.tags || {};
+    const isPart = t['building:part'] && t['building:part'] !== 'no' && !t.building;
+    if (!isPart && (!t.building || t.building === 'no')) continue;
+    if (t.location === 'underground') continue;
+    const isLandmark = !isPart && t.name && lmNames.has(norm(t.name));
+    if (!isPart && (t.building === 'roof' || t.building === 'carport') && !isLandmark) continue;
+    const seed = hashStr(t.name || `${el.type}${el.id}`);
+    const holes = ringsFromElement(el, lat0, lon0, 'inner').map((h) => outline(h, CLIP)).filter((h) => h && areaOf(h) >= 12);
+    for (const ring of ringsFromElement(el, lat0, lon0)) {
+      const simp = outline(ring, CLIP);
+      if (!simp) continue;
+      const area = areaOf(simp);
+      const tinyKind = ['garage', 'garages', 'shed', 'hut', 'kiosk', 'toilets', 'service'].includes(t.building);
+      if (area < (isPart ? 3 : tinyKind && !isLandmark ? 40 : 14)) continue;
+      const [cx, cy] = centroidOf(simp);
+      const d = Math.hypot(cx, cy);
+      if (d > R * 1.03) continue;
+      const item = { p: flat(simp), ...appearance(t) };
+      const top = parseTopHeight(t), base = parseMinHeight(t);
+      if (top != null) item.h = round1(clamp(top, 2.4, 900));
+      if (base > 0.4) item.m = round1(base);
+      if (item.h != null && base >= item.h - 0.3) continue;
+      const inner = holes.filter((h) => pointInRing(h[0][0], h[0][1], simp));
+      if (inner.length) item.i = inner.map(flat);
+      const rec = { item, d, area, ring: simp, cx, cy, landmark: Boolean(isLandmark), kind: t.building, seed };
+      if (isPart) { if (item.h != null) parts.push(rec); continue; }
+      if (isLandmark) { item.k = 1; item.n = t.name; }
+      // A bridge or overhanging block is scenery you can drive under, never a footprint you crash into.
+      if (base >= 3.5 && item.h != null) parts.push(rec); else buildings.push(rec);
+    }
+  }
+
+  // Unmapped heights follow the mapped neighbours; only fall back to the building type when there are too few.
+  const known = buildings.filter((b) => b.item.h != null);
+  for (const b of buildings) {
+    if (b.item.h != null) continue;
+    const near = known.filter((k) => Math.abs(k.cx - b.cx) < 90 && Math.abs(k.cy - b.cy) < 90).map((k) => k.item.h).sort((p, q) => p - q);
+    const typed = parseHeight({ building: b.kind }, b.seed);
+    const h = near.length >= 4 ? near[near.length >> 1] * (0.88 + (b.seed % 25) / 100) : typed;
+    b.item.h = round1(clamp(h, 3.4, b.area < 60 ? 9 : b.area < 200 ? 26 : 45));
+  }
+
+  buildings.sort((a, b) => (Number(b.landmark) - Number(a.landmark)) || (a.d - b.d));
+  const kept = buildings.slice(0, MAX_BUILDINGS);
+  if (buildings.length > MAX_BUILDINGS) console.log(`    ! ${buildings.length - MAX_BUILDINGS} outermost buildings over the cap were dropped`);
+
+  // Attach parts to the outline they sit in. Where parts describe a building, they replace its plain block.
+  const byOutline = kept.map(() => []);
+  for (const p of parts) {
+    let best = -1;
+    // A part's centroid can fall in a notch of an L-shaped part, so any corner nudged inwards also counts.
+    const probes = [[p.cx, p.cy], ...p.ring.map(([x, y]) => [x + (p.cx - x) * 0.05, y + (p.cy - y) * 0.05])];
+    let votes = 0;
+    for (let i = 0; i < kept.length; i++) {
+      if (Math.abs(kept[i].cx - p.cx) > 260 || Math.abs(kept[i].cy - p.cy) > 260) continue;
+      const v = probes.reduce((n, [x, y]) => n + (pointInRing(x, y, kept[i].ring) ? 1 : 0), 0);
+      if (v > votes || (v === votes && v > 0 && kept[i].area < kept[best].area)) { votes = v; best = i; }
+    }
+    if (best >= 0 && votes >= probes.length * 0.4 && !p.kind) { p.item.b = best; byOutline[best].push(p); }
+  }
+  let replaced = 0;
+  kept.forEach((b, i) => {
+    if (!byOutline[i].length) return;
+    if (coverage(b.ring, byOutline[i].map((p) => p.ring)) >= 0.7) { b.item.o = 1; replaced++; }
+  });
+  console.log(`    buildings: ${kept.length} footprints, ${known.length} with mapped heights, ${parts.length} parts shaping ${replaced} of them`);
+  return { buildings: kept.map((b) => b.item), parts: parts.map((p) => p.item) };
+}
+
+/** Mapped signals, crossings, lamps, hydrants and named businesses as flat coordinate lists. */
+function processStreetObjects(elements, lat0, lon0, R) {
+  const props = { signals: [], crossings: [], lamps: [], hydrants: [] };
+  const shopNames = [], shops = [], index = new Map();
+  for (const el of elements) {
+    const t = el.tags || {}, at = el.center || el;
+    if (!Number.isFinite(at.lat)) continue;
+    const [x, y] = project(at.lat, at.lon, lat0, lon0);
+    if (Math.hypot(x, y) > R) continue;
+    if (t.highway === 'traffic_signals') props.signals.push(x, y);
+    else if (t.highway === 'crossing') {
+      const mark = t['crossing:markings'] ?? t.crossing;
+      if (mark === 'no' || t.crossing === 'unmarked') continue;
+      // 0 = zebra stripes, 1 = two plain lines.
+      props.crossings.push(x, y, /^(lines|dashes|dots|surface)$/.test(mark || '') ? 1 : 0);
+    } else if (t.highway === 'street_lamp') props.lamps.push(x, y);
+    else if (t.emergency === 'fire_hydrant') props.hydrants.push(x, y);
+    else if (t.name) {
+      const name = String(t.brand && t.brand.length < t.name.length ? t.brand : t.name).trim().slice(0, 28);
+      let n = index.get(name);
+      if (n == null) { n = shopNames.length; shopNames.push(name); index.set(name, n); }
+      shops.push(x, y, n);
+    }
+  }
+  console.log(`    street objects: ${props.signals.length / 2} signals, ${props.crossings.length / 3} crossings, ${props.lamps.length / 2} lamps, ${props.hydrants.length / 2} hydrants, ${shops.length / 3} businesses`);
+  return { props, shopNames, shops };
+}
+
 /* ---------------------------------- Main ---------------------------------- */
 
 async function fetchCity(city) {
   const t0 = Date.now();
   console.log(`\n━━━ ${city.name}, ${city.country} (${city.id}) r=${city.radius}m ━━━`);
   const q = buildQueries(city);
-  const raw = {};
-  raw.landmarks = await overpass(q.landmarkQ, 'landmarks', 120000);
-  await sleep(900);
-  raw.roads = await overpass(q.roadsQ, 'roads/water', 200000);
-  await sleep(900);
-  raw.green = await overpass(q.greenQ, 'parks/POIs/trees', 200000);
-  await sleep(900);
-  if (SKIP_BUILDINGS && existsSync(join(OUT_DIR, `${city.id}.json`)) && args.includes('--keep-buildings')) {
+  const rawPath = join(RAW_DIR, `${city.id}.json`);
+  let raw = {};
+  if (USE_CACHE && existsSync(rawPath)) {
+    raw = JSON.parse(readFileSync(rawPath, 'utf8'));
+  } else {
+    raw.landmarks = await overpass(q.landmarkQ, 'landmarks', 120000);
+    await sleep(900);
+    raw.roads = await overpass(q.roadsQ, 'roads/water', 200000);
+    await sleep(900);
+    raw.green = await overpass(q.greenQ, 'parks/POIs/trees', 200000);
+    await sleep(900);
+    raw.detail = await overpass(q.detailQ, 'street objects', 150000);
+    await sleep(900);
+    // A city without buildings is never worth writing: let a failure here keep the previous snapshot.
+    raw.buildings = SKIP_BUILDINGS ? { elements: [] } : await overpass(q.buildingsQ, 'buildings', 300000);
+    if (!SKIP_BUILDINGS) {
+      mkdirSync(RAW_DIR, { recursive: true });
+      writeFileSync(rawPath, JSON.stringify(raw));
+    }
+  }
+  if (SKIP_BUILDINGS && args.includes('--keep-buildings') && existsSync(join(OUT_DIR, `${city.id}.json`))) {
     const prev = JSON.parse(readFileSync(join(OUT_DIR, `${city.id}.json`), 'utf8'));
-    raw.buildings = { elements: [] };
-    // rebuild using previous buildings via hack: process then re-attach
     const out = processCity(city, raw);
-    out.buildings = prev.buildings;
+    Object.assign(out, { buildings: prev.buildings, parts: prev.parts || [] });
     out.stats.buildings = prev.buildings.length;
     return writeOut(city, out, t0, prev.buildings.length);
-  }
-  if (SKIP_BUILDINGS) {
-    raw.buildings = { elements: [] };
-  } else {
-    try {
-      raw.buildings = await overpass(q.buildingsQ, 'buildings', 300000);
-    } catch (e) {
-      console.log(`    ! buildings failed completely (${e.message}) — writing city without buildings? retry with smaller radius later`);
-      raw.buildings = { elements: [] };
-    }
   }
   const out = processCity(city, raw);
   return writeOut(city, out, t0, out.buildings.length);
@@ -846,7 +961,7 @@ function writeOut(city, out, t0, buildingCount) {
   const path = join(OUT_DIR, `${city.id}.json`);
   const json = JSON.stringify(out);
   writeFileSync(path, json);
-  console.log(`    ✓ ${city.id}.json: ${(json.length / 1024).toFixed(0)} KB · ${out.stats.roads} roads (${out.stats.roadKm} km) · ${buildingCount} buildings · ${out.stats.areas} areas · ${out.stats.trees} trees · ${out.stats.landmarks} landmarks · ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  console.log(`    ✓ ${city.id}.json: ${(json.length / 1024).toFixed(0)} KB · ${out.stats.roads} roads (${out.stats.roadKm} km) · ${buildingCount} buildings + ${out.stats.parts ?? 0} parts · ${out.stats.areas} areas · ${out.stats.trees} trees · ${out.stats.landmarks} landmarks · ${((Date.now() - t0) / 1000).toFixed(0)}s`);
   return out;
 }
 

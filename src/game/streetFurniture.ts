@@ -981,6 +981,13 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
   const selected: PlannedInter[] = [];
   let polesUsed = 0, fourUsed = 0;
   const fourCap = Math.floor(maxPoles * 0.5);
+  // Where the map records traffic signals, only signalise the junctions that really have them.
+  const real = world.raw.props?.signals ?? [];
+  const isSignalised = (x: number, z: number): boolean => {
+    if (real.length < 40) return true;
+    for (let i = 0; i + 1 < real.length; i += 2) if (Math.hypot(real[i] - x, real[i + 1] - z) < 24) return true;
+    return false;
+  };
 
   for (const cand of cands) {
     if (polesUsed >= maxPoles) break;
@@ -991,7 +998,7 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
       const d = Math.hypot(s.cand.x - cand.x, s.cand.z - cand.z);
       if (d < (s.cand.tier === 0 ? Math.max(minSep, 46) : minSep)) { tooClose = true; break; }
     }
-    if (tooClose) continue;
+    if (tooClose || !isSignalised(cand.x, cand.z)) continue;
 
     // Corner order alternates parity (A, B, A, B) so a 2-pole set covers one approach on each road.
     const plans: CornerPlan[] = [];
@@ -1403,42 +1410,7 @@ export function roadSurfaceY(cls: number): number {
  * end up standing inside a lamp column.
  */
 function reserveLamps(world: CityWorld, occ: Occupancy): void {
-  const pts: { x: number; y: number }[] = [];
-  for (const r of world.roads) {
-    if (r.cls <= 1 || r.length < 16) continue;
-    const spacing = r.cls <= 4 ? 35 : r.cls <= 5 ? 33 : 41;
-    let acc = spacing * 0.42;
-    let side = 1;
-    for (let i = 0; i + 3 < r.pts.length; i += 2) {
-      const x1 = r.pts[i], y1 = r.pts[i + 1], x2 = r.pts[i + 2], y2 = r.pts[i + 3];
-      const dx = x2 - x1, dy = y2 - y1;
-      const segLen = Math.hypot(dx, dy);
-      if (segLen < 0.01) continue;
-      while (acc <= segLen) {
-        const t = acc / segLen;
-        const px = x1 + dx * t, py = y1 + dy * t;
-        const ang = Math.atan2(dy, dx);
-        const off = r.width / 2 + 1.15;
-        const nx = -Math.sin(ang), ny = Math.cos(ang);
-        const lx = px + nx * off * side, ly = py + ny * off * side;
-        if (!world.isPointBlocked(lx, ly, 0.12)) pts.push({ x: lx, y: ly });
-        else {
-          const rx = px - nx * off * side, ry = py - ny * off * side;
-          if (!world.isPointBlocked(rx, ry, 0.12)) pts.push({ x: rx, y: ry });
-        }
-        side = -side;
-        acc += spacing;
-      }
-      acc -= segLen;
-    }
-  }
-  const cap = 2600;
-  let chosen = pts;
-  if (pts.length > cap) {
-    const step = pts.length / cap;
-    chosen = Array.from({ length: cap }, (_, i) => pts[Math.floor(i * step)]);
-  }
-  for (const p of chosen) occ.add(p.x, p.y, 0.34);
+  for (const p of world.lampSites()) occ.add(p.x, p.y, 0.34);
 }
 
 /** A point on the pavement at the kerb line; props pick their own depth behind it. */
@@ -2019,7 +1991,15 @@ function propsNewYork(g: Geo, world: CityWorld, P: PropCtx): void {
   }
   /* 4 — Fire hydrants. */
   {
-    const spots = P.place('newyork-4', { count: 8, halfW: 0.3, halfD: 0.28, offMin: 0.52, offMax: 0.82, minGap: 34, focus: P.focus });
+    const mapped = world.raw.props?.hydrants ?? [];
+    for (let i = 0; i + 1 < mapped.length; i += 2) {
+      const k = world.kerbSpot(mapped[i], mapped[i + 1], 0.66);
+      if (!k || world.isPointBlocked(k.x, k.y, 0.3) || world.isInsideAnyRoad(k.x, k.y, 0.2) || !P.occ.free(k.x, k.y, 0.3, 0.3)) continue;
+      P.occ.add(k.x, k.y, 0.3);
+      g.setPose(k.x, SIDEWALK_Y, k.y, k.angle);
+      buildHydrant(g, rnd() < 0.7 ? '#b23a2b' : '#c7a22c', '#c9c4b8');
+    }
+    const spots = P.place('newyork-4', { count: mapped.length ? 0 : 8, halfW: 0.3, halfD: 0.28, offMin: 0.52, offMax: 0.82, minGap: 34, focus: P.focus });
     for (const s of spots) {
       g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
       buildHydrant(g, rnd() < 0.7 ? '#b23a2b' : '#c7a22c', '#c9c4b8');

@@ -1,4 +1,4 @@
-import type { RawArea, RawBuilding, RawCityData, RawLandmark, RawRoad } from '../types';
+import type { RawArea, RawBuilding, RawCityData, RawLandmark, RawLook, RawRoad } from '../types';
 import { clamp, hashString } from '../utils';
 
 export const ROAD_CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'living_street', 'service', 'unclassified', 'link'] as const;
@@ -31,6 +31,10 @@ export interface Road {
   /** Kerbside parking exists on the left / right of the point order (filled in by buildParkedCars). */
   parkL: boolean;
   parkR: boolean;
+  /** Mapped surface: true = cobbles or setts, false = asphalt, undefined = not mapped. */
+  cobbled?: boolean;
+  /** Mapped lane count, 0 when unknown. */
+  lanes: number;
 }
 
 export interface Building {
@@ -48,6 +52,10 @@ export interface Building {
   landmark: boolean;
   colorIdx: number;
   name?: string;
+  /** Mapped colours, materials, roof and courtyards (empty when the map has none). */
+  look: RawLook;
+  /** Collision footprint only: its shape is drawn by the building parts that reference it. */
+  outlineOnly: boolean;
 }
 
 export interface Area {
@@ -525,6 +533,7 @@ export class CityWorld {
       const hash = hashString(`${r.p[0]},${r.p[1]},${r.c},${r.n}`);
       return {
         idx, cls: r.c, width: r.w, nameIdx: r.n, name, oneway: r.o === 1, pts: r.p,
+        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0,
         path: makeLinePath(r.p), ...bb, length: polyLength(r.p), hash, parkL: false, parkR: false,
       };
     });
@@ -546,7 +555,7 @@ export class CityWorld {
       const colorIdx = Math.floor(hashString(`${b.p[0]},${b.p[1]},${b.p.length}`) % 5);
       return {
         idx, pts: b.p, path: makePolyPath(b.p), ...bb, cx, cy, area,
-        h: b.h ?? 10, landmark: b.k === 1, colorIdx, name: b.n,
+        h: b.h ?? 10, landmark: b.k === 1, colorIdx, name: b.n, look: b, outlineOnly: b.o === 1,
       };
     });
   }
@@ -554,6 +563,93 @@ export class CityWorld {
   private buildWaterways(raw: RawCityData) {
     this.waterways = raw.waterways.map((w) => ({ pts: w.p, width: w.w, path: makeLinePath(w.p) }));
     this.trees = raw.trees || [];
+  }
+
+  /** Lamp posts: mapped ones where the map has them, regular spacing along the kerb everywhere else. */
+  lampSites(): { x: number; y: number; angle: number }[] {
+    const out: { x: number; y: number; angle: number }[] = [];
+    const mapped = this.raw.props?.lamps ?? [];
+    for (let i = 0; i + 1 < mapped.length; i += 2) {
+      const k = this.kerbSpot(mapped[i], mapped[i + 1], 1.15);
+      if (k && !this.isPointBlocked(k.x, k.y, 0.12)) out.push(k);
+    }
+    const nearMapped = (x: number, y: number) => {
+      for (let i = 0; i + 1 < mapped.length; i += 2) if (Math.abs(mapped[i] - x) < 45 && Math.abs(mapped[i + 1] - y) < 45) return true;
+      return false;
+    };
+    for (const r of this.roads) {
+      if (r.cls <= 1 || r.length < 16) continue;
+      const spacing = r.cls <= 4 ? 35 : r.cls <= 5 ? 33 : 41;
+      let acc = spacing * 0.42;
+      let side = 1;
+      for (let i = 0; i + 3 < r.pts.length; i += 2) {
+        const x1 = r.pts[i], y1 = r.pts[i + 1], x2 = r.pts[i + 2], y2 = r.pts[i + 3];
+        const dx = x2 - x1, dy = y2 - y1;
+        const segLen = Math.hypot(dx, dy);
+        if (segLen < 0.01) continue;
+        while (acc <= segLen) {
+          const t = acc / segLen;
+          const px = x1 + dx * t, py = y1 + dy * t;
+          const ang = Math.atan2(dy, dx);
+          const off = r.width / 2 + 1.15;
+          const nx = -Math.sin(ang), ny = Math.cos(ang);
+          for (const s of [side, -side]) {
+            const lx = px + nx * off * s, ly = py + ny * off * s;
+            if (this.isPointBlocked(lx, ly, 0.12)) continue;
+            if (!nearMapped(lx, ly)) out.push({ x: lx, y: ly, angle: Math.atan2(-nx * s, -ny * s) });
+            break;
+          }
+          side = -side;
+          acc += spacing;
+        }
+        acc -= segLen;
+      }
+    }
+    const cap = 2600;
+    if (out.length <= cap) return out;
+    const step = out.length / cap;
+    return Array.from({ length: cap }, (_, i) => out[Math.floor(i * step)]);
+  }
+
+  /** The road under a point: the closest spot on its centreline and the direction it runs there. */
+  roadFrame(x: number, y: number): { x: number; y: number; dx: number; dy: number; road: Road } | null {
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    let best = Infinity, out: { x: number; y: number; dx: number; dy: number; road: Road } | null = null;
+    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+      for (const i of this.roadGrid.get(ckey(cx + ox, cy + oy)) ?? []) {
+        const s = this.segs[i];
+        const dx = s.x2 - s.x1, dy = s.y2 - s.y1, l = Math.hypot(dx, dy);
+        if (l < 0.1) continue;
+        const t = clamp(((x - s.x1) * dx + (y - s.y1) * dy) / (l * l), 0, 1);
+        const d = Math.hypot(x - s.x1 - dx * t, y - s.y1 - dy * t);
+        if (d >= best || d > s.halfW) continue;
+        best = d;
+        out = { x: s.x1 + dx * t, y: s.y1 + dy * t, dx: dx / l, dy: dy / l, road: this.roads[s.roadIdx] };
+      }
+    }
+    return out;
+  }
+
+  /** The kerbside spot nearest to a mapped object, `off` metres behind the kerb, facing the road. Null when no road is near. */
+  kerbSpot(x: number, y: number, off: number): { x: number; y: number; angle: number } | null {
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    let best = 14, spot: { x: number; y: number; angle: number } | null = null;
+    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+      for (const i of this.roadGrid.get(ckey(cx + ox, cy + oy)) ?? []) {
+        const s = this.segs[i];
+        const dx = s.x2 - s.x1, dy = s.y2 - s.y1, l = Math.hypot(dx, dy);
+        if (l < 0.1) continue;
+        const t = clamp(((x - s.x1) * dx + (y - s.y1) * dy) / (l * l), 0, 1);
+        const px = s.x1 + dx * t, py = s.y1 + dy * t;
+        const gap = Math.hypot(x - px, y - py) - s.halfW;
+        if (gap >= best) continue;
+        best = gap;
+        const side = (x - px) * -dy + (y - py) * dx >= 0 ? 1 : -1;
+        const nx = (-dy / l) * side, ny = (dx / l) * side;
+        spot = { x: px + nx * (s.halfW + off), y: py + ny * (s.halfW + off), angle: Math.atan2(-nx, -ny) };
+      }
+    }
+    return spot;
   }
 
   /** True when a point lies inside a footprint or closer than `clear` metres to one of its walls. */

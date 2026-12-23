@@ -51,13 +51,40 @@ export interface RawRoad {
   n: number; // index into roadNames
   o: 0 | 1;
   p: number[]; // flat [x0,y0,x1,y1,...]
+  s?: 0 | 1; // mapped surface: 1 = cobbles, setts or paving stones, 0 = asphalt / concrete
+  l?: number; // mapped lane count
 }
 
-export interface RawBuilding {
+/** Index order matches scripts/osm-detail.mjs. */
+export const ROOF_SHAPES = ['flat', 'gabled', 'hipped', 'pyramidal', 'dome', 'skillion', 'mansard', 'round', 'cone'] as const;
+export const WALL_MATERIALS = ['stone', 'brick', 'glass', 'concrete', 'plaster', 'panel'] as const;
+
+/** Mapped appearance of a building or building part. Everything is optional: gaps use the city's own style. */
+export interface RawLook {
+  c?: string; // wall colour, RRGGBB
+  rc?: string; // roof colour, RRGGBB
+  mt?: number; // index into WALL_MATERIALS
+  r?: number; // index into ROOF_SHAPES
+  rh?: number; // roof height in metres, included in h
+  rd?: number; // compass bearing the roof slopes down towards
+  ra?: 1; // ridge runs across the building instead of along it
+  i?: number[][]; // courtyards: inner rings
+}
+
+export interface RawBuilding extends RawLook {
   p: number[];
   h?: number;
   n?: string;
   k?: 0 | 1; // 1 = landmark building
+  o?: 0 | 1; // 1 = collision footprint only: its parts carry the real shape
+}
+
+/** One volume of a building (OSM building:part), or an elevated block such as a skybridge. Scenery only. */
+export interface RawPart extends RawLook {
+  p: number[];
+  h: number;
+  m?: number; // height above ground where the volume starts
+  b?: number; // index of the building it belongs to
 }
 
 export interface RawArea {
@@ -106,6 +133,11 @@ export interface RawCityData {
   landmarks: RawLandmark[];
   spawn: { x: number; y: number; a?: number };
   trees: number[];
+  parts?: RawPart[];
+  /** Mapped street objects: x,y pairs, except crossings (x,y,kind: 0 zebra, 1 plain lines). */
+  props?: { signals: number[]; crossings: number[]; lamps: number[]; hydrants: number[] };
+  shopNames?: string[];
+  shops?: number[]; // x, y, index into shopNames
   stats?: Record<string, number>;
 }
 

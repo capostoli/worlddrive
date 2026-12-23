@@ -46,6 +46,7 @@ uniform vec3 uShopC;
 uniform vec3 uShopD;
 uniform sampler2D uShopAtlas;
 uniform vec2 uShopGrid;
+uniform float uShopSpan; // share of the atlas height holding the generic names (mapped names fill the rest)
 uniform vec3 uCanyon;
 uniform float uCanyonAmt;
 // Set per fragment: how strongly glass should reflect the street canyon instead of the open sky.
@@ -536,7 +537,7 @@ if (wdWall > 0.5) {
   float signIdx = floor(wdHash21(vec2(cellX * 1.31 + wdSeed * 17.0, 3.7)) * uShopGrid.x * uShopGrid.y);
   vec2 signAtlasUv = vec2(
     (mod(signIdx, uShopGrid.x) + signCellUv.x) / uShopGrid.x,
-    1.0 - (floor(signIdx / uShopGrid.x) + 1.0 - signCellUv.y) / uShopGrid.y
+    1.0 - (floor(signIdx / uShopGrid.x) + 1.0 - signCellUv.y) / uShopGrid.y * uShopSpan
   );
   vec3 signTex = texture2D(uShopAtlas, signAtlasUv).rgb;
   vec3 shopSignCol = signTex;

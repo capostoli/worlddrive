@@ -1111,7 +1111,7 @@ export class Renderer {
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0xecdcc8, 0.0026);
-    this.camera = new THREE.PerspectiveCamera(56, 1, 0.25, 1400);
+    this.camera = new THREE.PerspectiveCamera(56, 1, 0.25, 2800); // real supertalls are seen from across the whole city
     this.camera.position.set(0, 12, 20);
 
     /* ------------------------------ City ------------------------------ */
@@ -1332,8 +1332,10 @@ export class Renderer {
         if (this.quality === 'high') {
           atmo.uniforms.uSSR.value = params.get('ssr') !== '0';
           tagSurface(this.city.roadMat, '0.28 * (1.0 - smoothstep(.4,.72,roughness))');
+          const surfaced = new Set<THREE.Material>(); // building chunks share one material
           this.city.group.traverse(o => {
-            if (!(o instanceof THREE.Mesh)) return;
+            if (!(o instanceof THREE.Mesh) || surfaced.has(o.material)) return;
+            if (/^(buildings|landmarks-(facade|glass))$/.test(o.name)) surfaced.add(o.material);
             if (o.name === 'buildings' || o.name === 'landmarks-facade') tagSurface(o.material, '.23 * (1. - smoothstep(.08,.32,roughnessFactor))');
             if (o.name === 'landmarks-glass') tagSurface(o.material, '.28');
           });
@@ -1541,6 +1543,7 @@ export class Renderer {
     if (this.fixedQuality) return;
     if (this.quality === 'high') {
       this.quality = 'medium';
+      this.city.detailRange = 260;
       if (this.motionBlur) this.motionBlur.enabled = false;
       if (this.atmoPass) this.atmoPass.uniforms.uSSR.value = false;
       this.dprCap = 1.25;
@@ -1548,6 +1551,7 @@ export class Renderer {
       this.perfWarmup = 0; this.perfAccum = 0; this.perfFrames = 0;
     } else if (this.quality === 'medium') {
       this.quality = 'low';
+      this.city.detailRange = 140;
       this.dprCap = 1;
       this.useComposer = false;
       this.renderer.shadowMap.enabled = false;
