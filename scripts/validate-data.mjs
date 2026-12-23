@@ -1,5 +1,5 @@
 // Validates every prefetched city snapshot: schema, drivable spawn, connected routing to three landmarks, compact size.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -82,7 +82,17 @@ for (const m of meta) {
   errs.push(...wrongWayLegs(raw));
   // roads/buildings sizes
   if (raw.buildings.length < 500) errs.push(`few buildings (${raw.buildings.length})`);
-  if (raw.roads.length < 100) errs.push(`few roads (${raw.roads.length})`);
+  if (raw.roads.length < (m.ground ? 40 : 100)) errs.push(`few roads (${raw.roads.length})`);
+  if (m.ground) {
+    // Surveyed places: every photograph and per-point measurement the game will ask for must be there.
+    const g = join(ROOT, 'public/data/ground');
+    const need = [`${m.id}-near.webp`, `${m.id}-far.webp`, ...(raw.ground?.tiles?.have ?? []).map((k) => join(m.id, `${k}.webp`))];
+    const missing = need.filter((f) => !existsSync(join(g, f)));
+    if (missing.length) errs.push(`${missing.length} ground photographs missing (${missing[0]})`);
+    if (raw.treeH?.length !== raw.trees.length / 2) errs.push('trees without a measured height');
+    if (raw.roads.some((r) => r.z && r.z.length !== r.p.length / 2)) errs.push('deck heights out of step with the road');
+    if (!raw.ground?.tiles) errs.push('no lidar pass yet');
+  }
   if (errs.length) { fail++; console.log(`✗ ${m.id.padEnd(11)} ${sizeKb}KB — ${errs.join('; ')}`); }
   else console.log(`✓ ${m.id.padEnd(11)} ${String(sizeKb).padStart(4)}KB · ${raw.roads.length} roads · ${raw.buildings.length} buildings · ${raw.areas.length} areas · landmarks: ${raw.landmarks.map((l, i) => `${l.n} (${reach[i]}m)`).join(', ')}`);
 }
@@ -90,4 +100,4 @@ const extra = [...files].filter((f) => !meta.some((m) => `${m.id}.json` === f));
 if (extra.length) console.log('extra files:', extra.join(', '));
 await vite.close();
 if (fail) { console.error(`\n${fail} city snapshot(s) failed validation`); process.exit(1); }
-console.log('\nAll 10 city snapshots valid.');
+console.log(`\nAll ${meta.length} city snapshots valid.`);

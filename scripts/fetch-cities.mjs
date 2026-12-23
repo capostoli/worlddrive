@@ -9,6 +9,8 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import polygonClipping from 'polygon-clipping';
+import { attachWalks, seaFromCoastline } from './osm-coast.mjs';
 import { coverage, parseColour, parseMaterial, parseMinHeight, parseRoof, parseRoofDirection, parseRoofHeight, parseSurface, parseTopHeight, pointInRing } from './osm-detail.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,10 +40,12 @@ const ROAD_LIMITS = [
   [10, 30], [9, 26], [8, 24], [7, 20], [6, 17], [4.8, 13], [4, 9.5], [3.2, 8], [4.5, 11], [5, 16],
 ];
 // Area kinds: 0 grass, 1 forest, 2 park, 3 garden, 4 pitch, 5 sand, 6 cemetery, 7 plaza, 8 water
-const AREA = { grass: 0, forest: 1, park: 2, garden: 3, pitch: 4, sand: 5, cemetery: 6, plaza: 7, water: 8 };
+const AREA = { grass: 0, forest: 1, park: 2, garden: 3, pitch: 4, sand: 5, cemetery: 6, plaza: 7, water: 8, parking: 9 };
 const ROAD_FILTER = '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|road)$';
 const SKIP_SERVICE = new Set(['parking_aisle', 'driveway', 'drive-through', 'emergency_access']);
 
+/** Half-extent in metres of the far aerial photograph, and of the sea drawn around a coastal place. */
+const FAR = 7400;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const round1 = (v) => Math.round(v * 10) / 10;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -95,6 +99,18 @@ async function overpass(query, label, timeoutMs = 210000) {
 }
 
 /* --------------------------- Geometry helpers --------------------------- */
+
+/** Simplify a line but never drop the points where keep(x, y) holds, such as junctions shared with other streets. */
+function simplifyKeeping(points, tol, keep) {
+  const out = [];
+  let from = 0;
+  for (let i = 1; i < points.length; i++) {
+    if (i < points.length - 1 && !keep(points[i])) continue;
+    out.push(...simplifyOpen(points.slice(from, i + 1), tol).slice(out.length ? 1 : 0));
+    from = i;
+  }
+  return out.length ? out : points;
+}
 
 function simplifyOpen(points, tol) {
   if (points.length <= 2) return points;
@@ -231,7 +247,7 @@ function trimRuns(pts, maxR) {
   return runs;
 }
 
-function lineToRuns(xy, maxR, simplifyTol = 0) {
+function lineToRuns(xy, maxR, simplifyTol = 0, keep = null) {
   const runs = [];
   let cur = [];
   for (let i = 0; i < xy.length; i++) {
@@ -248,7 +264,7 @@ function lineToRuns(xy, maxR, simplifyTol = 0) {
   if (cur.length >= 2) runs.push(cur);
   const result = [];
   for (let run of runs) {
-    if (simplifyTol > 0) run = simplifyOpen(run, simplifyTol);
+    if (simplifyTol > 0) run = keep ? simplifyKeeping(run, simplifyTol, keep) : simplifyOpen(run, simplifyTol);
     const f = flat(run);
     if (f.length >= 4 && lineLength(f) >= 3) result.push(f);
   }
@@ -423,7 +439,17 @@ out geom;`;
   nwr(${around})["amenity"~"^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|theatre|cinema)$"]["name"];
 );
 out center tags;`;
-  return { landmarkQ, roadsQ, buildingsQ, greenQ, detailQ };
+  const dy = FAR / 110540, dx = FAR / (111320 * Math.cos((lat * Math.PI) / 180));
+  const box = [lat - dy, lon - dx, lat + dy, lon + dx].map((v) => v.toFixed(5)).join(',');
+  const coastQ = `[out:json][timeout:120];
+(
+  way(${box})["natural"="coastline"];
+  way(${around})["highway"~"^(footway|cycleway|path)$"];
+  way(${around})["amenity"="parking"];
+  way(${around})["highway"="service"]["service"="parking_aisle"];
+);
+out geom;`;
+  return { landmarkQ, roadsQ, buildingsQ, greenQ, detailQ, coastQ };
 }
 
 /* --------------------------- Landmark resolution --------------------------- */
@@ -525,6 +551,13 @@ function processCity(city, raw) {
     return true;
   };
 
+  // Points used by more than one street are junctions: they must survive simplification or side streets fall off the network.
+  const uses = new Map();
+  for (const el of raw.roads.elements || []) {
+    if (el.type === 'way' && el.tags?.highway) for (const g of el.geometry || []) { const k = project(g.lat, g.lon, lat0, lon0).join(); uses.set(k, (uses.get(k) || 0) + 1); }
+  }
+  const junction = (p) => uses.get(p.join()) > 1;
+
   for (const el of raw.roads.elements || []) {
     const t = el.tags || {};
     if (el.type === 'way' && t.highway) {
@@ -545,12 +578,13 @@ function processCity(city, raw) {
       const n = nameIdx(nm);
       const w = parseWidth(t, cls);
       const o = ['yes', 'true', '1', '-1'].includes(t.oneway) ? 1 : 0;
-      const runs = lineToRuns(xy, R + 210, 0.35);
+      const runs = lineToRuns(xy, R + 210, 0.35, junction);
       for (const p of runs) {
         if (p.length < 4 || lineLength(p) < 5) continue;
         const road = { c: cls, w, n, o, p };
         const surface = parseSurface(t.surface);
         if (surface != null) road.s = surface;
+        if (city.ground && t.bridge && t.bridge !== 'no') road.br = 1;
         const lanes = parseInt(t.lanes, 10);
         if (lanes > 0 && lanes < 10) road.l = lanes;
         roads.push(road);
@@ -568,6 +602,30 @@ function processCity(city, raw) {
     } else if (t.place === 'square') {
       for (const ring of ringsFromElement(el, lat0, lon0)) addArea(ring, AREA.plaza, t.name, 0.5, 60);
     }
+  }
+
+  /* ---- Sea, footpaths and parking lots ---- */
+  let walks = [], aisles = [];
+  if (city.ground) {
+    const els = raw.coast.elements || [];
+    const line = (el) => el.geometry.map((g) => project(g.lat, g.lon, lat0, lon0));
+    for (const poly of seaFromCoastline(els.filter((e) => e.tags?.natural === 'coastline').map(line), FAR, polygonClipping)) {
+      const [outer, ...holes] = poly.map((r) => simplifyRing(r, 0.6)).filter((r) => r.length >= 3);
+      if (!outer || areaOf(outer) < 60) continue;
+      const item = { p: flat(outer), k: AREA.water };
+      const inner = holes.filter((h) => areaOf(h) > 40).map(flat);
+      if (inner.length) item.i = inner;
+      areas.push({ item, area: 1e9 });
+    }
+    for (const el of els) {
+      const t = el.tags || {};
+      if (t.amenity === 'parking' && !['underground', 'multi-storey', 'rooftop'].includes(t.parking)) for (const ring of ringsFromElement(el, lat0, lon0)) addArea(ring, AREA.parking, '', 0.4, 60);
+    }
+    const paths = els.filter((e) => ['footway', 'cycleway', 'path'].includes(e.tags?.highway) && !['crossing', 'traffic_island', 'access_aisle'].includes(e.tags.footway) && !/^(ground|dirt|sand|grass|unpaved)$/.test(e.tags.surface || ''));
+    walks = attachWalks(roads, paths.flatMap((e) => lineToRuns(line(e), R + 200, 0.2).map((p) => ({ p, w: round1(clamp(parseMeters(e.tags.width) || (e.tags.highway === 'footway' ? 1.7 : 2.6), 1.2, 5)) }))));
+    aisles = els.filter((e) => e.tags?.service === 'parking_aisle').flatMap((e) => lineToRuns(line(e), R + 200, 0.2));
+    for (const r of roads) r.k ??= 0;
+    console.log(`    ground: ${walks.length} footpaths, ${aisles.length} parking aisles, ${roads.filter((r) => r.k).length} streets with kerbside pavement`);
   }
 
   /* ---- Buildings ---- */
@@ -599,7 +657,7 @@ function processCity(city, raw) {
   /* ---- Limit/select areas ---- */
   const waterAreas = areas.filter((a) => a.item.k === AREA.water);
   const landAreas = areas.filter((a) => a.item.k !== AREA.water).sort((a, b) => b.area - a.area).slice(0, 420);
-  const finalAreas = landAreas.concat(waterAreas.slice(0, 60))
+  const finalAreas = landAreas.concat(waterAreas.slice(0, city.ground ? 400 : 60))
     .sort((a, b) => a.item.k - b.item.k)
     .map((a) => a.item);
 
@@ -783,6 +841,7 @@ function processCity(city, raw) {
     landmarks,
     spawn: { x: spX, y: spY, a: heading },
     trees: flatTrees,
+    ...(city.ground ? { walks, aisles } : {}),
     stats,
   };
   return out;
@@ -975,6 +1034,7 @@ async function fetchCity(city) {
     await sleep(900);
     raw.detail = await overpass(q.detailQ, 'street objects', 150000);
     await sleep(900);
+    if (city.ground) { raw.coast = await overpass(q.coastQ, 'coast/paths', 150000); await sleep(900); }
     // A city without buildings is never worth writing: let a failure here keep the previous snapshot.
     raw.buildings = SKIP_BUILDINGS ? { elements: [] } : await overpass(q.buildingsQ, 'buildings', 300000);
     if (!SKIP_BUILDINGS) {
