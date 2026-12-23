@@ -36,6 +36,9 @@ export interface TrafficCar {
   zest: number;
   /** Seconds spent held up by the player's car (drives the horn). */
   blocked: number;
+  /** Metres shifted to the car's right to get round a player who stands in the way, and the shift it is after. */
+  dodge: number;
+  dodgeTo: number;
   /** Seconds spent queueing for a junction, and spent stationary for any reason other than a red light. */
   waiting: number;
   stuck: number;
@@ -193,7 +196,7 @@ export class TrafficSystem {
   playerHL = 2.18;
   readonly cars: TrafficCar[] = [];
   private readonly world: CityWorld;
-  private readonly leftHanded: boolean;
+  readonly leftHanded: boolean;
   private readonly edges: TEdge[] = [];
   private spawnPool = { x: Infinity, y: Infinity, indices: [] as number[] };
   private readonly nodeEdges: number[][] = [];
@@ -268,7 +271,7 @@ export class TrafficSystem {
       colorIdx: this.pickColor(variant), variant, scale: 0.94 + Math.random() * 0.12,
       len: TRAFFIC_VARIANT_INFO[variant]?.length ?? 4.1, wid: TRAFFIC_VARIANT_INFO[variant]?.width ?? 1.84,
       braking: false, stun: 0, nearMissCooldown: 0, hitCooldown: 0,
-      zest: 0.86 + Math.random() * 0.28, blocked: 0,
+      zest: 0.86 + Math.random() * 0.28, blocked: 0, dodge: 0, dodgeTo: 0,
       waiting: 0, stuck: 0, waitsFor: null, push: 0, pushes: 0, passGap: Infinity, passSpeed: 0, passHit: false,
       inCurve: null, outCurve: null,
     };
@@ -406,7 +409,7 @@ export class TrafficSystem {
       car.dir = dir;
       car.s = s;
       car.speed = 4 + Math.random() * 4;
-      car.stun = 0; car.blocked = 0; car.waiting = 0; car.stuck = 0;
+      car.stun = 0; car.blocked = 0; car.dodge = 0; car.dodgeTo = 0; car.waiting = 0; car.stuck = 0;
       car.passGap = Infinity; car.passHit = false;
       car.inCurve = null;
       this.planNext(car);
@@ -501,6 +504,13 @@ export class TrafficSystem {
 
   /** Pose of `car` after driving `ahead` more metres along its planned path (this street, then the next one). */
   private poseAhead(car: TrafficCar, ahead: number, out: { x: number; y: number; heading: number }): void {
+    this.lanePose(car, ahead, out);
+    if (!car.dodge && !car.dodgeTo) return;
+    const want = car.dodgeTo - car.dodge, off = car.dodge + Math.sign(want) * Math.min(Math.abs(want), ahead * 0.5);
+    out.x -= Math.sin(out.heading) * off; out.y += Math.cos(out.heading) * off;
+  }
+
+  private lanePose(car: TrafficCar, ahead: number, out: { x: number; y: number; heading: number }): void {
     const e = this.edges[car.edge];
     const s = car.s + ahead;
     const k = car.outCurve;
@@ -666,7 +676,7 @@ export class TrafficSystem {
       if (pDist > 255 || (c.stuck > 9 && unseen)) {
         if (this.assignCar(c, player.x, player.y, 145, 235)) continue;
       }
-      if (c.stun > 0) continue;
+      if (c.stun > 0) { c.blocked += dt; continue; }
 
       let guard = 0;
       while (guard++ < 4) {
@@ -752,6 +762,16 @@ export class TrafficSystem {
       if (c.push <= 0 && stop.car && free < 5) c.waitsFor = stop.car;
       if (stop.player && free < 5) c.blocked += dt;
       else c.blocked = Math.max(0, c.blocked - dt * 2);
+      // A player who stays in the way is driven round, on whichever side has more room, not waited for all day.
+      if (c.blocked > 6 && !c.dodgeTo) {
+        const right = -(player.x - c.x) * Math.sin(c.heading) + (player.y - c.y) * Math.cos(c.heading);
+        c.dodgeTo = right > 0 ? -2.1 : 2.1;
+      } else if (c.blocked > 16) { c.dodgeTo = -c.dodgeTo; c.blocked = 6.5; }
+      else if (c.dodgeTo && pDist > 11) c.dodgeTo = 0;
+      if (c.dodge !== c.dodgeTo) {
+        const step = (0.45 + c.speed * 0.3) * dt, want = c.dodgeTo - c.dodge;
+        c.dodge = Math.abs(want) <= step ? c.dodgeTo : c.dodge + Math.sign(want) * step;
+      }
 
       const rateUp = 4.2, rateDown = target < 0.5 ? 13 : 8.8;
       if (c.speed < target) c.speed = Math.min(target, c.speed + rateUp * dt);
@@ -815,7 +835,8 @@ export class TrafficSystem {
           car.vy += ny * Math.min(3.2, t.speed * 0.35 + 0.5);
         }
         t.hitCooldown = 0.85;
-        t.stun = 0.9;
+        // A nudge at walking pace only makes it pause; leaning on a car must not pin it for ever.
+        t.stun = impact > 2 ? 0.9 : 0.25;
         t.passHit = true;
         t.speed *= 0.12;
         out.push({ x: t.x + nx * hw, y: t.y + ny * hw, nx, ny, impact, car: t });

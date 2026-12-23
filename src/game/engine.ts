@@ -1079,6 +1079,16 @@ export class Game {
     this.car.x = this.lastSafe.x;
     this.car.y = this.lastSafe.y;
     this.car.heading = this.lastSafe.heading;
+    // The last dry spot may be half on the pavement and aimed at the water: line up in the lane instead.
+    const f = this.world.roadFrame(this.car.x, this.car.y);
+    if (f) {
+      const along = Math.cos(this.car.heading) * f.dx + Math.sin(this.car.heading) * f.dy < 0 ? -1 : 1;
+      const off = f.road.oneway ? 0 : Math.min(1.8, f.road.width / 4) * (this.traffic.leftHanded ? -1 : 1) * along;
+      this.car.x = f.x - f.dy * off;
+      this.car.y = f.y + f.dx * off;
+      this.car.heading = Math.atan2(f.dy * along, f.dx * along);
+      this.lastSafe = { x: this.car.x, y: this.car.y, heading: this.car.heading };
+    }
     this.lift = this.world.deckAt(this.car.x, this.car.y, this.lift); this.slope = 0;
     this.car.vx = 0; this.car.vy = 0; this.car.vf = 0; this.car.vr = 0; this.car.steer = 0; this.steer = 0;
     this.roadInfo = this.world.nearestRoad(this.car.x, this.car.y);
