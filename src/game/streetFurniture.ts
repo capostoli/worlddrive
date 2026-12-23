@@ -1652,6 +1652,8 @@ export interface SpotOptions {
   require?: (r: Road) => boolean;
   step?: number;
   maxPerRoad?: number;
+  /** Pavement width, where it is wider than the street class suggests. */
+  walk?: number;
   /** Max instances of this prop type on roads sharing one name (spreads props across different streets). */
   maxPerName?: number;
 }
@@ -1679,7 +1681,7 @@ export function placeSpots(world: CityWorld, occ: Occupancy, rnd: () => number, 
       if (d < best) best = d;
     }
     if (best > focus.r) continue;
-    const sw = sidewalkWidthFor(r.cls);
+    const sw = o.walk ?? sidewalkWidthFor(r.cls);
     if (sw - 0.3 - o.halfD < o.offMin) continue;
     const pri = (o.prefer ? o.prefer(r) : 0) + (r.cls <= 2 ? 11 : r.cls <= 4 ? 7 : 3)
       + Math.min(r.width, 18) * 0.55 - best * 0.014 + rnd() * 4;
@@ -1695,7 +1697,7 @@ export function placeSpots(world: CityWorld, occ: Occupancy, rnd: () => number, 
 
   for (const { r } of roads) {
     if (placed.length >= o.count) break;
-    const sw = sidewalkWidthFor(r.cls);
+    const sw = o.walk ?? sidewalkWidthFor(r.cls);
     const maxOff = Math.min(o.offMax ?? 99, sw - 0.26 - o.halfD);
     if (maxOff < o.offMin) continue;
     const nameKey = normName(r.name) || `#${r.idx}`;
@@ -2019,7 +2021,32 @@ export function buildParkingSign(g: Geo, cell: number, poleCol: Col, frameCol: C
 }
 
 /** Round planter with a small palm. */
-export function buildPalmPlanter(g: Geo, rnd: () => number, planterCol: Col, trunkCol: Col): void {
+export function buildPalmPlanter(g: Geo, rnd: () => number, planterCol: Col, trunkCol: Col, areca = false): void {
+  if (areca) {
+    // A glazed round pot of areca palm: many slim arching fronds from the soil, no trunk.
+    g.matte.cyl(planterCol, 0, 0, 0.34, 0.52, 0, 0.42, 12);
+    g.matte.cyl(planterCol, 0, 0, 0.56, 0.56, 0.42, 0.09, 12);
+    g.matte.cyl('#3a3026', 0, 0, 0.48, 0.48, 0.5, 0.02, 12);
+    const leaf: Col[] = ['#5d8c3a', '#4b7d34', '#74994a', '#3f6f33'];
+    for (let k = 0; k < 15; k++) {
+      const a = k * 2.4 + rnd() * 0.5, dx = Math.cos(a), dz = Math.sin(a), reach = 0.45 + rnd() * 0.65, top = 1.35 + rnd() * 0.75 - reach * 0.25;
+      const at = (t: number): V3 => [dx * reach * t * t, 0.5 + (top - 0.5) * (1.7 * t - 0.75 * t * t), dz * reach * t * t], col = leaf[k % 4];
+      for (let j = 0; j < 7; j++) {
+        // Leaflets in pairs along the arching stem, shortest at the tip.
+        const t = 0.4 + j * 0.095, p = at(t), q = at(t + 0.05), l = 0.36 * (1.15 - t);
+        for (const s of [-1, 1]) {
+          const tip: V3 = [p[0] - dz * l * s + dx * 0.16, p[1] - 0.1 * t, p[2] + dx * l * s + dz * 0.16];
+          g.matte.tri(col, p, q, tip); g.matte.tri(col, p, tip, q);
+        }
+      }
+      const b0 = at(0), b1 = at(0.55), b2 = at(1), w = 0.012;
+      for (const [u, v] of [[b0, b1], [b1, b2]] as [V3, V3][]) {
+        const m: V3 = [u[0] - dz * w * 2, u[1], u[2] + dx * w * 2];
+        g.matte.tri('#8a9a4a', u, v, m); g.matte.tri('#8a9a4a', u, m, v);
+      }
+    }
+    return;
+  }
   g.matte.cyl(planterCol, 0, 0, 0.56, 0.64, 0, 0.5, 8);
   g.matte.cyl(tint('#b8ad9c', 1.06), 0, 0, 0.68, 0.68, 0.5, 0.08, 8);
   g.matte.cyl('#3a3026', 0, 0, 0.55, 0.55, 0.575, 0.025, 8);
@@ -2678,9 +2705,25 @@ function propsSingapore(g: Geo, world: CityWorld, P: PropCtx): void {
   }
 }
 
+/** First Street, Fort Myers: glazed pots of palms, white iron benches, café tables under market umbrellas. */
+function propsRiverDistrict(g: Geo, P: PropCtx): void {
+  const rnd = P.rnd, street = { walk: 4.6, maxCls: 8, minWidth: 6, maxPerRoad: 40, maxPerName: 60, require: (r: Road) => r.cls === 8 && r.cobbled === true };
+  const plain = (c: string): string[] => [c, c];
+  const umbrellas = [plain('#e9b32c'), plain('#2f6b52'), plain('#e9b32c'), plain('#efe8d8'), plain('#9c2f2a')];
+  const cafes = P.place('river-cafe', { ...street, count: 26, halfW: 1.65, halfD: 0.85, offMin: 1.75, offMax: 2.5, minGap: 17, step: 11, focus: P.focus });
+  cafes.forEach((s, i) => { const u = umbrellas[i % umbrellas.length]; cafeCluster(g, s, rnd, u, u, '#d9d5ca', ['#2b3034', '#3a3f44']); });
+  const pots = ['#c9a04a', '#b5653f', '#c9a04a', '#3f6f78'];
+  const palms = P.place('river-pot', { ...street, count: 40, halfW: 0.66, halfD: 0.66, offMin: 0.85, offMax: 1.0, minGap: 13, step: 8, focus: P.focus });
+  palms.forEach((s, i) => { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); buildPalmPlanter(g, rnd, pots[i % pots.length], '#7a6650', true); });
+  for (const s of P.place('river-bench', { ...street, count: 30, halfW: 0.92, halfD: 0.34, offMin: 0.64, offMax: 0.9, minGap: 18, step: 9, focus: P.focus })) {
+    g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); benchWood(g, '#e9e8e3', '#dcdbd6');
+  }
+}
+
 /** Neutral fallback set for live-fetched cities without a bespoke prop list. */
 function propsGeneric(g: Geo, world: CityWorld, P: PropCtx): void {
   const rnd = P.rnd;
+  if (world.raw.id === 'fort-myers') propsRiverDistrict(g, P);
   {
     const spots = P.place('generic-1', { count: 8, halfW: 0.33, halfD: 0.33, offMin: 0.55, offMax: 0.9, minGap: 30, minWidth: 7, focus: P.focus });
     for (const s of spots) { g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw); trashBox(g, '#3f4a46', '#2b3431'); }
@@ -2703,7 +2746,7 @@ function buildCityProps(g: Geo, world: CityWorld, cityId: string, occ: Occupancy
     place(label, o) {
       // Lee County has bins and benches along its few walkable main streets, and no bollards.
       if (cityId === 'florida' && label === 'generic-2') return [];
-      const spots = placeSpots(world, occ, rnd, cityId === 'florida' ? { ...o, require: (r) => r.cls >= 4 && r.kerbs === 3 } : o);
+      const spots = placeSpots(world, occ, rnd, cityId === 'florida' ? { ...o, require: (r) => r.cls >= 4 && r.kerbs === 3 && (o.require?.(r) ?? true) } : o);
       counts[label] = spots.length;
       sites[label] = spots.map((s) => ({ x: +s.x.toFixed(1), z: +s.z.toFixed(1), yaw: +s.yaw.toFixed(3), road: s.road.name || '(unnamed)' }));
       return spots;

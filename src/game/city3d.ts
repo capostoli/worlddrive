@@ -407,6 +407,11 @@ function addPaintRibbon(pts: number[], lateral: number, width: number, dash: num
   }
 }
 
+/** Downtown Fort Myers lays its brick from shopfront to shopfront, pavements included. */
+function brickWalk(world: CityWorld, r: Road): boolean {
+  return world.raw.id === 'fort-myers' && r.cls === 8 && r.cobbled === true;
+}
+
 /** Outer edge of the surveyed extra tarmac on one side of a road, `out` metres beyond it, split where it is narrower than `min`. */
 interface PavedEdge { pts: number[]; w: number[]; nx: number[]; nz: number[]; s: number[] }
 function pavedEdges(world: CityWorld, r: Road, side: 1 | -1, min: number, out: number): PavedEdge[] {
@@ -768,7 +773,10 @@ function addBalconies(w: BGeo, e: WallEdge, top: number, fH: number, seed: numbe
 const TOWN_STREETS: Record<string, RegExp> = {
   'coconut-point': /^(Fashion Drive|Via Villagio|Mediterranean Drive|Village Shops Way|Cinema Way|Via Venezia Way|Via Sardinia Way|Via Monte Carlo Way)$/,
   alico: /^Gulf Coast Main Street$/,
+  'fort-myers': /^(First Street|Hendry Street|Broadway|Main Street|Jackson Street|Dean Street|Bay Street)$/,
 };
+/** The 1920s river district: limewashed stucco in cream, white and butter yellow with the odd terracotta front. */
+const TOWN_RIVER = ['#ece4d0', '#d9cfae', '#f0ece2', '#e3c98e', '#e8dfc9', '#c98f74', '#f2efe6', '#dcd3bd', '#cfd6cf', '#e9d9b0'];
 const TOWN_PAINT = ['#b87764', '#c4a05c', '#d6bd97', '#c08c70', '#ddcfb4', '#a87f6c', '#cda873', '#c8b8a0', '#b99378', '#e2dac8'];
 // Gulf Coast Town Center is cream and white throughout.
 const TOWN_PALE = ['#e8e4da', '#d9d2c2', '#e2dccf', '#c9c1b1', '#ece9e1', '#d6cdb9', '#dfd9cc', '#b9b1a2', '#e6e0d2', '#d2c7b2'];
@@ -1811,6 +1819,7 @@ export class CityScene {
       }
       // A microscopic per-road height stagger prevents coplanar z-fighting where corner pavements from two streets overlap.
       const yTop = 0.16 + (r.idx % 89) * 0.00032, yCurb = roadY(r.cls) - 0.005;
+      const pavers = brickWalk(world, world.roads[r.idx]);
       const pushTopPoly = (ring: CRing) => {
         if (ring.length < 3) return;
         const contour: THREE.Vector2[] = [];
@@ -1827,7 +1836,8 @@ export class CityScene {
           const p0 = contour[f[0]], p1 = contour[f[1]], p2 = contour[f[2]];
           const crossY = (p1.y - p0.y) * (p2.x - p0.x) - (p1.x - p0.x) * (p2.y - p0.y);
           const tri = crossY >= 0 ? [p0, p1, p2] : [p0, p2, p1];
-          for (const p of tri) {
+          if (pavers) for (const p of tri) { cobblePos.push(p.x, yTop, p.y); cobbleUv.push(p.x / 2.8, p.y / 2.8); }
+          else for (const p of tri) {
             sidewalkPos.push(p.x, yTop, p.y); sidewalkCol.push(1, 1, 1); sidewalkNormals.push(0, 1, 0);
             sidewalkUv.push(p.x / 4.2, p.y / 4.2);
           }
@@ -1994,8 +2004,9 @@ export class CityScene {
       }
       if (r.kerbs == null) { addSidewalkSide(r, 1, sw); addSidewalkSide(r, -1, sw); }
       else {
-        if (r.kerbs & 2) addSidewalkSide(r, 1, Math.min(sw, 2.4));
-        if (r.kerbs & 1) addSidewalkSide(r, -1, Math.min(sw, 2.4));
+        const walk = brickWalk(world, r) ? 4.6 : Math.min(sw, 2.4);
+        if (r.kerbs & 2) addSidewalkSide(r, 1, walk);
+        if (r.kerbs & 1) addSidewalkSide(r, -1, walk);
       }
 
       // Lane paint: centre line + lane dividers on wider avenues.
@@ -2204,7 +2215,7 @@ export class CityScene {
       vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.35,
     });
     this.sidewalkMat.normalScale.set(0.8, 0.8);
-    this.sidewalkMat.onBeforeCompile = (shader) => {
+    const lampLit = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, this.lampUniforms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPosL;')
@@ -2213,6 +2224,7 @@ export class CityScene {
         .replace('#include <common>', `#include <common>\nvarying vec3 vWPosL;\n${LAMP_FRAG_PARS}`)
         .replace('#include <lights_fragment_end>', lampLightChunk('vWPosL'));
     };
+    this.sidewalkMat.onBeforeCompile = lampLit;
     this.sidewalkMat.customProgramCacheKey = () => 'worlddrive-walk-v2';
     this.sidewalkMesh = new THREE.Mesh(makeColoredGeo(sidewalkPos, sidewalkNormals, sidewalkCol, sidewalkUv), this.sidewalkMat);
     this.sidewalkMesh.name = 'sidewalks';
@@ -2274,6 +2286,8 @@ export class CityScene {
       roughness: 1, metalness: 0.01, envMapIntensity: 0.5, color: '#ffffff',
     });
     this.cobbleMat.normalScale.set(1.0, 1.0);
+    this.cobbleMat.onBeforeCompile = lampLit;
+    this.cobbleMat.customProgramCacheKey = () => 'worlddrive-walk-v2';
     if (aerial) Object.assign(this.cobbleMat, cloneSet(P.walkPavers));
     if (cobblePos.length) {
       const geo = makeColoredGeo(cobblePos, cobbleNormals, null, cobbleUv);
@@ -2610,7 +2624,8 @@ export class CityScene {
       return walls;
     };
     const townName = TOWN_STREETS[world.raw.id], town: number[] = [];
-    if (townName) for (const r of world.roads) if (townName.test(r.name ?? '')) {
+    const oldTown = world.raw.id === 'fort-myers';
+    if (townName) for (const r of world.roads) if (townName.test(r.name ?? '') && (!oldTown || r.cls === 8)) {
       for (let i = 0; i + 3 < r.pts.length; i += 2) {
         const dx = r.pts[i + 2] - r.pts[i], dy = r.pts[i + 3] - r.pts[i + 1], l = Math.hypot(dx, dy) || 1;
         for (let s = 0; s < l; s += 6) town.push(r.pts[i] + dx * s / l, r.pts[i + 1] + dy * s / l);
@@ -2725,17 +2740,18 @@ export class CityScene {
       }
       if (hideForLandmark) { hidden.add(b.idx); continue; }
       const { shell: w, detail: dw } = chunkAt(b.cx, b.cy);
-      const isTown = !!townSpots && !b.outlineOnly && !b.look.i?.length && !b.look.w && b.h > 4.5 && b.h < 17 && b.area > 260 && b.area < 9000
-        && (!b.look.use || b.look.use === 'retail') && corners.some((p, i) => {
-          const q = corners[(i + 1) % n];
-          return townSpots.some(p[0], p[1], 24) || townSpots.some((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 24);
-        });
+      const onTown = !!townSpots && corners.some((p, i) => {
+        const q = corners[(i + 1) % n];
+        return townSpots.some(p[0], p[1], 24) || townSpots.some((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 24);
+      });
+      const isTown = onTown && !b.outlineOnly && !b.look.i?.length && (oldTown || !b.look.w) && b.h > 4.5 && b.h < 17 && b.area > (oldTown ? 90 : 260) && b.area < 9000
+        && (!b.look.use || b.look.use === 'retail' || oldTown && b.look.use === 'home');
       const store = !isTown && !!bays && !b.look.i?.length && !b.look.w && !b.outlineOnly && b.h > 3.4 && b.h < 15.5
         && (b.look.use === 'retail' ? b.area > 260 : !b.look.use && b.area > 1700)
         && bays.some(b.cx, b.cy, 38 + Math.sqrt(b.area) * 0.6);
       // Flats and hotels on this coast put a balcony on every unit.
       const flats = b.look.use === 'home' || b.look.use === 'hotel';
-      const condo = this.surveyed && !store && !isTown && b.h > 8.5 && b.h < 90 && b.area > 230 && b.area < 6000
+      const condo = this.surveyed && !store && !isTown && !(oldTown && onTown) && b.h > 8.5 && b.h < 90 && b.area > 230 && b.area < 6000
         && (flats || (!b.look.use && b.look.mt === undefined && rand(b.idx * 0.37 + 2.1) > (b.h > 20 ? 0 : b.h > 12 ? 0.12 : 0.3)));
       const isAccent = !store && !condo && !isTown && (b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14));
       const [cx, cz] = centroidOf(corners);
@@ -2785,7 +2801,7 @@ export class CityScene {
       const sd = styleDefs[style] || styleDefs[FACADE_STYLES.STUCCO];
       // Treat mapped ground-floor businesses as evidence of mixed use, even in apartment blocks.
       const lobby = use === 'hotel' || use === 'office';
-      const publicFront = use === 'retail' || use === 'hotel' || use === 'office' ||
+      const publicFront = oldTown && onTown || use === 'retail' || use === 'hotel' || use === 'office' ||
         (use !== 'civic' && (businesses.some((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2,
           Math.hypot(bw, bd) / 2, (x, z) => pointInPoly(x, z, b.pts)) ||
           // In the surveyed suburbs an untagged small building is a house.
@@ -2847,7 +2863,7 @@ export class CityScene {
         }
         tierTopY = h;
       } else if (isTown) {
-        const t = addTownFronts(w, dw, corners, h, seed, world.raw.id === 'alico' ? TOWN_PALE : TOWN_PAINT, (e) => {
+        const t = addTownFronts(w, dw, corners, h, seed, world.raw.id === 'alico' ? TOWN_PALE : oldTown ? TOWN_RIVER : TOWN_PAINT, (e) => {
           for (const at of [0.5, 0.2, 0.8]) for (const out of [6, 13, 20]) if (townSpots!.some(e.ox + e.tx * e.len * at + e.nx * out, e.oz + e.tz * e.len * at + e.nz * out, 8)) return true;
           return false;
         }, this.detail !== 'low');
@@ -4085,7 +4101,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     if (this.surveyed) {
       // Florida asphalt is old limestone aggregate, bleached tan-grey by the sun; the brick streets are red clay pavers.
       for (const r of colors.roads) r.multiply(new THREE.Color(1.78, 1.7, 1.56)).lerp(C('#9b968c'), 0.2);
-      colors.cobble.multiply(C('#b57f6c'));
+      colors.cobble.multiply(C('#b3897a'));
       colors.curb.lerp(C('#d6d2c8'), 0.6);
     }
     this.currentColors = colors;
