@@ -1,3 +1,4 @@
+import { PointGrid } from './pointGrid';
 import type { RawArea, RawBuilding, RawCityData, RawLandmark, RawLook, RawRoad } from '../types';
 import { clamp, hashString } from '../utils';
 
@@ -341,6 +342,7 @@ export class CityWorld {
     const density = DENSITY[raw.id] ?? 0.65;
     let seed = hashString(raw.id || 'worlddrive') % 100000 + 7;
     const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const crossings = new PointGrid(12, raw.props?.crossings, 3);
     const PCELL = 14;
     // Junction nodes (degree >= 3): nothing parks within 8.5 m of one.
     const JCELL = 20;
@@ -383,7 +385,7 @@ export class CityWorld {
           const segLen = Math.hypot(dx, dz);
           if (segLen < 0.1) continue;
           const ux = dx / segLen, uz = dz / segLen;
-          const nx = -uz, nz = ux; // left of travel direction
+          const nx = -uz, nz = ux; // right of travel in east/south map coordinates
           while (next <= total + segLen) {
             const t = (next - total) / segLen;
             const along = Math.max(0, next - total);
@@ -394,8 +396,11 @@ export class CityWorld {
             if (Math.hypot(cx, cz) > this.contentRadius - 3) continue;
             if (rnd() > dens) { next += 5 + rnd() * 9; continue; } // an empty stretch of kerb
             if (nearJunction(cx, cz, 8.5)) continue;
+            if (crossings.some(cx, cz, r.width + 6, (x, z) =>
+              Math.abs((x - cx) * ux + (z - cz) * uz) < 5.5 &&
+              Math.abs((x - cx) * nx + (z - cz) * nz) < r.width / 2 + 1.5)) continue;
             // On a one-way street every car faces the direction of travel; otherwise each kerb faces its own lane.
-            const dirSign = r.oneway ? 1 : side === -1 ? (leftHand ? -1 : 1) : (leftHand ? 1 : -1);
+            const dirSign = r.oneway ? 1 : (leftHand ? -side : side);
             const hx = ux * dirSign, hz = uz * dirSign;
             // Keep the whole car clear of side roads, buildings and existing parked cars.
             let ok = !this.isPointBlocked(cx, cz, 1.15);
@@ -440,7 +445,7 @@ export class CityWorld {
           }
           total += segLen;
         }
-        if (side === 1) r.parkL = placed > 0; else r.parkR = placed > 0;
+        if (side === -1) r.parkL = placed > 0; else r.parkR = placed > 0;
       }
     }
   }
@@ -573,17 +578,20 @@ export class CityWorld {
   }
 
   /** Lamp posts: mapped ones where the map has them, regular spacing along the kerb everywhere else. */
+  private lampCache?: { x: number; y: number; angle: number }[];
   lampSites(): { x: number; y: number; angle: number }[] {
     const out: { x: number; y: number; angle: number }[] = [];
+    if (this.lampCache) return this.lampCache;
+    const occupied = new PointGrid(8);
     const mapped = this.raw.props?.lamps ?? [];
     for (let i = 0; i + 1 < mapped.length; i += 2) {
       const k = this.kerbSpot(mapped[i], mapped[i + 1], 1.15);
-      if (k && !this.isPointBlocked(k.x, k.y, 0.12)) out.push(k);
+      if (k && !occupied.some(k.x, k.y, 6) && !this.isPointBlocked(k.x, k.y, 0.12)) {
+        out.push(k);
+        occupied.add(k.x, k.y);
+      }
     }
-    const nearMapped = (x: number, y: number) => {
-      for (let i = 0; i + 1 < mapped.length; i += 2) if (Math.abs(mapped[i] - x) < 45 && Math.abs(mapped[i + 1] - y) < 45) return true;
-      return false;
-    };
+    const surveyed = new PointGrid(45, mapped);
     for (const r of this.roads) {
       if (r.cls <= 1 || r.length < 16) continue;
       const spacing = r.cls <= 4 ? 35 : r.cls <= 5 ? 33 : 41;
@@ -603,7 +611,10 @@ export class CityWorld {
           for (const s of [side, -side]) {
             const lx = px + nx * off * s, ly = py + ny * off * s;
             if (this.isPointBlocked(lx, ly, 0.12)) continue;
-            if (!nearMapped(lx, ly)) out.push({ x: lx, y: ly, angle: Math.atan2(-nx * s, -ny * s) });
+            if (!surveyed.some(lx, ly, 45) && !occupied.some(lx, ly, 10)) {
+              out.push({ x: lx, y: ly, angle: Math.atan2(-nx * s, -ny * s) });
+              occupied.add(lx, ly);
+            }
             break;
           }
           side = -side;
@@ -613,9 +624,9 @@ export class CityWorld {
       }
     }
     const cap = 2600;
-    if (out.length <= cap) return out;
     const step = out.length / cap;
-    return Array.from({ length: cap }, (_, i) => out[Math.floor(i * step)]);
+    this.lampCache = out.length <= cap ? out : Array.from({ length: cap }, (_, i) => out[Math.floor(i * step)]);
+    return this.lampCache;
   }
 
   /** The road under a point: the closest spot on its centreline and the direction it runs there. */

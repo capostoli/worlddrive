@@ -2,6 +2,7 @@
  * Everything the player can customise: the car, the sound mix, the weather and the driving preferences.
  * One plain object, shared by reference with the running game, saved to localStorage and validated on load.
  */
+import { GARAGE } from './game/garage';
 import type { Condition } from './types';
 
 export type SkyMode = 'live' | 'sunrise' | 'day' | 'golden' | 'dusk' | 'night';
@@ -120,7 +121,7 @@ export const PAINT_PRESETS: PaintPreset[] = [
 ];
 
 export const OPTIONS = {
-  body: { crossover: 'Crossover', hatch: 'City hatch', saloon: 'Saloon', suv: 'SUV', pickup: 'Pickup', van: 'Van' },
+  body: Object.fromEntries(Object.entries(GARAGE).map(([key, car]) => [key, car.name])) as Record<BodyStyle, string>,
   finish: { gloss: 'Solid', metallic: 'Metallic', pearl: 'Pearl', satin: 'Satin', matte: 'Matte', chrome: 'Chrome' },
   stripes: { none: 'None', twin: 'Twin', single: 'Centre', offset: 'Offset', rocker: 'Side' },
   rims: { twin: 'Twin-spoke', five: 'Five-spoke', multi: 'Multi-spoke', aero: 'Aero disc', steel: 'Steel' },
@@ -162,7 +163,7 @@ export function defaultSettings(): Settings {
   const p = PAINT_PRESETS[0];
   return {
     car: {
-      body: 'crossover', paint: p.paint, roof: p.roof, stripe: p.stripe, finish: 'metallic', stripes: 'twin',
+      body: 'crossover', paint: p.paint, roof: p.roof, stripe: p.stripe, finish: 'metallic', stripes: 'none',
       rims: 'twin', rimColor: '#ffffff', caliper: '#dd3f38', glass: 'privacy', lamps: 'warm', glow: '',
       wing: 'none', rack: 'none', stance: 'standard', plate: 'WD 3D', setup: 'touring',
     },

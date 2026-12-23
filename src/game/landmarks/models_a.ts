@@ -2799,106 +2799,39 @@ function buildTjornin(b: LandmarkBatch): void {
 
 /* ------------------------------ Alþingi ------------------------------ */
 function buildAlthing(b: LandmarkBatch): void {
-  const ST = '#c9c2b2', ST_L = '#d6cfbf', ST_D = '#b8b09f', TRIM = '#ddd6c6', GLASS = '#2c3844', LIT = '#a47c40', BRONZE = '#3d4a3f';
-  const S_AL: SignStyle = { bg: '#2f2a22', bg2: '#3d362c', fg: '#ead9b4', accent: '#b39a6c', pattern: 'glow', font: 'serif', border: true };
-  flatRect(b, 'matte', '#beb7a7', 0, 19.5, 38, 14, 0.055); // Austurvöllur square paving
-
-  /* --- main two-storey stone block (x -20..20, z -14..8) --- */
-  b.box('matte', ST, 0, 0, -3, 40, 12.0, 22);
-  // rusticated ground storey
-  b.box('matte', ST_D, 0, 0, -2.8, 40.5, 5.2, 22.3); // front z = 8.35
-  for (const y of [1.75, 3.5]) b.box('matte', '#a69e8d', 0, y, -2.8, 40.7, 0.13, 22.45);
-  // corner quoins
-  for (const s of [-1, 1]) for (let k = 0; k < 6; k++) {
-    b.box('matte', ST_L, s * 19.85, 5.4 + k * 1.08, 8.06, 1.0, 0.62, 0.3);
-    b.box('matte', ST_L, s * 20.06, 0.4 + k * 2.0, 8.1, 0.3, 0.95, 1.1);
+  // The mapped main rectangle is 28.8 by 17.3 m. Its long side faces Austurvöllur.
+  const stone = '#77746f', sill = '#b3afa7', joinery = '#eeeae0';
+  b.box('matte', stone, 0, 0, 0, 28.8, 12, 17.3);
+  b.box('matte', '#565654', 0, 0, 0, 29, .64, 17.5);
+  for (const y of [5.32, 11.6, 11.87]) b.box('matte', sill, 0, y, 0, 29.3, .16, 17.8);
+  b.hipRoof('matte', '#4a535a', 0, 12, 0, 29.5, 1.9, 17.9, 0, .72);
+  for (let side = 0; side < 4; side++) {
+    const rot = side * Math.PI / 2;
+    const depth = side % 2 ? 14.4 : 8.65;
+    const x = Math.sin(rot) * depth, z = Math.cos(rot) * depth;
+    const count = side % 2 ? 3 : 9;
+    for (let i = 0; i < count; i++) {
+      const u = (i - (count - 1) / 2) * (side % 2 ? 3.15 : 3.05);
+      const wx = x + Math.cos(rot) * u, wz = z - Math.sin(rot) * u;
+      for (const y of [1.03, 6.05]) {
+        const entry = side === 0 && u === 0 && y < 2;
+        const base = entry ? .16 : y, height = entry ? 4.32 : 3.56;
+        archWin(b, wx, base, wz, rot, 1.62, height, entry ? '#523a30' : '#344557',
+          entry ? 'matte' : 'glass', .075, false, '#969089', .22);
+        const paint = entry ? '#251d19' : joinery;
+        frect(b, 'matte', paint, wx, base, wz, rot, -.05, 0, .05, height, .105);
+        for (const v of [1.4, 2.71]) frect(b, 'matte', paint, wx, base, wz, rot, -.81, v, .81, v + .09, .11);
+        frect(b, 'matte', sill, wx, base, wz, rot, -.97, -.15, .97, 0, .13);
+      }
+      if (side % 2) frect(b, 'glass', '#344557', wx, 10, wz, rot, -.65, 0, .65, 1.12, .08);
+    }
   }
-  // wing windows: ground-floor arched + upper rectangular
-  for (const bx of [-18.2, -14.9, -11.6, -8.3, 8.3, 11.6, 14.9, 18.2]) {
-    const lit = (Math.round(Math.abs(bx) * 10) % 3) === 0;
-    archWin(b, bx, 1.25, 8.36, 0, 1.65, 3.55, lit ? LIT : GLASS, lit ? 'emissive' : 'glass', 0.04, false, ST_L, 0.28, 6);
-    const wz = 8.06, cy = 8.7;
-    frect(b, 'matte', TRIM, bx, cy, wz, 0, -1.1, -1.5, 1.1, 1.5, 0);
-    frect(b, lit ? 'emissive' : 'glass', lit ? '#8f6c3a' : '#2e3b48', bx, cy, wz, 0, -0.82, -1.22, 0.82, 1.22, 0.03);
-    frect(b, 'matte', ST_L, bx, cy, wz, 0, -0.07, -1.22, 0.07, 1.22, 0.05);
-    frect(b, 'matte', ST_L, bx, cy, wz, 0, -0.82, -0.07, 0.82, 0.07, 0.05);
-    b.box('matte', TRIM, bx, 10.35, wz + 0.1, 2.5, 0.28, 0.34);
-  }
-  // side facades
-  b.windows(20.06, 8.45, -3, 18, 8.0, 5, 2, Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.3, frame: ST_D, pad: 0.22, offset: 0.05, seed: 101 });
-  b.windows(-20.06, 8.45, -3, 18, 8.0, 5, 2, -Math.PI / 2, { glass: GLASS, lit: LIT, litChance: 0.3, frame: ST_D, pad: 0.22, offset: 0.05, seed: 102 });
-  b.windows(0, 8.3, -14.06, 34, 8.4, 10, 2, Math.PI, { glass: GLASS, lit: LIT, litChance: 0.25, frame: ST_D, pad: 0.22, offset: 0.05, seed: 103 });
-
-  /* --- central projecting portico with pediment --- */
-  b.box('matte', ST_L, 0, 0, 9.6, 12.6, 12.3, 3.4); // z 7.9..11.3
-  b.box('matte', ST_D, 0, 0, 10.1, 13.4, 1.2, 4.4); // podium z 7.9..12.3
-  for (let j = 0; j < 3; j++) {
-    const top = 0.9 - j * 0.3;
-    b.box('matte', ST, 0, 0, 12.3 + (j + 1) * 0.55 - 0.3, 14.2, top, 0.62);
-  }
-  for (const ox of [-4.6, -1.55, 1.55, 4.6]) {
-    b.box('matte', TRIM, ox, 1.2, 11.4, 1.2, 0.5, 1.2);
-    b.cyl('matte', ST_L, ox, 11.4, 0.38, 0.31, 1.7, 7.55, 8);
-    b.box('matte', TRIM, ox, 9.25, 11.4, 1.35, 0.45, 1.35);
-  }
-  // door behind the columns
-  archWin(b, 0, 1.25, 11.32, 0, 2.5, 5.8, '#2d2a25', 'gloss', 0.04, false, TRIM, 0.36, 6);
-  frect(b, 'matte', '#4a3a28', 0, 1.3, 11.36, 0, -1.05, 0, 1.05, 4.6, 0.02);
-  // tall entablature carrying the sign, pediment above
-  b.box('matte', '#cfc8b8', 0, 9.7, 9.8, 13.2, 4.0, 4.4); // z 7.6..12.0, y 9.7..13.7
-  b.box('matte', TRIM, 0, 13.65, 9.8, 14.2, 0.4, 5.1);
-  fpoly(b, 'matte', '#d2cbbe', 0, 14.05, 12.05, 0, [[-6.8, 0], [6.8, 0], [0, 3.5]]);
-  fpoly(b, 'matte', '#bdb6a7', 0, 14.6, 12.11, 0, [[-5.3, 0], [5.3, 0], [0, 2.3]]);
-  disc(b, 'matte', '#cfc8b8', 0, 15.6, 12.17, 0, 0.62, 8);
-  billboard(b, 'ALTHINGI', 0, 11.7, 12.06, 8.0, 3.45, 0, S_AL, '#aba391');
-
-  /* --- low pitched roof with central cupola --- */
-  b.hipRoof('matte', '#4f5a63', 0, 12.0, -3.1, 41.6, 3.1, 22.9, 0, 0.82);
-  b.cyl('matte', '#d5cebf', 0, -3.1, 1.45, 1.25, 15.0, 2.7, 8);
-  b.cyl('gloss', '#4f5f5b', 0, -3.1, 1.65, 1.45, 17.6, 0.5, 8);
-  b.smoothSphere('matte', '#5f8f7e', 0, 17.9, -3.1, 1.72, 1.55, 1.72, 10, 6);
-  b.cyl('metal', '#c9b277', 0, -3.1, 0.1, 0.05, 19.2, 1.4, 5);
-  b.sphere('metal', '#c9b277', 0, 18.95, -3.1, 0.3, 0.3, 0.3, 6, 4);
-  // tiny roof dormers
-  for (const dx of [-11, 11]) {
-    b.box('matte', ST_L, dx, 12.7, 6.4, 1.8, 1.2, 1.5);
-    b.hipRoof('matte', '#4a545d', dx, 13.9, 6.4, 2.0, 0.8, 1.7, 0, 0.4);
-  }
-
-  /* --- square in front: lawns, statue, flagpoles & name slab --- */
-  for (const s of [-1, 1]) b.box('matte', '#4d7745', s * 11.6, 0.05, 19.6, 6.6, 0.08, 5.4);
-  // Jón Sigurðsson statue
-  {
-    const sx = 0, sz = 20.6;
-    b.box('matte', '#b1ab9f', sx, 0.05, sz, 2.3, 0.4, 2.3);
-    b.box('matte', '#bdb7aa', sx, 0.45, sz, 1.85, 2.0, 1.85);
-    b.box('matte', TRIM, sx, 2.45, sz, 2.15, 0.22, 2.15);
-    b.box('matte', BRONZE, sx - 0.25, 2.67, sz, 0.42, 1.15, 0.5);
-    b.box('matte', BRONZE, sx + 0.25, 2.67, sz, 0.42, 1.15, 0.5);
-    b.cyl('matte', BRONZE, sx, sz, 0.48, 0.36, 3.78, 1.5, 8);
-    b.box('matte', BRONZE, sx, 5.05, sz, 0.9, 0.3, 0.5);
-    b.smoothSphere('matte', BRONZE, sx, 5.58, sz, 0.27, 0.29, 0.27, 7, 4);
-    b.tube('matte', BRONZE, [sx + 0.4, 4.95, sz], [sx + 0.95, 4.35, sz + 0.3], 0.14, 5, 0.1);
-    b.tube('matte', BRONZE, [sx - 0.4, 4.95, sz], [sx - 0.8, 4.1, sz + 0.25], 0.14, 5, 0.1);
-    b.box('matte', '#47524a', sx, 4.55, sz + 0.28, 0.6, 0.75, 0.08);
-  }
-  // Icelandic flagpoles
-  for (const s of [-1, 1]) {
-    const fx = s * 8.6, fz = 15.2;
-    b.box('matte', '#a9a397', fx, 0.05, fz, 0.7, 0.3, 0.7);
-    b.cyl('metal', '#e4e2dc', fx, fz, 0.075, 0.045, 0.35, 8.4, 5);
-    b.sphere('metal', '#d9b35a', fx, 8.85, fz, 0.13, 0.13, 0.13, 5, 4);
-    const fy = 6.9, fw = 2.5, fh = 1.65;
-    frect(b, 'gloss', '#1f4fa0', fx, fy, fz + 0.08, 0, 0.05, 0, 0.05 + fw, fh, 0);
-    frect(b, 'gloss', '#f4f2ec', fx, fy, fz + 0.1, 0, 0.05 + fw * 0.28, 0, 0.05 + fw * 0.28 + 0.5, fh, 0);
-    frect(b, 'gloss', '#f4f2ec', fx, fy, fz + 0.1, 0, 0.05, fh * 0.5 - 0.25, 0.05 + fw, fh * 0.5 + 0.25, 0);
-    frect(b, 'gloss', '#c8202a', fx, fy, fz + 0.12, 0, 0.05 + fw * 0.28 + 0.14, 0, 0.05 + fw * 0.28 + 0.36, fh, 0);
-    frect(b, 'gloss', '#c8202a', fx, fy, fz + 0.12, 0, 0.05, fh * 0.5 - 0.1, 0.05 + fw, fh * 0.5 + 0.1, 0);
-  }
-  // freestanding stone name slab on the square
-  b.box('matte', '#c4bdad', 8.4, 0.05, 24.0, 7.0, 3.25, 0.45);
-  b.box('matte', '#b3ac9c', 8.4, 3.3, 24.0, 7.5, 0.2, 0.62);
-  billboard(b, 'ALTHINGI', 8.4, 1.75, 24.26, 6.0, 2.75, 0, S_AL, '#8f8878');
+  b.box('matte', sill, 0, 5.17, 9.15, 3.5, .28, 1.28);
+  for (let i = -8; i <= 8; i++) b.box('metal', '#23272a', i * .2, 5.45, 9.7, .035, .96, .035);
+  b.box('metal', '#23272a', 0, 6.4, 9.7, 3.32, .07, .07);
+  fpoly(b, 'matte', stone, 0, 12, 8.83, 0, [[-2.7, 0], [2.7, 0], [0, 1.85]]);
+  disc(b, 'metal', '#b9985b', 0, 12.71, 8.87, 0, .4, 12);
+  b.cyl('metal', joinery, 0, 7.5, .048, .035, 12.1, 4.85, 6);
 }
 
 /* ================================================================
@@ -3881,7 +3814,7 @@ export const MODELS_A: LandmarkModelMap = {
   'sun-voyager': { build: (b) => buildSunVoyager(b) },
   'hallgrimskirkja': { yaw: -Math.PI / 2, build: (b) => buildHallgrimskirkja(b) },
   'tjornin': { build: (b) => buildTjornin(b) },
-  'althing': { yaw: 0, build: (b) => buildAlthing(b) },
+  'althing': { build: (b) => buildAlthing(b) },
   'bo-kaap': { yaw: 0.86, build: (b) => buildBoKaap(b) },
   'castle-good-hope': { build: (b) => buildCastle(b) },
   'companys-garden': { build: (b) => buildCompanyGarden(b) },

@@ -331,7 +331,8 @@ function coachKey(code: string) {
 
 function updateCameraUI(mode: CameraMode) {
   cameraModeUI = mode;
-  const labels: Record<CameraMode, string> = { chase: 'CHASE', hood: 'HOOD', drone: 'DRONE' };
+  $id('hud').classList.toggle('is-street', mode === 'street');
+  const labels: Record<CameraMode, string> = { chase: 'CHASE', hood: 'HOOD', street: 'STREET', drone: 'DRONE' };
   setHtml(btnCamera, `${icon('camera', 18)}<span>${labels[mode]}</span>`);
   btnCamera.title = `Camera: ${labels[mode]} — click or press C to cycle. Drag the view to look around, scroll to zoom.`;
   btnCamera.setAttribute('aria-label', `Camera: ${labels[mode]}. Cycle camera`);

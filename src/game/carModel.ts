@@ -1,3 +1,4 @@
+import { GARAGE } from './garage';
 import * as THREE from 'three';
 import {
   buildPlayerGeo, buildVariantGeo, mergeBuckets,
@@ -29,12 +30,12 @@ export const LAMPS: Record<LampColor, { lens: string; glow: string; beam: string
 
 /** Collision half-length and bonnet-camera position (ahead of centre, height) of each body, in metres. */
 export const BODY_SPECS: Record<BodyStyle, { half: number; eyeX: number; eyeY: number }> = {
-  crossover: { half: 2.18, eyeX: 0.5, eyeY: 1.74 },
-  hatch: { half: 2.06, eyeX: 0.46, eyeY: 1.7 },
-  saloon: { half: 2.36, eyeX: 0.59, eyeY: 1.68 },
-  suv: { half: 2.41, eyeX: 0.59, eyeY: 1.98 },
-  pickup: { half: 2.72, eyeX: 1.09, eyeY: 2.08 },
-  van: { half: 2.71, eyeX: 1.34, eyeY: 2.14 },
+  crossover: { half: GARAGE.crossover.length / 2, eyeX: 0.5, eyeY: 1.74 },
+  hatch: { half: GARAGE.hatch.length / 2, eyeX: 0.46, eyeY: 1.7 },
+  saloon: { half: GARAGE.saloon.length / 2, eyeX: 0.59, eyeY: 1.68 },
+  suv: { half: GARAGE.suv.length / 2, eyeX: 0.59, eyeY: 1.98 },
+  pickup: { half: GARAGE.pickup.length / 2, eyeX: 1.09, eyeY: 2.08 },
+  van: { half: GARAGE.van.length / 2, eyeX: 1.34, eyeY: 2.14 },
 };
 
 /** Body height above its standard position over the wheels, in metres. */
@@ -311,6 +312,44 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
   add(g.tail.build(), tailMat, false, false);
   if (g.stripe.p.length) add(g.stripe.build(), stripeMat, false, false, 1);
   add(g.glass.build(), glassMat, true, false, 3);
+
+  // A transparent nameplate follows the curvature of the tailgate.
+  if (geo.lettering) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 768; canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    const label = GARAGE[settings.body].badge;
+    ctx.font = `${settings.body === 'saloon' ? 'italic ' : ''}bold 100px Arial, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.scale(728 / ctx.measureText(label).width, 1);
+    ctx.lineWidth = 9;
+    const x = ctx.measureText(label).width * 384 / 728;
+    ctx.strokeStyle = '#15171b';
+    ctx.strokeText(label, x, 71);
+    const metal = ctx.createLinearGradient(0, 24, 0, 114);
+    metal.addColorStop(0, '#ffffff'); metal.addColorStop(.46, '#ececf0');
+    metal.addColorStop(.51, '#737781'); metal.addColorStop(1, '#fafafa');
+    ctx.fillStyle = settings.body === 'hatch' ? '#ef232a' : metal;
+    ctx.fillText(label, x, 66);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    const mat = new THREE.MeshStandardMaterial({ map, alphaTest: .36, metalness: .38, roughness: .32 });
+    mat.userData.ownTextures = [map];
+    const panel = new THREE.BufferGeometry();
+    const uv: number[] = [], indices: number[] = [];
+    const slices = geo.lettering.length / 6 - 1;
+    for (let i = 0; i <= slices; i++) {
+      uv.push(i / slices, 0, i / slices, 1);
+      const j = 2 * i;
+      if (i) indices.push(j-2, j, j-1, j-1, j, j+1);
+    }
+    panel.setAttribute('position', new THREE.Float32BufferAttribute(geo.lettering, 3));
+    panel.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    panel.setIndex(indices);
+    panel.computeVertexNormals();
+    add(panel, mat, false, false);
+  }
 
   /* ------------------------------- Plates ------------------------------- */
   const plateMat = new THREE.MeshBasicMaterial({ map: makePlateTexture(settings.plate, settings.paint), toneMapped: false });

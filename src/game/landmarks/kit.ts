@@ -111,7 +111,11 @@ export class LandmarkBatch {
   }
 
   /** Start feeding one landmark: coordinates passed to primitives are local to (x,z) and rotated by yaw. */
+  /** Fit the authored frontage to the width of its surveyed footprint. */
+  frontageScale = 1;
+
   begin(x: number, y: number, yaw: number): LandmarkCtx {
+    this.frontageScale = 1;
     this.originX = x; this.originZ = y; this.yaw = yaw;
     this.cosY = Math.cos(yaw); this.sinY = Math.sin(yaw);
     return { x, y, yaw, city: this.city, id: '', name: '' };
@@ -130,6 +134,7 @@ export class LandmarkBatch {
   /* ----------------------------- transforms ----------------------------- */
 
   private toWorld(lx: number, ly: number, lz: number): V3 {
+    lx *= this.frontageScale;
     return [
       this.originX + lx * this.cosY + lz * this.sinY,
       ly,
@@ -138,6 +143,11 @@ export class LandmarkBatch {
   }
 
   private nrmWorld(nx: number, ny: number, nz: number): V3 {
+    if (this.frontageScale !== 1) {
+      nx /= this.frontageScale;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+    }
     return [nx * this.cosY + nz * this.sinY, ny, -nx * this.sinY + nz * this.cosY];
   }
 

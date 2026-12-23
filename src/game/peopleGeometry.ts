@@ -181,7 +181,7 @@ export function makePartMesh(geo: THREE.BufferGeometry, mat: THREE.Material, cap
   const mesh = new THREE.InstancedMesh(geo, mat, cap);
   mesh.frustumCulled = false;
   mesh.castShadow = shadows;
-  mesh.receiveShadow = false;
+  mesh.receiveShadow = true;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const pal: THREE.InstancedBufferAttribute[] = [];
   for (let i = 0; i < 4; i++) {

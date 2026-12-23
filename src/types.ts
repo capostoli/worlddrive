@@ -65,6 +65,8 @@ export const WALL_MATERIALS = ['stone', 'brick', 'glass', 'concrete', 'plaster',
 
 /** Mapped appearance of a building or building part. Everything is optional: gaps use the city's own style. */
 export interface RawLook {
+  lv?: number;
+  use?: 'home' | 'civic' | 'hotel' | 'office' | 'retail';
   c?: string; // wall colour, RRGGBB
   rc?: string; // roof colour, RRGGBB
   mt?: number; // index into WALL_MATERIALS

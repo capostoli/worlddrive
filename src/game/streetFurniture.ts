@@ -17,6 +17,7 @@ import { buildStreetProps2 } from './streetProps2';
  * ================================================================ */
 
 export interface StreetFurnitureOptions {
+  streetTrees?: number[];
   /** Cast sun shadows from solid props (default true). */
   shadows?: boolean;
   /** Override the deterministic seed (defaults to a hash of the city id). */
@@ -2173,6 +2174,25 @@ function propsLondon(g: Geo, world: CityWorld, P: PropCtx): void {
 
 function propsTokyo(g: Geo, world: CityWorld, P: PropCtx): void {
   const A = g.atlas, rnd = P.rnd;
+  // Low, planted kerb guards between the trees on Marunouchi Naka-dori.
+  const guards = P.place('nakadori', {
+    count: 96, maxPerName: 96, maxPerRoad: 64, halfW: 1.24, halfD: .29, offMin: .58,
+    offMax: .68, minGap: 3.2, step: 3.6, minWidth: 4, focus: P.focus,
+    require: r => r.name === '丸の内仲通り',
+  });
+  for (const s of guards) {
+    g.setPose(s.x, SIDEWALK_Y, s.z, s.yaw);
+    g.matte.box('#494744', 0, .05, 0, 1.88, .37, .46);
+    g.metal.box('#292a25', 0, .39, 0, 1.94, .06, .5);
+    for (const x of [-1.1, 1.1]) {
+      g.metal.cyl('#3c3732', x, 0, .086, .08, 0, .77, 8);
+      g.metal.cyl('#9a968d', x, 0, .083, .083, .73, .05, 8);
+    }
+    for (let j = 0; j < 6; j++) {
+      const x = j * .29 - .725;
+      g.matte.dome(j % 2 ? '#415628' : '#53693d', x, 0, .26, .43, .19 + rnd() * .15, 6, 2);
+    }
+  }
   /* 1 — Lit vending machines along the pavements. */
   {
     const spots = P.place('tokyo-1', { count: 14, halfW: 0.52, halfD: 0.38, offMin: 0.68, offMax: 0.96, minGap: 15, minWidth: 7, focus: P.focus });
@@ -2777,8 +2797,8 @@ export function buildStreetFurniture(world: CityWorld, arch: CityArchStyle, opts
   const timings: Record<string, number> = {};
   const mark = (k: string) => { timings[k] = Math.round((typeof performance !== 'undefined' ? performance.now() : 0) - t0); };
   // Reserve existing street-tree trunks so pavement props and signal poles keep clear of them.
-  for (let i = 0; i + 1 < world.trees.length; i += 2) {
-    const tx = world.trees[i], tz = world.trees[i + 1];
+  for (const trees of [world.trees, opts.streetTrees ?? []]) for (let i = 0; i + 1 < trees.length; i += 2) {
+    const tx = trees[i], tz = trees[i + 1];
     if (Number.isFinite(tx) && Number.isFinite(tz) && tx * tx + tz * tz < (world.contentRadius - 8) ** 2) occ.add(tx, tz, 0.42);
   }
   if (opts.props !== false) reserveLamps(world, occ);

@@ -798,6 +798,26 @@ export class PedestrianSystem {
   }
 
   /** Drop a walker on a pavement near the player. */
+  /** Project onto the run itself so long straight pavements can fill between map nodes. */
+  private nearestRun(route: Route, x: number, z: number) {
+    let runIdx = -1, runS = 0, best2 = Infinity;
+    route.runs.forEach(({ pts, cum }, index) => {
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const dx = pts[i + 2] - pts[i], dz = pts[i + 3] - pts[i + 1];
+        const len2 = dx * dx + dz * dz;
+        if (len2 < 1e-6) continue;
+        const rx = x - pts[i], rz = z - pts[i + 1];
+        const t = Math.max(0, Math.min(1, (rx * dx + rz * dz) / len2));
+        const d2 = (rx - dx * t) ** 2 + (rz - dz * t) ** 2;
+        if (d2 >= best2) continue;
+        best2 = d2;
+        runIdx = index;
+        runS = cum[i >> 1] + Math.sqrt(len2) * t;
+      }
+    });
+    return { runIdx, runS, best2 };
+  }
+
   private spawnNear(p: Person, fx: number, fy: number): boolean {
     if (this.crossRoutes.length && this.rng() < 0.16 && this.spawnOnCrossing(p, fx, fy)) return true;
     const samples = this.samples;
@@ -821,15 +841,8 @@ export class PedestrianSystem {
       const route = this.getRoute(samples[si + 2], samples[si + 3]);
       if (!route) continue;
       // Pick the stretch of that pavement closest to the sample.
-      let runIdx = 0, runS = 0, runD = 1e9;
-      for (let r = 0; r < route.runs.length; r++) {
-        const run = route.runs[r];
-        for (let k = 0; k < run.pts.length; k += 2) {
-          const d = Math.hypot(run.pts[k] - samples[si], run.pts[k + 1] - samples[si + 1]);
-          if (d < runD) { runD = d; runIdx = r; runS = run.cum[k >> 1]; }
-        }
-      }
-      if (runD > 4) continue;
+      const { runIdx, runS, best2 } = this.nearestRun(route, samples[si], samples[si + 1]);
+      if (best2 > 16) continue;
       p.route = route; p.run = runIdx; p.s = runS; p.seg = 0;
       p.dir = route.cross >= 0 ? (runIdx <= route.cross ? 1 : -1) : this.rng() < 0.5 ? 1 : -1;
       p.mode = MODE_WALK;
@@ -857,15 +870,8 @@ export class PedestrianSystem {
       const rad = 14 + this.rng() * 96;
       const qx = fx + Math.cos(ang) * rad, qy = fy + Math.sin(ang) * rad;
       const route = this.crossRoutes[Math.floor(this.rng() * this.crossRoutes.length)];
-      let runIdx = -1, runS = 0, bestD = 1e9;
-      for (let r = 0; r < route.runs.length; r++) {
-        const run = route.runs[r];
-        for (let k = 0; k < run.pts.length; k += 2) {
-          const d = Math.hypot(run.pts[k] - qx, run.pts[k + 1] - qy);
-          if (d < bestD) { bestD = d; runIdx = r; runS = run.cum[k >> 1]; }
-        }
-      }
-      if (runIdx < 0 || bestD > 45) continue;
+      const { runIdx, runS, best2 } = this.nearestRun(route, qx, qy);
+      if (best2 > 45 ** 2) continue;
       p.route = route; p.run = runIdx; p.s = runS; p.seg = 0;
       p.dir = runIdx <= route.cross ? 1 : -1;
       p.mode = MODE_WALK;

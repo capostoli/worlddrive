@@ -63,7 +63,7 @@ export const LANDMARKS: LandmarkDef[] = [
   { id: 'st-marys-cathedral', city: 'sydney', name: "St Mary's Cathedral", kind: 'cathedral', lat: -33.8712437, lon: 151.2133629, clear: [56, 62], yaw: 0 },
 
   // ------------------------------------------------------------ Rio de Janeiro
-  { id: 'copacabana-palace', city: 'rio', name: 'Copacabana Palace', kind: 'hotel', snapshotId: 'copacabana-palace', yaw: 0 },
+  { id: 'copacabana-palace', city: 'rio', name: 'Copacabana Palace', kind: 'hotel', snapshotId: 'copacabana-palace', dx: -61, dy: -77, clear: 21, yaw: 0 },
   { id: 'forte-copacabana', city: 'rio', name: 'Forte de Copacabana', kind: 'fort', snapshotId: 'forte-copacabana', clear: [60, 44], yaw: Math.PI },
   { id: 'arpoador', city: 'rio', name: 'Arpoador', kind: 'viewpoint', snapshotId: 'arpoador', yaw: 0 },
   { id: 'copacabana-beach', city: 'rio', name: 'Copacabana Beach Promenade', kind: 'promenade', lat: -22.9757003, lon: -43.1866161, yaw: Math.PI },
@@ -74,7 +74,7 @@ export const LANDMARKS: LandmarkDef[] = [
   { id: 'sun-voyager', city: 'reykjavik', name: 'Sun Voyager', kind: 'sculpture', snapshotId: 'sun-voyager', yaw: 0 },
   { id: 'hallgrimskirkja', city: 'reykjavik', name: 'Hallgrímskirkja', kind: 'church', snapshotId: 'hallgrimskirkja', clear: [34, 40], yaw: Math.PI },
   { id: 'tjornin', city: 'reykjavik', name: 'Tjörnin & City Hall', kind: 'lake', lat: 64.1445218, lon: -21.9423370, yaw: 0 },
-  { id: 'althing', city: 'reykjavik', name: 'Alþingi', kind: 'parliament', lat: 64.1467583, lon: -21.9401680, clear: 20, yaw: Math.PI / 2 },
+  { id: 'althing', city: 'reykjavik', name: 'Alþingi', kind: 'parliament', lat: 64.1467583, lon: -21.9401680, clear: 14, yaw: Math.PI - .317 },
 
   // ------------------------------------------------------------ Cape Town
   { id: 'bo-kaap', city: 'cape-town', name: 'Bo-Kaap', kind: 'neighbourhood', snapshotId: 'bo-kaap', clear: 34, yaw: 0 },

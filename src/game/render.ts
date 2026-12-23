@@ -664,12 +664,12 @@ vec3 reflectedScene(vec3 p, vec3 n, vec3 base, float weight) {
     vec2 uv = clip.xy / clip.w * .5 + .5;
     vec2 edge = min(uv, 1.-uv);
     if (min(edge.x, edge.y) < .001) break;
-    float d = texture2D(tDepth,uv).r;
+    float d = textureLod(tDepth,uv,0.).r;
     float sceneZ = uProj[3][2] / (2.*d - 1. + uProj[2][2]);
     float gap = -q.z - sceneZ;
     if (gap > 0. && prev <= 0. && gap < .28 + .28*float(i)) {
       float fade = smoothstep(.0,.09,min(edge.x,edge.y)) * (1.-smoothstep(13.,24.,t));
-      return mix(base,min(texture2D(tDiffuse,uv).rgb,vec3(6.)),weight*fade);
+      return mix(base,min(textureLod(tDiffuse,uv,0.).rgb,vec3(6.)),weight*fade);
     }
     prev = gap;
   }
@@ -1522,6 +1522,7 @@ export class Renderer {
       const contact = vehicleContact(geo);
       const shadow = new THREE.InstancedMesh(contact.geometry, contact.material, cap);
       body.castShadow = this.quality !== 'low';
+      for (const m of [body, glass, dark, wheels, rims]) m.receiveShadow = true;
       for (const m of [body, glass, dark, wheels, rims, head, tail, shadow]) {
         m.frustumCulled = false;
         m.count = idxs.length;
@@ -1822,7 +1823,9 @@ export class Renderer {
     const dx = e.clientX - this.lastPtrX, dy = e.clientY - this.lastPtrY;
     this.lastPtrX = e.clientX; this.lastPtrY = e.clientY;
     this.orbitTargetYaw -= dx * 0.0062;
-    this.orbitTargetPitch = clamp(this.orbitTargetPitch + dy * 0.004, -0.32, 0.85);
+    this.orbitTargetPitch = this.game.cameraMode === 'street'
+      ? clamp(this.orbitTargetPitch + dy * 0.005, -1.25, 1.45)
+      : clamp(this.orbitTargetPitch + dy * 0.004, -0.32, 0.85);
     this.orbitHold = 0;
   };
 
@@ -1842,6 +1845,7 @@ export class Renderer {
     const game = this.game;
     const car = game.car;
     const mode = game.cameraMode;
+    this.playerCar.chassis.visible = mode !== 'street';
     if (this.debugCam) {
       this.camera.position.copy(this.debugCam.pos);
       this.camera.lookAt(this.debugCam.target);
@@ -1860,7 +1864,7 @@ export class Renderer {
 
     if (!this.dragging) {
       this.orbitHold += step;
-      if (mode !== 'drone' && this.orbitHold > 1.35) {
+      if (mode !== 'drone' && (mode !== 'street' || Math.abs(car.vf) > 1) && this.orbitHold > 1.35) {
         this.orbitTargetYaw += (0 - this.orbitTargetYaw) * damp(3.6, step);
         this.orbitTargetPitch += (0 - this.orbitTargetPitch) * damp(3.6, step);
       }
@@ -1927,6 +1931,12 @@ export class Renderer {
       const hx = Math.cos(car.heading), hz = Math.sin(car.heading);
       this.camPos.set(cx + hx * eyeX, eyeY, cy + hz * eyeX);
       this.camLook.set(cx + hx * 24, 1.15 + (eyeY - 1.74) * 0.6, cy + hz * 24);
+    } else if (mode === 'street') {
+      // Stabilised roof camera. Keep the horizon level and zoom optically.
+      desiredFov = clamp(69 * this.zoom, 48, 92);
+      this.camYaw = targetYaw;
+      this.camPos.set(cx, 2.48, cy);
+      this.camLook.set(cx + Math.cos(targetYaw), 2.48 + Math.tan(this.orbitPitch - 0.07), cy + Math.sin(targetYaw));
     } else if (mode === 'drone') {
       desiredFov = 50 + speedF * 5;
       const dist = (29 + speedF * 4) * this.zoom;
@@ -1966,7 +1976,7 @@ export class Renderer {
     this.camera.fov = this.camFov;
     this.camera.updateProjectionMatrix();
 
-    const shakeAmp = sh > 0.02 ? sh * (mode === 'hood' ? 0.012 : 0.02) : 0;
+    const shakeAmp = mode !== 'street' && sh > 0.02 ? sh * (mode === 'hood' ? 0.012 : 0.02) : 0;
     if (shakeAmp > 0) {
       this.camera.position.set(
         this.camPos.x + (Math.random() - 0.5) * 2 * shakeAmp,
@@ -2070,7 +2080,7 @@ export class Renderer {
         this.scene.add(this.routeMesh);
       }
     }
-    const visible = !this.debugCam && Boolean(route && this.routeMesh && !game.finishing && game.legPause <= 0);
+    const visible = !this.debugCam && game.cameraMode !== 'street' && Boolean(route && this.routeMesh && !game.finishing && game.legPause <= 0);
     if (this.routeMesh) this.routeMesh.visible = visible;
     if (this.routeTex && visible) {
       this.routeTex.offset.x = -((this.time * 0.85) % 1);
@@ -2080,7 +2090,7 @@ export class Renderer {
   private updateBeacon(dt: number): void {
     const game = this.game;
     const target = game.currentTarget();
-    const visible = !this.debugCam && Boolean(target && !game.finishing && game.legPause <= 0);
+    const visible = !this.debugCam && game.cameraMode !== 'street' && Boolean(target && !game.finishing && game.legPause <= 0);
     this.beacon.visible = visible;
     if (!target || !visible) return;
     this.beacon.position.set(target.roadX, 0, target.roadY);
@@ -2466,7 +2476,7 @@ export class Renderer {
     }
 
     // Landmark pins.
-    if (game.splashT <= 0) {
+    if (game.splashT <= 0 && game.cameraMode !== 'street') {
       this.drawPins(ctx, night);
       this.drawBonusPins(ctx, night);
     }

@@ -189,6 +189,7 @@ export class TrafficSystem {
   private readonly world: CityWorld;
   private readonly leftHanded: boolean;
   private readonly edges: TEdge[] = [];
+  private spawnPool = { x: Infinity, y: Infinity, indices: [] as number[] };
   private readonly nodeEdges: number[][] = [];
   /** 1 for each directed lane (2 × edge + 0 for a→b, 1 for b→a) traffic can use without ever hitting a dead end. */
   private laneLive: Uint8Array = new Uint8Array(0);
@@ -247,7 +248,8 @@ export class TrafficSystem {
     // The renderer allocates its meshes from this list, so the cast is complete from the start: when the streets
     // around the spawn are full, the rest begin further out and are recycled towards the player.
     for (let i = 0; i < count; i++) {
-      if (!this.addCar(world.spawnX, world.spawnY, 45, 235) && !this.addCar(world.spawnX, world.spawnY, 235, 2500)) break;
+      if (!(i < 8 && this.addCar(world.spawnX, world.spawnY, 32, 105)) &&
+          !this.addCar(world.spawnX, world.spawnY, 45, 235) && !this.addCar(world.spawnX, world.spawnY, 235, 2500)) break;
     }
   }
 
@@ -367,17 +369,30 @@ export class TrafficSystem {
 
   /** Try to place a car on a random drivable edge in an annulus around (px, py). False when nowhere is clear. */
   private assignCar(car: TrafficCar, px: number, py: number, minR: number, maxR: number): boolean {
+    // Reuse the local live road set as cars recycle. Weight by usable length so
+    // streets split into dozens of short OSM segments do not attract all cars.
+    const pool = this.spawnPool;
+    if (maxR <= 235 && Math.hypot(px - pool.x, py - pool.y) > 60) {
+      pool.x = px; pool.y = py; pool.indices.length = 0;
+      this.edges.forEach((e, idx) => {
+        if (e.len < 10 || (!this.allowed(idx, 1) && !this.allowed(idx, -1))) return;
+        if (Math.hypot(e.mx - px, e.my - py) > 295 + e.len / 2) return;
+        for (let s = 0; s < e.len; s += 20) pool.indices.push(idx);
+      });
+    }
+    const local = maxR <= 235 ? pool.indices : null;
+    if (local && !local.length) return false;
     for (let attempt = 0; attempt < 160; attempt++) {
-      const idx = Math.floor(Math.random() * this.edges.length);
+      const idx = local ? local[Math.floor(Math.random() * local.length)] : Math.floor(Math.random() * this.edges.length);
       const e = this.edges[idx];
-      const d = Math.hypot(e.mx - px, e.my - py);
-      if (d < minR || d > maxR) continue;
+      if (e.len < 10) continue;
       let dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
       if (!this.allowed(idx, dir)) dir = dir === 1 ? -1 : 1;
       if (!this.allowed(idx, dir)) continue;
-      const s = e.len * (0.15 + Math.random() * 0.6);
+      const s = 5 + Math.random() * (e.len - 10);
       const p = this.pointOnEdge(e, dir, s);
-      if (Math.hypot(p.x - px, p.y - py) < minR * 0.7) continue;
+      const d = Math.hypot(p.x - px, p.y - py);
+      if (d < minR || d > maxR) continue;
       const hl = this.halfLen(car);
       if (this.cars.some((o) => o !== car && Math.hypot(o.x - p.x, o.y - p.y) < hl + this.halfLen(o) + 16)) continue;
       this.leaveJunctions(car);

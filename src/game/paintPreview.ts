@@ -6,6 +6,7 @@ import type { CarSettings } from '../settings';
 export interface PaintPreviewController {
   /** Show this configuration; the model is only rebuilt when its shape changes. */
   update(s: CarSettings): void;
+  view(angle: number): void;
   dispose(): void;
 }
 
@@ -46,7 +47,7 @@ export function createPaintPreview(canvas: HTMLCanvasElement, initial: CarSettin
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new RoomEnvironment();
     scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = 0.38;
     envScene.dispose?.();
     pmrem.dispose();
   } catch {
@@ -67,6 +68,8 @@ export function createPaintPreview(canvas: HTMLCanvasElement, initial: CarSettin
       if (shape) disposeCarModel(car);
       shape = key;
       car = buildCarModel(s);
+      car.glassMat.envMapIntensity = .54;
+      car.glassMat.clearcoatRoughness = .12;
       car.headMat.emissiveIntensity = 0.35;
       car.tailMat.emissiveIntensity = 0.9;
       scene.add(car.root);
@@ -77,8 +80,9 @@ export function createPaintPreview(canvas: HTMLCanvasElement, initial: CarSettin
   };
   update(initial);
 
-  let spin = 0, spinV = 0, grabbed = false, lastX = 0, idle = 99;
-  const down = (e: PointerEvent) => { grabbed = true; lastX = e.clientX; canvas.setPointerCapture(e.pointerId); };
+  let fixed = false;
+  let spin = 0, spinV = 0, grabbed = false, lastX = 0, idle = 0;
+  const down = (e: PointerEvent) => { fixed = false; grabbed = true; lastX = e.clientX; canvas.setPointerCapture(e.pointerId); };
   const move = (e: PointerEvent) => { if (grabbed) { spinV = (e.clientX - lastX) * 0.011; spin += spinV; lastX = e.clientX; idle = 0; } };
   const up = () => { grabbed = false; };
   if (drag) {
@@ -117,14 +121,19 @@ export function createPaintPreview(canvas: HTMLCanvasElement, initial: CarSettin
     const t = (now - start) / 1000;
     // Slow showroom turntable that lingers on the front three-quarter view.
     if (!grabbed) { spin += spinV; spinV *= 0.94; idle += 1 / 60; }
-    if (drag && idle > 4 && !still) spin += 0.004;
-    car.root.rotation.y = drag ? 0.35 + spin : still ? 0.35 : 0.1 + Math.sin(t * 0.42) * 0.72;
+    if (drag && !fixed && idle > 4 && !still) spin += 0.004;
+    car.root.rotation.y = drag ? -0.12 + spin : still ? 0.35 : 0.1 + Math.sin(t * 0.42) * 0.72;
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(tick);
 
   return {
     update,
+    view(angle) {
+      fixed = true;
+      spinV = 0;
+      spin = angle * Math.PI / 180 - Math.atan2(5.85, 5.1) + .12;
+    },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);

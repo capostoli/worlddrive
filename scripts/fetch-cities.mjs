@@ -4,7 +4,7 @@
  * Pulls streets, buildings, parks, water and landmarks from OpenStreetMap via the Overpass API,
  * projects them into compact local-metre game coordinates and writes public/data/cities/<id>.json.
  *
- * Usage: node scripts/fetch-cities.mjs [--only paris,london] [--skip-buildings] [--cached]
+ * Usage: node scripts/fetch-cities.mjs [--only paris,london] [--skip-buildings] [--cached] [--refresh-detail]
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -849,6 +849,16 @@ function processBuildings(elements, { lat0, lon0, R, CLIP, lmNames }) {
       if (inner.length) item.i = inner.map(flat);
       const rec = { item, d, area, ring: simp, cx, cy, landmark: Boolean(isLandmark), kind: t.building, seed };
       if (isPart) { if (item.h != null) parts.push(rec); continue; }
+      const levels = Number(t['building:levels']);
+      if (Number.isInteger(levels) && levels > 0 && levels <= 200) item.lv = levels;
+      const use = t['building:use'] || t.building;
+      if (t.shop || use === 'retail') item.use = 'retail';
+      else if (/^(civic|public|government|school|college|university|church|cathedral|hospital|museum|theatre|library|religious)$/.test(use)
+        || /^(police|theatre|townhall|courthouse|library|school|place_of_worship)$/.test(t.amenity)
+        || t.tourism === 'museum') item.use = 'civic';
+      else if (/^(house|residential|apartments|terrace|detached|dormitory|semidetached_house)$/.test(use)) item.use = 'home';
+      else if (use === 'hotel' || t.tourism === 'hotel' || /\bhotel\b/i.test(t.name)) item.use = 'hotel';
+      else if (use === 'office' || use === 'commercial' || t.office) item.use = 'office';
       if (isLandmark) { item.k = 1; item.n = t.name; }
       // A bridge or overhanging block is scenery you can drive under, never a footprint you crash into.
       if (base >= 3.5 && item.h != null) parts.push(rec); else buildings.push(rec);
@@ -926,6 +936,32 @@ async function fetchCity(city) {
   const t0 = Date.now();
   console.log(`\n━━━ ${city.name}, ${city.country} (${city.id}) r=${city.radius}m ━━━`);
   const q = buildQueries(city);
+  if (args.includes('--refresh-detail')) {
+    // Upgrade a snapshot in place without rerouting missions or moving the spawn.
+    const path = join(OUT_DIR, city.id + '.json');
+    const prev = JSON.parse(readFileSync(path, 'utf8'));
+    const { lat: lat0, lon: lon0, radius: R } = city;
+    if (prev.center[0] !== lat0 || prev.center[1] !== lon0 || prev.radius !== R)
+      throw new Error('Map projection changed. Rebuild the entire snapshot.');
+    const cache = join(RAW_DIR, city.id + '-detail.json');
+    let raw;
+    if (USE_CACHE && existsSync(cache)) raw = JSON.parse(readFileSync(cache, 'utf8'));
+    else {
+      const detail = await overpass(q.detailQ, 'street objects', 150000);
+      await sleep(1800);
+      const buildings = await overpass(q.buildingsQ, 'buildings', 300000);
+      raw = { detail, buildings };
+      mkdirSync(RAW_DIR, { recursive: true });
+      writeFileSync(cache, JSON.stringify(raw));
+    }
+    const lmNames = new Set(city.landmarks.flatMap(lm => [lm.name, lm.local, ...(lm.aka || [])]).filter(Boolean).map(norm));
+    const { buildings, parts } = processBuildings(raw.buildings.elements, { lat0, lon0, R, CLIP: R + 230, lmNames });
+    const street = processStreetObjects(raw.detail.elements, lat0, lon0, R);
+    if (buildings.length < .85 * prev.buildings.length || !street.shops.length)
+      throw new Error('Incomplete response, keeping existing snapshot');
+    const stats = { ...prev.stats, buildings: buildings.length, parts: parts.length };
+    return writeOut(city, { ...prev, buildings, parts, ...street, stats, detailGenerated: raw.buildings.osm3s?.timestamp_osm_base }, t0, buildings.length);
+  }
   const rawPath = join(RAW_DIR, `${city.id}.json`);
   let raw = {};
   if (USE_CACHE && existsSync(rawPath)) {
@@ -975,7 +1011,7 @@ for (const city of targets) {
     console.error(`✗ ${city.id} FAILED: ${e.message}`);
     summary.push({ id: city.id, ok: false, error: e.message });
   }
-  await sleep(1500);
+  if (!USE_CACHE) await sleep(1500);
 }
 writeFileSync(join(ROOT, 'scripts', 'out', `fetch-summary-${Date.now()}.json`), JSON.stringify(summary, null, 2));
 console.log('\nDONE:', summary.map((s) => `${s.id}:${s.ok ? s.kb + 'KB' : 'FAIL'}`).join(' '));

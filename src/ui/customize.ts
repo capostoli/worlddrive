@@ -2,6 +2,7 @@
  * The Customize panel: car, sound, weather and driving settings in one dialog, opened from the atlas or from a paused
  * drive. It edits the shared Settings object in place and reports every change, so the game can follow live.
  */
+import { GARAGE } from '../game/garage';
 import { createPaintPreview, type PaintPreviewController } from '../game/paintPreview';
 import type { AudioEngine } from '../game/audio';
 import { intensityWord } from '../data/weather';
@@ -89,9 +90,16 @@ export function createCustomizer(host: HTMLElement, deps: CustomizeDeps): Custom
   const panels: Record<CustomizeTab, () => string> = {
     car: () => `
       <div class="cz-stage"><div class="cz-canvas"></div>
+        <div class="cz-angles" role="group" aria-label="Inspect car">
+          <button type="button" data-angle="26">Front</button>
+          <button type="button" data-angle="90">Side</button>
+          <button type="button" data-angle="154">Rear</button>
+        </div>
         <button type="button" class="btn btn-secondary cz-small" data-act="random">Surprise me</button></div>
       <div class="cz-controls">
-      ${group('Body', choice('car.body', 'Shape', OPTIONS.body) + choice('car.stance', 'Ride height', OPTIONS.stance)
+      ${group('Garage', choice('car.body', 'Make & model', OPTIONS.body, 'Original 3D interpretations. Selecting a model sets the wheels and engine sound.')
+        + '<p class="cz-name" data-model></p><button type="button" class="btn btn-secondary cz-small" data-act="stock">Restore showroom look</button>')}
+      ${group('Body', choice('car.stance', 'Ride height', OPTIONS.stance)
         + choice('car.wing', 'Spoiler', OPTIONS.wing) + choice('car.rack', 'Roof', OPTIONS.rack))}
       ${group('Paint', `<div class="cz-presets" role="group" aria-label="Paint schemes">${PAINT_PRESETS.map((p, i) =>
         `<button type="button" data-preset="${i}" title="${p.name}" aria-label="${p.name}"><i style="background:linear-gradient(${p.roof} 0 34%, ${p.paint} 34%)"></i></button>`).join('')}</div><p class="cz-name" data-paint-name></p>`
@@ -195,6 +203,8 @@ export function createCustomizer(host: HTMLElement, deps: CustomizeDeps): Custom
     root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.preset) === scheme)));
     const text = (sel: string, t: string) => { const el = root.querySelector(sel); if (el) el.textContent = t; };
     text('[data-paint-name]', PAINT_PRESETS[scheme]?.name ?? 'Your own mix');
+    const model = GARAGE[s.car.body];
+    text('[data-model]', `${model.character} · ${model.length.toFixed(2)} m long`);
     text('[data-setup-note]', SETUP_NOTES[s.car.setup]);
     const own = root.querySelector<HTMLElement>('[data-custom-only]');
     if (own) own.hidden = !s.weather.custom;
@@ -272,6 +282,7 @@ export function createCustomizer(host: HTMLElement, deps: CustomizeDeps): Custom
     const d = b.dataset;
     deps.audio.unlock();
     if (d.act !== 'engine' && d.act !== 'horn') deps.audio.click();
+    if (d.angle) { preview?.view(Number(d.angle)); return; }
     if (d.tab) { tab = d.tab as CustomizeTab; render(); return; }
     if (d.act === 'close') { close(); return; }
     if (d.act === 'engine' || d.act === 'horn') { playDemo(d.act); return; }
@@ -286,11 +297,23 @@ export function createCustomizer(host: HTMLElement, deps: CustomizeDeps): Custom
     if (d.mute) { deps.setMuted(d.mute === 'off'); sync(); return; }
     if (d.key) { capturing = capturing === d.key ? null : d.key as Action; sync(); return; }
     if (d.act === 'random') randomise();
-    else if (d.preset) {
+    else if (d.act === 'stock') {
+      const model = GARAGE[s.car.body];
+      Object.assign(s.car, defaultSettings().car, {
+        body: s.car.body, paint: model.paint, roof: model.paint, rims: model.rims,
+        lamps: 'white', plate: s.car.plate, setup: s.car.setup,
+      });
+    } else if (d.preset) {
       const p = PAINT_PRESETS[Number(d.preset)];
       s.car.paint = p.paint; s.car.roof = p.roof; s.car.stripe = p.stripe;
     } else if (d.set) {
       put(d.set, d.value === 'true' ? true : d.value === 'false' ? false : d.value);
+      if (d.set === 'car.body') {
+        const model = GARAGE[s.car.body];
+        s.car.rims = model.rims;
+        s.sound.voice = model.voice;
+        deps.onChange('sound');
+      }
       if (d.set === 'weather.condition') {
         // Keep the thermometer believable: no snow at 25 °C, no rain at −10 °C.
         if (d.value === 'snow') s.weather.tempC = Math.min(s.weather.tempC, -1);

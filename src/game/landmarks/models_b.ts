@@ -1594,11 +1594,17 @@ const MODELS_RIO: LandmarkModelMap = {
   'copacabana-palace': {
     yaw: 0.541, // long axis parallel to Avenida Atlântica, front (+Z) faces the sea
     build(b) {
-      // model coords (u along the avenue toward NE, w toward the sea); builder-local = (u - 25.5, w - 7.5)
-      const OX = -25.5, OZ = -7.5;
+      // The mission point is on the avenue. The hotel occupies the block behind
+      // the gardens, 76 m wide with its front 37 m seaward from the block centre.
+      b.frontageScale = 76 / 105;
+      const OX = 0, OZ = 28;
       const P = (u: number, w: number): [number, number] => [OX + u, OZ + w];
       const ivory = '#f1ead9', ivoryL = '#fbf7ee', ivoryD = '#ddd5c2', shutter = '#a4c0bc', glass = '#233240', lit = '#ffd489';
-      // main front block 105 x 17 x 27.6 (8 storeys), lz -16..+1 -> w -8.5..+8.5
+      // Rear accommodation around the courtyard.
+      for (const x of [-44, 44]) b.box('matte', ivory, x, 0, -5, 17, 24, 49);
+      b.box('matte', ivory, 0, 0, -33, 105, 24, 13);
+      b.windows(0, 13, -39.55, 101, 20, 24, 6, PI, { glass, lit, seed: 107 });
+      // Main front block
       b.box('matte', ivory, OX, 0, OZ, 105, 27.6, 17);
       b.box('matte', ivoryD, OX, 27.6, OZ, 105.8, 0.75, 17.8);
       // roof parapet

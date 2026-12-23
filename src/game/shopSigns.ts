@@ -12,8 +12,8 @@ export const SHOP_ATLAS_ROWS = 16;
 const CELL_W = 384;
 const CELL_H = 64;
 /** Mapped business names use smaller cells below the generic directory. */
-const REAL_SCALE = 0.625;
-const REAL_COLS = 8, REAL_ROWS = 76;
+const REAL_SCALE = 0.375;
+const REAL_COLS = 13, REAL_ROWS = 128;
 export const MAX_REAL_SIGNS = REAL_COLS * REAL_ROWS;
 
 export interface ShopSignAtlas {

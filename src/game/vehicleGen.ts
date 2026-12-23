@@ -1,3 +1,4 @@
+import { GARAGE } from './garage.ts';
 import * as THREE from 'three';
 import type { BodyStyle, RackStyle, RimStyle, StripeStyle, WingStyle } from '../settings';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -583,6 +584,8 @@ export interface GhSpec {
   step: number;
   /** x positions that must become stations (pillar and window edges). */
   features: readonly number[];
+  /** Move the shared glass/pillar edge continuously across the side rows. */
+  quarter?: (s: number) => number;
   /** Material for each quad: x = station, kind/param = row. */
   zone: (x: number, kind: 'wall' | 'fillet' | 'top', p: number, w: number) => Bucket;
 }
@@ -1117,7 +1120,9 @@ export class CarBuilder {
         const row = half[h];
         let px: number, py: number, pz: number;
         if (row.k === 'w') {
-          const s = row.p, xs2 = x - bow * Math.pow(s, 1.5);
+          const s = row.p;
+          const bend = gh.quarter ? gh.quarter(s) * sstep(-.56, -1, x) * sstep(gh.xRear, gh.xRear + .52, x) : 0;
+          const xs2 = x - bow * Math.pow(s, 1.5) + bend;
           this.edgeAtX(xs2, e);
           const tx = W1x - e[0], ty = W1y - e[1];
           px = xs2; py = e[1] + ty * s; pz = e[0] + tx * s + gh.bulge * Math.sin(Math.PI * s);
@@ -1579,14 +1584,15 @@ const HERO: CarSpec = {
   wheel: { r: 0.345, w: 0.235, z: 0.785, xf: 1.33, xr: -1.37, kind: 'car', caliper: true },
   greenhouse: {
     xFront: 0.86, xRear: -2.27,
-    riseC: [[0.86, 0], [0.1, 0.395], [-0.75, 0.41], [-1.95, 0.365], [-2.27, 0]],
-    riseR: [[0.69, 0], [-0.07, 0.4], [-0.75, 0.412], [-1.87, 0.385], [-2.15, 0]],
+    riseC: [[0.86, 0], [0.1, 0.395], [-0.75, 0.41], [-1.62, 0.348], [-2.27, 0]],
+    riseR: [[0.69, 0], [-0.07, 0.4], [-0.75, 0.412], [-1.54, 0.306], [-2.15, 0]],
     riseRad: [0, 0.17, 1.4, 0.13, 0],
-    tumble: [[0.69, 0], [-0.07, 0.135], [-0.75, 0.15], [-1.87, 0.145], [-2.15, 0.035], [-2.27, 0]],
+    tumble: [[0.69, 0], [-0.07, 0.135], [-0.75, 0.15], [-1.54, 0.166], [-2.15, 0.035], [-2.27, 0]],
     bowF: 0.17, bowR: 0.12, bowX: -0.8,
     topPow: 2.3, fillet: 0.04, bulge: 0.012, pillarW: 0.05,
     step: 0.075,
-    features: [0.83, 0.6, 0.14, -0.25, -0.33, -0.99, -1.03, -1.4, -1.95, -1.97, -2.22],
+    quarter: s => .15 * sstep(.42, .03, s) - .06 * Math.sin(s * Math.PI),
+    features: [0.83, 0.6, 0.14, -0.25, -0.33, -0.99, -1.03, -1.4, -1.62, -1.67, -2.22],
     zone: (x, kind, p) => {
       if (kind === 'top') {
         if (x > 0.1) {
@@ -1594,14 +1600,14 @@ const HERO: CarSpec = {
           if (x > 0.83 || x < 0.14) return 'trim';
           return 'glass';
         }
-        if (x < -1.95) {
+        if (x < -1.62) {
           if (p < 0.075) return 'body';
-          if (x > -1.97 || x < -2.22) return 'body';
+          if (x > -1.67 || x < -2.22) return 'body';
           return 'glass';
         }
         return 'roof';
       }
-      if (kind === 'fillet') return x > 0.1 || x < -1.95 ? 'body' : 'trim';
+      if (kind === 'fillet') return x > 0.1 || x < -1.62 ? 'body' : 'trim';
       if (p > 0.945 || p < 0.055) return 'trim';
       if (x > 0.6 || x < -1.4) return 'body';
       if ((x < -0.25 && x > -0.33) || (x < -0.99 && x > -1.03)) return 'trim';
@@ -1724,7 +1730,7 @@ function dressHero(b: CarBuilder): void {
   // reflectors + rear diffuser + exhausts
   b.ribbon([[rz(0.5), 0.45], [rz(0.72), 0.45]], 0.022, { to: 'lens', col: C.red, off: 0.004, mirror: true });
   b.decal([[0, 0.34], [rz(0.5), 0.34], [rz(0.55), 0.4], [rz(0.48), 0.435], [0, 0.435]], { to: 'dark', col: C.plastic, off: 0.004, rings: 3, mirror: true });
-  for (const z of [0.36, 0.47]) {
+  for (const z of [0.53]) {
     T.cyl(0.04, 0.04, 0.13, 14, M(-2.1, 0.385, z, 0, 0, Math.PI / 2), C.chrome, true);
     D.cyl(0.031, 0.031, 0.134, 12, M(-2.102, 0.385, z, 0, 0, Math.PI / 2), C.well, true);
   }
@@ -1752,7 +1758,7 @@ function dressHero(b: CarBuilder): void {
   {
     // rear spoiler: continues the roof over the tailgate glass
     const gh = b.spec.greenhouse!;
-    const xr = -1.95, zr = 0.61, nu = 11, nv = 4;
+    const xr = -1.62, zr = 0.61, nu = 11, nv = 4;
     const pos = new Float32Array(nu * nv * 3);
     for (let i = 0; i < nu; i++) {
       const z = lerp(-zr, zr, i / (nu - 1));
@@ -1852,13 +1858,19 @@ function dressCar(b: CarBuilder, d: CarDress): void {
     [[rz(d.tailZ), t0 + 0.012], [rz(d.tailZ + 0.2), t0], [sx(xr), t0 + 0.012], [sx(d.tailX), t0 + 0.045]],
     [[rz(d.tailZ), t1 - 0.012], [rz(d.tailZ + 0.2), t1], [sx(xr), t1 - 0.008], [sx(d.tailX), t1 - 0.045]],
   );
-  lampPatch(b, tail, 0, 1, 0, 1, { to: 'glass', off: 0.003, bulge: 0.002, step, mirror: true });
-  lampPatch(b, tail, 0.05, 0.93, 0.6, 0.9, { to: 'tail', off: 0.008, step, mirror: true });
-  lampPatch(b, tail, 0.05, 0.8, 0.1, 0.36, { to: 'tail', off: 0.008, step, mirror: true });
+  if (b.spec.lod < .9) {
+    lampPatch(b, tail, 0, 1, 0, 1, { to: 'glass', off: 0.003, bulge: 0.002, step, mirror: true });
+    lampPatch(b, tail, 0.05, 0.93, 0.6, 0.9, { to: 'tail', off: 0.008, step, mirror: true });
+    lampPatch(b, tail, 0.05, 0.8, 0.1, 0.36, { to: 'tail', off: 0.008, step, mirror: true });
+  } else if (b.spec.name !== 'van') {
+    lampPatch(b, tail, 0, 1, 0, 1, { to: 'glass', off: 0.003, bulge: 0.002, step, mirror: true });
+    lampPatch(b, tail, .02, .97, .08, .94, { to: 'trim', col: C.lensRed, off: .006, step, mirror: true });
+    lampPatch(b, tail, .15, .68, .39, .51, { to: 'lens', col: C.clear, off: .009, step, mirror: true });
+  }
 
   // grille (glossy panel, raised slats over thin uprights, frame, badge), lower intake, plates
   const [gz, g0, g1] = d.grille;
-  if (gz > 0) {
+  if (gz > 0 && b.spec.lod < .9) {
     const outline: P2[] = [[S, g0], [fz(gz), g0], [fz(gz + 0.03), (g0 + g1) * 0.5], [fz(gz), g1], [S, g1]];
     b.decal(outline, { to: 'glass', off: 0.003, rings: 2, mirror: true });
     const n = g1 - g0 > 0.16 ? 3 : 2;
@@ -1925,7 +1937,7 @@ function dressCar(b: CarBuilder, d: CarDress): void {
       T.box(0.02, 0.016, z1 - z0, M(xw, yw + 0.014, (z0 + z1) * 0.5, 0, 0, slope), C.gloss);
     }
   }
-  if (d.exhaust !== undefined) {
+  if (d.exhaust !== undefined && b.spec.lod < .9) {
     T.cyl(0.036, 0.036, 0.12, 10, M(b.spec.xR + 0.06, d.exhaust, 0.42, 0, 0, Math.PI / 2), C.chrome, true);
   }
   if (d.taxi) {
@@ -1950,7 +1962,7 @@ const HATCH: CarSpec = {
   profFaceR: [[0, 0.045], [0.12, 0.016], [0.35, 0], [0.7, 0.008], [0.9, 0.026], [0.96, 0.044], [1, 0.062]],
   crown: 0.05,
   arches: [{ x: 1.25, r: 0.375, yc: 0.33 }, { x: -1.33, r: 0.375, yc: 0.33 }],
-  caps: [[0.82, 2.05]],
+  caps: [[0.82, 2.05], [-1.86, -2.05]],
   tub: { x0: -1.9, x1: 0.8, floor: 0.9, lid: true },
   claddingT: 0.1, wellDepth: 0.3, archTrim: 0,
   wheel: { r: 0.325, w: 0.215, z: 0.765, xf: 1.25, xr: -1.33, kind: 'car' },
@@ -2006,6 +2018,7 @@ const SALOON: CarSpec = {
     bowF: 0.15, bowR: 0.14, bowX: -0.45,
     topPow: 2.3, fillet: 0.04, bulge: 0.01, pillarW: 0.055,
     step: 0.16,
+    quarter: s => -.15 * (1 - s) - .064 * Math.sin(1.5 * Math.PI * s) * (1 - s),
     features: [0.92, 0.72, 0.26, -0.26, -0.34, -1.0, -1.12, -1.56],
     zone: (x, kind, p) => {
       if (kind === 'top') {
@@ -2036,27 +2049,28 @@ const SUV: CarSpec = {
   profFaceR: [[0, 0.045], [0.12, 0.016], [0.35, 0], [0.72, 0.01], [0.9, 0.028], [0.96, 0.044], [1, 0.062]],
   crown: 0.06,
   arches: [{ x: 1.45, r: 0.44, yc: 0.385 }, { x: -1.4, r: 0.44, yc: 0.385 }],
-  caps: [[0.95, 2.4]],
+  caps: [[0.95, 2.4], [-2.08, -2.4]],
   tub: { x0: -2.2, x1: 0.92, floor: 1.0, lid: true },
   claddingT: 0.16, wellDepth: 0.32, archTrim: 0.055,
   wheel: { r: 0.375, w: 0.255, z: 0.835, xf: 1.45, xr: -1.4, kind: 'car' },
   greenhouse: {
     xFront: 0.95, xRear: -2.2,
-    riseC: [[0.95, 0], [0.2, 0.44], [-0.7, 0.455], [-1.85, 0.42], [-2.2, 0]],
-    riseR: [[0.79, 0], [0.04, 0.4], [-0.7, 0.41], [-1.78, 0.385], [-2.08, 0]],
+    riseC: [[0.95, 0], [0.2, 0.44], [-0.7, 0.455], [-1.54, 0.388], [-2.2, 0]],
+    riseR: [[0.79, 0], [0.04, 0.4], [-0.7, 0.41], [-1.47, 0.342], [-2.08, 0]],
     riseRad: [0, 0.16, 1.2, 0.12, 0],
-    tumble: [[0.79, 0], [0.04, 0.13], [-0.7, 0.14], [-1.78, 0.13], [-2.08, 0.03], [-2.2, 0]],
+    tumble: [[0.79, 0], [0.04, 0.13], [-0.7, 0.14], [-1.47, 0.155], [-2.08, 0.03], [-2.2, 0]],
     bowF: 0.16, bowR: 0.12, bowX: -0.8,
     topPow: 2.4, fillet: 0.045, bulge: 0.01, pillarW: 0.06,
     step: 0.17,
-    features: [0.92, 0.68, 0.24, -0.28, -0.36, -1.0, -1.4, -1.82, -2.14],
+    quarter: s => -.18 * (1 - s),
+    features: [0.92, 0.68, 0.24, -0.28, -0.36, -1.0, -1.4, -1.54, -1.6, -2.14],
     zone: (x, kind, p) => {
       if (kind === 'top') {
         if (x > 0.2) return p < 0.06 ? 'body' : x > 0.92 || x < 0.24 ? 'trim' : 'glass';
-        if (x < -1.85) return p < 0.08 || x > -1.82 || x < -2.14 ? 'body' : 'glass';
+        if (x < -1.54) return p < 0.08 || x > -1.6 || x < -2.14 ? 'body' : 'glass';
         return 'roof';
       }
-      if (kind === 'fillet') return x > 0.2 || x < -1.85 ? 'body' : 'trim';
+      if (kind === 'fillet') return x > 0.2 || x < -1.54 ? 'body' : 'trim';
       if (p > 0.94 || p < 0.06) return 'trim';
       if (x > 0.68 || x < -1.4) return 'body';
       if ((x < -0.28 && x > -0.36) || (x < -0.96 && x > -1.0)) return 'trim';
@@ -2079,7 +2093,7 @@ const VAN: CarSpec = {
   profFaceR: [[0, 0.02], [0.1, 0.006], [0.4, 0], [0.9, 0.008], [0.97, 0.03], [1, 0.055]],
   crown: 0.05,
   arches: [{ x: 1.75, r: 0.42, yc: 0.36 }, { x: -1.55, r: 0.42, yc: 0.36 }],
-  caps: [[1.62, 2.7]],
+  caps: [[1.62, 2.7], [-2.58, -2.7]],
   tub: { x0: -2.6, x1: 1.6, floor: 1.1, lid: true },
   claddingT: 0.14, wellDepth: 0.32, archTrim: 0.05,
   wheel: { r: 0.355, w: 0.235, z: 0.86, xf: 1.75, xr: -1.55, kind: 'car' },
@@ -2121,7 +2135,7 @@ const PICKUP: CarSpec = {
   profFaceR: [[0, 0.02], [0.1, 0.006], [0.4, 0], [0.9, 0.008], [0.97, 0.025], [1, 0.04]],
   crown: 0.06,
   arches: [{ x: 1.72, r: 0.46, yc: 0.4 }, { x: -1.53, r: 0.46, yc: 0.4 }],
-  caps: [[1.45, 2.7]],
+  caps: [[1.33, 2.7]],
   tub: { x0: -2.6, x1: -0.45, floor: 0.84, railBody: true },
   claddingT: 0.15, wellDepth: 0.34, archTrim: 0.05,
   wheel: { r: 0.39, w: 0.265, z: 0.855, xf: 1.72, xr: -1.53, kind: 'car' },
@@ -2345,6 +2359,7 @@ export interface VehicleGeo {
   g: Record<Bucket, Geo>;
   length: number; width: number; height: number;
   wheel: WheelSpec;
+  lettering?: number[];
   plates: { x: number; y: number; z: number; ry: number }[];
 }
 
@@ -2469,6 +2484,117 @@ function addRack(b: CarBuilder, style: RackStyle): void {
   }
 }
 
+/** Player-only detailing, following each curved bumper in surface coordinates. */
+function modelTrim(b: CarBuilder, body: BodyStyle): void {
+  const front = (z: number) => b.out.sAtZ(z, true);
+  const rear = (z: number) => b.out.sAtZ(z, false);
+  const strip = (path: P2[], width: number, col: RGB) =>
+    b.ribbon(path, width, { to: 'trim', col, off: 0.014, mirror: true });
+  const led = (path: P2[], width: number) =>
+    b.ribbon(path, width, { to: 'tail', off: 0.013, mirror: true });
+  if (body === 'hatch' || body === 'saloon' || body === 'suv') {
+    const y = body === 'suv' ? .454 : .355;
+    b.decal([[0, y - .059], [rear(.67), y - .059], [rear(.74), y + .046],
+      [rear(.62), y + .107], [0, y + .105]], { to: 'dark', col: C.plastic, mirror: true, off: .008, rings: 5 });
+    for (const z of body === 'suv' ? [.48, .59] : [.553]) {
+      const x = b.wallPt(rear(z), y, .034)[0];
+      b.g.trim.cyl(.052, .052, .072, 22, M(x, y, z, 0, 0, Math.PI / 2), C.chrome, true);
+      b.g.dark.cyl(.043, .043, .074, 22, M(x - .003, y, z, 0, 0, Math.PI / 2), C.well, true);
+    }
+    b.ribbon([[rear(.526), y + .155], [rear(.746), y + .17]], .027, { to:'lens', col:C.red, off:.01, mirror:true });
+  }
+  // A row of grilles and intakes following the curvature of the nose.
+  // Each station specifies height, inner edge, outer edge, in metres.
+  const grille = (keys: [number, number, number][], rim: RGB, vertical = false) => {
+    const inside = new Lin(keys.map(([y, z]) => [y, z]));
+    const outside = new Lin(keys.map(([y, , z]) => [y, z]));
+    const rows = fillSorted(keys.map(([y]) => y), .022);
+    wallRows(b, rows.map(y => [y, front(inside.at(y)), front(outside.at(y))]), 22,
+      { to: 'dark', col: [.004, .005, .007], off: .009, mirror: true });
+    const edge: P2[] = keys.map(([y, , z]) => [front(z), y]);
+    edge.unshift([front(keys[0][1]), keys[0][0]]);
+    if (keys[0][1] > 0) {
+      for (const [y, z] of [...keys].reverse()) edge.push([front(z), y]);
+    } else edge.push([front(0), rows[rows.length - 1]]);
+    strip(edge, .014, rim);
+    const first = rows[0], last = rows[rows.length - 1];
+    if (vertical) {
+      for (let z = .046; z < .31; z += .031)
+        strip([[front(z), first + .017], [front(z), last - .015]], .009, C.chromeDark);
+    } else {
+      for (let y = first + .032; y < last - .01; y += .044)
+        strip([[front(inside.at(y)), y], [front(outside.at(y) - .01), y]], .011, C.plastic);
+    }
+  };
+  switch (body) {
+    case 'crossover':
+      // Sweep the bright lower grille surround into the lamps.
+      strip([[front(0), .541], [front(.29), .548], [front(.396), .631], [front(.57), .65]], .026, C.chrome);
+      // Circular rear light guides.
+      led(Array.from({ length: 33 }, (_, i) => {
+        const a = i * Math.PI / 16;
+        return [rear(0.575 + 0.062 * Math.cos(a)), 0.915 + 0.055 * Math.sin(a)];
+      }), 0.014);
+      break;
+    case 'hatch':
+      grille([[.578,0,.34],[.66,0,.36]], C.gloss);
+      grille([[.26,0,.73],[.32,0,.76],[.49,0,.616],[.513,0,.52]], C.gloss);
+      for (let i = 0; i < 5; i++) {
+        const z = .523 + .059 * (i % 3), y = .336 + .062 * Math.floor(i / 3);
+        wallDisc(b, front(z), y, .024, { to: 'head', off: .015, seg: 8, rings: 2, mirror: true });
+      }
+      led([[rear(.39), .922], [rear(.62), .922], [rear(.748), .91]], .018);
+      strip([[front(0.04), 0.65], [front(0.31), 0.65], [front(0.61), 0.667]], 0.016, C.red);
+      for (const z of [0.44, 0.51, 0.58]) led([[rear(z), 0.84], [rear(z + 0.03), 0.919]], 0.018);
+      break;
+    case 'saloon':
+      // Brightwork along the base of the side windows.
+      strip([[b.sx(-1.08), .98], [b.sx(-.73), .97], [b.sx(.66), .926]], .009, C.chrome);
+      grille([[.54,.036,.279],[.57,.022,.316],[.684,.012,.346],[.723,.031,.298]], C.chrome, true);
+      grille([[.29,.56,.767],[.41,.592,.787],[.468,.71,.775]], C.gloss);
+      led([[rear(0.43), 0.88], [rear(0.65), 0.88], [rear(0.69), 0.962]], 0.022);
+      break;
+    case 'suv': {
+      grille([[.37,0,.454],[.47,0,.514],[.703,0,.454],[.758,0,.353]], C.gloss);
+      for (const y of [.451, .50, .549]) strip([[front(.54), y], [front(.817), y]], .029, C.gloss);
+      b.decal([[front(.54), .39], [front(.84), .42], [front(.82), .686], [front(.55), .66]],
+        { to: 'dark', col: C.well, off: .005, mirror: true, rings: 4, smooth: 2 });
+      for (const z of [.51, .63]) for (const y of [.812, .864])
+        wallDisc(b, front(z), y, .017, { to: 'head', off: .02, seg: 12, rings: 2, mirror: true });
+      const bar: P2[] = Array.from({ length: 20 }, (_, i) => [rear(i * 0.04), 1.072 + .015 * sstep(10, 19, i)]);
+      strip(bar, 0.068, C.lensRed);
+      b.ribbon(bar, 0.022, { to: 'tail', off: 0.017, mirror: true });
+      break;
+    }
+    case 'pickup':
+      grille([[.59,0,.416],[.692,0,.526],[.928,0,.526],[.976,0,.445]], C.plastic);
+      // Rear cab glazing and the high-mounted stop lamp.
+      b.g.body.box(.095, .164, 1.73, M(-.453, 1.284, 0), C.white);
+      b.g.glass.rbox(.032, .349, 1.39, .015, 2, M(-.456, 1.536, 0), C.white);
+      b.g.tail.box(.022, .027, .31, M(-.464, 1.762, 0), C.white);
+      b.g.trim.box(.014, .35, .024, M(-.478, 1.536, .219), C.gloss, true);
+      // Running boards and raised ribs in the load bed.
+      b.g.dark.rbox(2.14, .065, .16, .02, 2, M(.1, .296, .975), C.plastic, true);
+      for (let i = -6; i <= 6; i++)
+        b.g.dark.box(1.94, .024, .045, M(-1.53, .85, i * .094), C.satin);
+      b.ribbon([[front(.55), .935], [front(.77), .935], [front(.79), .727], [front(.66), .727]],
+        .031, { to: 'head', off: .019, mirror: true });
+      strip([[front(0.05), 0.82], [front(0.49), 0.82]], 0.052, C.chromeDark);
+      led([[rear(0.76), 0.89], [rear(0.815), 0.89], [rear(0.815), 1.19], [rear(0.76), 1.19]], 0.027);
+      break;
+    case 'van':
+      grille([[.456,0,.368],[.57,0,.437],[.792,0,.448],[.841,0,.38]], C.chromeDark);
+      strip([[b.sx(-2.31), 1.14], [b.sx(-1.01), 1.14], [b.sx(-.82), 1.17]], .037, C.gloss);
+      strip([[b.sx(-.88), 1.19], [b.sx(-.88), .42], [b.sx(.4), .42]], .009, C.gloss);
+      b.g.trim.box(.018, .75, .016, M(-2.699, 1.573, 0), C.gloss);
+      b.g.trim.rbox(.06, .416, .119, .025, 2, M(-2.713, .967, .83), C.lensRed, true);
+      b.g.tail.box(.012, .322, .034, M(-2.748, .967, .842), C.white, true);
+      strip([[rear(0.006), 0.81], [rear(0.006), 1.21]], 0.008, C.gloss);
+      b.g.tail.box(.016, .026, .32, M(-2.704, 1.918, 0), C.white);
+      break;
+  }
+}
+
 /** The player's car. Every body shares the same buckets, so one set of materials paints them all. */
 export function buildPlayerGeo(o: PlayerGeoOptions): VehicleGeo {
   let b: CarBuilder;
@@ -2482,6 +2608,15 @@ export function buildPlayerGeo(o: PlayerGeoOptions): VehicleGeo {
   } else {
     b = buildVariant(PLAYER_VARIANT[o.body], true);
   }
+  modelTrim(b, o.body);
+  if (o.body === 'hatch' || o.body === 'suv') {
+    // Roof extension with a shaded underside and recessed third brake light.
+    const x = o.body === 'hatch' ? -1.55 : -1.54;
+    const y = b.ghTopY(x, 0);
+    b.g.roof.rbox(.222, .042, 1.228, .019, 2, M(x - .073, y - .014, 0), C.white);
+    b.g.dark.rbox(.18, .045, 1.202, .018, 2, M(x - .08, y - .052, 0), C.gloss);
+    b.g.tail.box(.012, .014, .48, M(x - .174, y - .046, 0), C.white);
+  }
   const w = b.spec.wheel;
   buildWheel(b.g.tire, b.g.rim, { r: w.r, w: w.w, lod: 1, kind: 'car', caliper: b.g.caliper, caliperCol: C.white, style: o.rims });
   const [yf, yr] = b.plateY;
@@ -2490,11 +2625,68 @@ export function buildPlayerGeo(o: PlayerGeoOptions): VehicleGeo {
   b.g.trim.box(0.02, 0.19, 0.54, M(pr[0] + 0.012, pr[1], 0), C.gloss);
   const plates = [{ x: pf[0], y: pf[1], z: 0, ry: 0 }, { x: pr[0], y: pr[1], z: 0, ry: Math.PI }];
   // Measure the bare body: accessories must not lengthen the collision hull or lift the bonnet camera.
-  const bare = finish(b, plates);
-  addStripes(b, o.stripes);
-  addWing(b, o.body, o.wing);
-  addRack(b, o.rack);
-  return bare;
+  return fitModel(b, finish(b, plates), o);
+}
+
+/** Fit the body to the measured envelope. Leave a rigid region around each
+ * axle so the wheel arches and tyres remain circular, even on the L2 van. */
+function fitModel(b: CarBuilder, geo: VehicleGeo, options: PlayerGeoOptions): VehicleGeo {
+  const { body } = options;
+  const m = GARAGE[body], w = geo.wheel;
+  const min = -m.length / 2, max = m.length / 2;
+  let lo = Infinity, hi = -Infinity;
+  for (const name of BUCKETS) {
+    if (name === 'tire' || name === 'rim' || name === 'caliper') continue;
+    const p = b.g[name].p;
+    for (let i = 0; i < p.length; i += 3) {
+      lo = Math.min(lo, p[i]);
+      hi = Math.max(hi, p[i]);
+    }
+  }
+  addStripes(b, options.stripes);
+  addWing(b, body, options.wing);
+  addRack(b, options.rack);
+  const mid = ((w.xf + w.xr) / 2 - lo) * m.length / (hi - lo) + min;
+  const xf = mid + m.wheelbase / 2, xr = mid - m.wheelbase / 2;
+  const r = w.r + .075;
+  const X = new Lin([[lo - 1, min - 1], [lo, min], [w.xr-r, xr-r], [w.xr+r, xr+r],
+    [w.xf-r, xf-r], [w.xf+r, xf+r], [hi, max], [hi + 1, max + 1]]);
+  const shoulder = w.r * 2 + .08;
+  const sy = (m.height - shoulder) / (geo.height - shoulder);
+  const sz = m.width / (2 * b.spec.hw);
+  const Y = (y: number) => y <= shoulder ? y : shoulder + (y - shoulder) * sy;
+
+  // Project the nameplate onto the curved tailgate, including the crease
+  // above the licence plate. Each pair is bottom/top at a fixed lateral offset.
+  const [z, y, width, height] = {
+    crossover: [-.472, .718, .29, .057], hatch: [0, .791, .17, .048],
+    saloon: [.51, .769, .235, .056], suv: [0, .967, .84, .058],
+    pickup: [0, .968, 1.17, .115], van: [-.474, .813, .34, .055],
+  }[body];
+  const lettering: number[] = [];
+  for (let i = 0; i <= 24; i++) for (const dy of [-.5, .5]) {
+    const lateral = z + (i / 24 - .5) * width;
+    const point = b.wallPt(b.sz(Math.abs(lateral), false), y + height * dy, .018);
+    lettering.push(X.at(point[0]), Y(point[1]), Math.sign(lateral) * point[2] * sz);
+  }
+  for (const k of BUCKETS) {
+    if (k === 'tire' || k === 'rim' || k === 'caliper') continue;
+    const { p, n } = b.g[k];
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i], y = p[i+1];
+      const sx = Math.max(.1, (X.at(x + .001) - X.at(x - .001)) * 500);
+      p[i] = X.at(x); p[i+1] = Y(y); p[i+2] *= sz;
+      const nx = n[i] / sx, ny = n[i+1] / (y > shoulder ? sy : 1), nz = n[i+2] / sz;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      n[i] = nx / len; n[i+1] = ny / len; n[i+2] = nz / len;
+    }
+  }
+  for (const plate of geo.plates) {
+    plate.x = X.at(plate.x);
+    plate.y = Y(plate.y);
+  }
+  return { ...geo, name: m.name, lettering, length: m.length, width: geo.width * sz, height: m.height,
+    wheel: { ...w, xf, xr, z: w.z * sz } };
 }
 
 export const TRAFFIC_VARIANT_COUNT = 8;

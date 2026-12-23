@@ -5,6 +5,7 @@ import { AudioEngine } from './audio';
 import { TrafficSystem } from './traffic';
 import { angleDelta, clamp, damp } from '../utils';
 import { weatherGrip } from '../data/weather';
+import { GARAGE } from './garage';
 import { BODY_SPECS } from './carModel';
 import type { Action, BodyStyle, Settings, Setup, SkyMode } from '../settings';
 
@@ -45,7 +46,7 @@ export interface ScorePopup {
   maxLife: number;
 }
 
-export type CameraMode = 'chase' | 'hood' | 'drone';
+export type CameraMode = 'chase' | 'hood' | 'street' | 'drone';
 
 export interface CarState {
   x: number;
@@ -92,7 +93,6 @@ export type { SkyMode };
 
 const ARRIVAL_RADIUS = 19;
 // Collision uses the real oriented car hull (five 0.94 m discs along the 4.36 m body — see world.resolveCarBuildingCollision).
-const MAX_FWD = 37.5; // m/s (~135 km/h)
 const MAX_OFFROAD = 14.5;
 const MAX_REVERSE = 11.5;
 /** Longest slice of time the physics may take in one go, and the most real time one frame may catch up on. */
@@ -328,7 +328,7 @@ export class Game {
   }
 
   cycleCamera() {
-    const order: CameraMode[] = ['chase', 'hood', 'drone'];
+    const order: CameraMode[] = ['chase', 'hood', 'street', 'drone'];
     const next = order[(order.indexOf(this.cameraMode) + 1) % order.length];
     this.cameraMode = next;
     this.audio.click();
@@ -570,7 +570,8 @@ export class Game {
   private stepPhysics(dt: number, input: InputState & { handbrake: boolean }) {
     const car = this.car;
     const tune = HANDLING[this.settings.car.setup];
-    const maxFwd = MAX_FWD * tune.top, maxOffroad = MAX_OFFROAD * tune.offroad;
+    const model = GARAGE[this.body];
+    const maxFwd = model.speed * tune.top, maxOffroad = MAX_OFFROAD * tune.offroad;
 
     // Steering geometry
     const speedAbs = Math.abs(car.vf);
@@ -580,7 +581,7 @@ export class Game {
     car.steerAngle = input.steer * maxSteer;
 
     // Yaw from front-wheel bicycle model
-    const yawRate = (car.vf / 2.68) * Math.tan(car.steerAngle);
+    const yawRate = (car.vf / model.wheelbase) * Math.tan(car.steerAngle);
     const yawDelta = yawRate * dt;
 
     // Decompose world velocity into car frame (current heading)
@@ -597,16 +598,16 @@ export class Game {
 
     if (input.throttle > 0.01) {
       if (vf < -0.6) {
-        aLong += 22 * input.throttle; // braking out of reverse
+        aLong += model.braking * tune.brake * input.throttle; // braking out of reverse
       } else {
         const ratio = clamp(vf / maxFwd, 0, 1.05);
         const power = 1 - 0.68 * ratio * ratio;
-        aLong += 11.8 * tune.accel * input.throttle * power * (onRoad ? 1 : Math.min(1, 0.68 * tune.offroad));
+        aLong += model.acceleration * tune.accel * input.throttle * power * (onRoad ? 1 : Math.min(1, 0.68 * tune.offroad));
       }
     }
     if (input.brake > 0.01) {
       if (vf > 0.5) {
-        aLong -= 25 * tune.brake * input.brake;
+        aLong -= model.braking * tune.brake * input.brake;
       } else if (vf > -MAX_REVERSE) {
         aLong -= 6.8 * input.brake * (1 - 0.45 * clamp(-vf / MAX_REVERSE, 0, 1));
       }
