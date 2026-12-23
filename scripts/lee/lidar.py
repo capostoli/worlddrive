@@ -234,13 +234,60 @@ def buildings(raw, half, H, soft, seen, img, ndvi):
     return taken
 
 
+def clear_lanes(raw):
+    """Footprints mapped a metre or three into the street would wall off a lane: set small houses back, trim big ones."""
+    segs = []
+    for r in raw['roads']:
+        if r.get('br') or r['c'] == 7: continue
+        p = np.array(r['p'], float).reshape(-1, 2)
+        for a, b in zip(p[:-1], p[1:]): segs.append((*a, *b, r['w'] / 2 + 0.5))
+    segs = np.array(segs); d = segs[:, 2:4] - segs[:, :2]; dd = np.maximum((d ** 2).sum(1), 1e-6)
+
+    def intrusion(q):
+        """How far each point must move, and which way, to stand clear of the nearest road."""
+        t = np.clip(((q[:, None] - segs[None, :, :2]) * d).sum(-1) / dd, 0, 1)
+        v = q[:, None] - (segs[None, :, :2] + t[..., None] * d); l = np.hypot(v[..., 0], v[..., 1])
+        need = segs[None, :, 4] - l; k = need.argmax(1); i = np.arange(len(q))
+        return need[i, k], v[i, k] / np.maximum(l[i, k], 1e-6)[:, None]
+    moved = trimmed = 0
+    for b in raw['buildings']:
+        if b.get('k') or b.get('o') or b.get('i'): continue
+        p = np.array(b['p'], float).reshape(-1, 2); q = np.roll(p, -1, 0)
+        start, small = p.copy(), abs(np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1])) / 2 < 620
+        near = (np.abs(segs[:, :2] + d / 2 - p.mean(0)).max(1) - np.abs(d).max(1) / 2 < np.ptp(p, axis=0).max() + 9)
+        if not near.any(): continue
+        for _ in range(4):
+            e = np.roll(p, -1, 0) - p
+            edge = np.concatenate([p + e * f for f in (0, 0.25, 0.5, 0.75)])
+            need, way = intrusion(edge)
+            if need.max() < 0.12: break
+            if small: p = p + way[need.argmax()] * (need.max() + 0.02)
+            else:
+                n = len(p); push = np.maximum(need, 0)
+                for i in range(n):
+                    # A wall that crosses the lane moves by its two ends.
+                    c = [i] + [i + n * f for f in (1, 2, 3)] + [(i - 1) % n + n * f for f in (1, 2, 3)]
+                    j = max(c, key=lambda x: push[x])
+                    if push[j] > 0.05: p[i] = p[i] + way[j] * (push[j] + 0.02)
+        far = np.hypot(*(p - start).T).max()
+        if far < 0.1 or far > 4: continue
+        if small:
+            s = p[0] - start[0]; w = b.get('w')
+            if w:
+                for i in range(1, len(w), 5): w[i] = round(float(w[i] + s[0]), 1); w[i + 1] = round(float(w[i + 1] + s[1]), 1)
+            moved += 1
+        else: trimmed += 1
+        b['p'] = [round(float(v), 1) for v in p.ravel()]
+    print(f"  {moved} houses set back from the lane, {trimmed} larger footprints trimmed", flush=True)
+
+
 def low_roofs(raw, half, H):
     """Block houses and manufactured homes carry roofs too shallow for the pitch test; nobody here builds parapets on a house."""
     done = 0
     for b in raw['buildings']:
         if b.get('w') or b.get('k') or b.get('i') or b.get('r') not in (0, None) or b.get('use') not in (None, 'home') or b['h'] > 7: continue
         p = np.array(b['p'], float).reshape(-1, 2); q = np.roll(p, -1, 0)
-        if not 60 < abs(np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1])) / 2 < 620: continue
+        if not 18 < abs(np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1])) / 2 < 620: continue
         k = ring_px(b['p'], half); x0, y0 = k.min(0) // 8 - 1; x1, y1 = k.max(0) // 8 + 2
         if x0 < 0 or y0 < 0 or x1 > H.shape[1] or y1 > H.shape[0]: continue
         m = np.zeros((y1 - y0, x1 - x0), np.uint8); cv2.fillPoly(m, [k - [x0 * 8, y0 * 8]], 1, shift=3)
@@ -848,6 +895,7 @@ def build(city, folder):
     if raw.get('treeH'):
         sys.exit(f"{city['id']} is already patched: run fetch-cities.mjs --cached --only {city['id']} first")
     taken = buildings(raw, half, H, soft, seen, img, ndvi)
+    clear_lanes(raw)
     low_roofs(raw, half, H)
     shoreline(city, raw, taken, half)
     decks(raw, half, H, G)

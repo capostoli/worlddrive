@@ -1048,6 +1048,11 @@ export class CityWorld {
     }
     for (const node of [this.spawnNode, ...this.landmarks.map((l) => l.node)]) {
       if (this.coreNode[node]) continue;
+      if (node === this.spawnNode && [true, false].some((out) => this.severedRoads(node, out).some((i) => this.roads[i].cls === 0 || this.roads[i].cls === 9))) {
+        // Only a motorway leads back from here: begin the drive on the connected side of it instead.
+        const inside = this.nearestDropoffNode(this.spawnX, this.spawnY, true);
+        if (inside >= 0) { this.spawnNode = inside; this.spawnX = this.nodeX[inside]; this.spawnY = this.nodeY[inside]; continue; }
+      }
       this.reopenPath(node, true);
       this.reopenPath(node, false);
       this.coreNode = this.computeCoreNodes();
@@ -1096,8 +1101,8 @@ export class CityWorld {
     return core;
   }
 
-  /** Reopen the fewest metres of one-way street that let `node` be left (`outbound`) or reached legally. */
-  private reopenPath(node: number, outbound: boolean) {
+  /** The fewest metres of one-way street that would have to open for `node` to be left (`outbound`) or reached legally. */
+  private severedRoads(node: number, outbound: boolean): number[] {
     const n = this.nodeX.length;
     const dist = new Float64Array(n).fill(Infinity);
     const came = new Int32Array(n).fill(-1);
@@ -1113,7 +1118,8 @@ export class CityWorld {
       if (this.coreNode[u]) { end = u; break; }
       for (const e of this.adj[u]) {
         const against = outbound ? e.oneway < 0 : e.oneway > 0;
-        const d = dist[u] + e.len * (against ? 1 : 0.02);
+        // Nobody drives the wrong way up a motorway or its ramps while another street will do.
+        const d = dist[u] + e.len * (against ? (e.cls === 0 || e.cls === 9 ? 25 : 1) : 0.02);
         if (d < dist[e.to]) { dist[e.to] = d; came[e.to] = u; open.push(d, e.to); }
       }
     }
@@ -1123,6 +1129,11 @@ export class CityWorld {
       if (options.some((e) => (outbound ? e.oneway >= 0 : e.oneway <= 0))) continue;
       if (options.length) roads.add(options.reduce((a, b) => (b.len < a.len ? b : a)).roadIdx);
     }
+    return [...roads];
+  }
+
+  private reopenPath(node: number, outbound: boolean) {
+    const roads = new Set(this.severedRoads(node, outbound));
     if (!roads.size) return;
     for (const idx of roads) { this.roads[idx].oneway = false; this.reopenedRoads.push(idx); }
     for (const list of this.adj) for (const e of list) if (roads.has(e.roadIdx)) e.oneway = 0;
@@ -1168,7 +1179,8 @@ export class CityWorld {
       if (d2 >= goodD * goodD) continue;
       let ok = false;
       for (const e of this.adj[i]) {
-        if (e.cls <= 5 && e.w >= 6.2) { ok = true; break; }
+        // Never a motorway; around Florida's malls the wide access roads are the streets.
+        if (e.w >= 6.2 && ((e.cls >= 1 && e.cls <= 5) || (e.cls === 8 && this.raw.ground))) { ok = true; break; }
       }
       if (ok) { good = i; goodD = Math.sqrt(d2); }
     }

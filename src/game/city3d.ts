@@ -1915,7 +1915,7 @@ export class CityScene {
           }
         }
         // Wide enough to drive in: an outer edge line, and arrows where it ends at a junction.
-        for (const e of pavedEdges(world, r, side, 2.7, -0.4)) {
+        if (r.cls <= 4) for (const e of pavedEdges(world, r, side, 2.7, -0.4)) {
           if (e.pts.length < 8) continue;
           const cut: number[][][] = [];
           for (let i = 0; i + 3 < e.pts.length; i += 2) cut.push(world.crossingRoads(r, e.pts[i], e.pts[i + 1], e.pts[i + 2], e.pts[i + 3]));
@@ -2870,7 +2870,7 @@ export class CityScene {
           }
         }
       } else if (topIsFlat) {
-        const boxes = b.area > 1500 ? 3 : b.area > 460 ? 2 : 1;
+        const boxes = b.area > 1500 ? 3 : b.area > 460 ? 2 : this.surveyed && b.area < 200 ? 0 : 1;
         let placed = 0;
         for (let k = 0; k < boxes * 5 && placed < boxes; k++) {
           const rx = tcx + (rand(b.idx * 13 + k * 29 + 5) - 0.5) * topBw * 0.42;
