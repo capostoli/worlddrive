@@ -2946,7 +2946,7 @@ export class CityScene {
               // A shallow signboard box; its front face is shaded as wall so the shop names land on it.
               addWallBox(dw, e, 0.02, e.len - 0.02, signY0, 0.915 * gH, 0.02, 0.12, fasciaCtx,
                 // A checked building carries only its surveyed signs: plain band, no invented names.
-                look.checked ? detailCtx(look.checked.trim ? mappedColour(look.checked.trim) : wallCol.clone().multiplyScalar(0.94), seed, 4) : wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
+                look.checked ? detailCtx(look.checked.trim ? mappedColour(look.checked.trim, 0.82) : wallCol.clone().multiplyScalar(0.94), seed, 4) : wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
               if (look.checked?.awn === 'flat') {
                 (e.shades ??= []).push({ start: 0.1, end: e.len - 0.1, depth: 2.1 });
                 addWallBox(dw, e, 0.1, e.len - 0.1, gH * 0.715 - 0.24, gH * 0.715, 0, 2.1, fasciaCtx);
@@ -2956,7 +2956,7 @@ export class CityScene {
                 if (look.checked ? look.checked.awn !== 'cloth' : rand(seed * 3.3 + k * 17.7 + 0.5) > 0.42) continue;
                 const s0 = (k - qSeed * 0.37) * cellW - e.u0 + cellW * 0.07, s1 = s0 + cellW * 0.86;
                 if (s0 < 0.1 || s1 > e.len - 0.1) continue;
-                const own = look.checked?.trim ? mappedColour(look.checked.trim) : null;
+                const own = look.checked?.trim ? mappedColour(look.checked.trim, 0.82) : null;
                 const ac = own ?? C(arch.shopSigns[Math.floor(rand(seed * 1.9 + k * 5.1 + 0.3) * arch.shopSigns.length) % arch.shopSigns.length]);
                 addAwning(dw, e, s0, s1, gH * 0.715, 0.4 + rand(seed * 0.9 + k * 2.3) * 0.12, 1.15 + rand(seed * 0.7 + k * 9.1) * 0.35, detailCtx(ac, seed + k, own ? 4 : 1));
               }
@@ -3065,11 +3065,13 @@ export class CityScene {
       const sd = styleDefs[style] || styleDefs[FACADE_STYLES.STUCCO];
       // Treat mapped ground-floor businesses as evidence of mixed use, even in apartment blocks.
       const lobby = use === 'hotel' || use === 'office';
-      const publicFront = !!skirt || oldTown && onTown || use === 'retail' || use === 'hotel' || use === 'office' ||
+      // Small checked shops under a pitched roof are cottages with a door and windows, not glass boxes.
+      const cottage = !!b.look.seen && !!b.look.w && !skirt && !store && !isTown && !condo && b.area < 300 && h < 8.2 && !b.look.i?.length && (!use || use === 'retail' || use === 'office');
+      const publicFront = !cottage && (!!skirt || oldTown && onTown || use === 'retail' || use === 'hotel' || use === 'office' ||
         (use !== 'civic' && (businesses.some((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2,
           Math.hypot(bw, bd) / 2, (x, z) => pointInPoly(x, z, b.pts)) ||
           // In the surveyed suburbs an untagged small building is a house.
-          (!use && !(this.surveyed && b.area < 620 && h < 9) && (style === FACADE_STYLES.GLASS || r3 < .25))));
+          (!use && !(this.surveyed && b.area < 620 && h < 9) && (style === FACADE_STYLES.GLASS || r3 < .25)))));
       // Shops along these roads have one tall storey: a sign band over the windows, no flats above.
       const single = !!skirt || publicFront && !condo && !(oldTown && onTown) && (lv === 1 || this.surveyed && !lv && h < 8.2 && (!use || use === 'retail'));
       const gH = single ? clamp(h * 0.7, 2.6, 4.2) : !condo && publicFront ? (h < 7.2 ? Math.max(2.6, h * 0.5) : 3.9 + r2 * .55) : 0;
@@ -3156,11 +3158,19 @@ export class CityScene {
         tierTopY = h;
       } else if (wingRoof) {
         const eave = Math.max(2.4, h - (b.look.rh ?? 1.5)), roof = mappedColour(b.look.rc ?? '8b847a');
-        const house = gH === 0 && b.area < 620 && (use === 'home' || !use);
+        const house = gH === 0 && b.area < 620 && (cottage || use === 'home' || !use);
         baseEdges = house
           ? addWallTier(w, corners, 0, eave, wallCol, seed, FACADE_STYLES.STUCCO, 0, eave / Math.max(1, Math.round(eave / 3)), 3.9, 2)
           : addWallTier(w, corners, 0, eave, wallCol, seed, style, gH, fH, bay, lobby);
-        if (house && b.area > 85 && this.detail !== 'low') this.addHouseFront(dw, baseEdges, eave, seed, wallCol, roof, drives);
+        if (cottage) {
+          signHead = Math.min(2.15, eave * 0.62);
+          const e = baseEdges.filter((q) => q.len > 2.4).sort((p, q) => Number(facesStreet(q)) - Number(facesStreet(p)) || q.len - p.len)[0];
+          const door = e && e.len * (0.35 + r2 * 0.3) - 0.5, high = Math.min(2.1, eave - 0.3);
+          if (e) {
+            addWallBox(dw, e, door - 0.1, door + 1.1, 0, high + 0.1, 0, 0.05, detailCtx(C('#f0eee8'), seed, 4));
+            addWallBox(dw, e, door, door + 1, 0.04, high, 0.04, 0.08, detailCtx(b.look.trim ? mappedColour(b.look.trim, 0.82) : C('#35506b'), seed, 4));
+          }
+        } else if (house && b.area > 85 && this.detail !== 'low') this.addHouseFront(dw, baseEdges, eave, seed, wallCol, roof, drives);
         signTop = addWingRoof(w, wingRoof, eave, roofShape !== 'gabled', roof, roofingFor(roof), seed, wallCtx(wallCol, seed, style, 0, fH, bay), detailCtx(C('#e9e6de'), seed, 4));
         tierTopY = h;
       } else if (mappedRoof) {
@@ -3257,6 +3267,11 @@ export class CityScene {
       wrapLed(baseEdges, cx, cz, h, seed);
       if (!store && !condo && !isTown) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby, checked: b.look.seen ? b.look : undefined }, h, { r2, r3 });
 
+      // The band over a checked shop's windows: its surveyed trim, or plain wall.
+      if (b.look.seen && gH > 0 && !lobby && !isTown && (!store || b.look.trim) && h > gH * 0.96) {
+        const band = detailCtx(b.look.trim ? mappedColour(b.look.trim, 0.82) : wallCol.clone().multiplyScalar(0.94), seed, 4);
+        for (const e of baseEdges) if (e.len > 1) addWallBox(dw, e, 0, e.len, gH * 0.7, gH * 0.965, 0, 0.14, band);
+      }
       rememberWalls(baseEdges, signHead, signTop, condo ? 1.8 : 0.2, wingRoof ? 0.65 : 0.35);
 
       // Mechanical plant / penthouses / antennas / water tanks / landmark crowns.

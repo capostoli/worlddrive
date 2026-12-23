@@ -1,0 +1,1991 @@
+{
+ "zip": "33913",
+ "checked": "2026-12-23",
+ "gone": [
+  "SunTrust",
+  "Babies R Us",
+  "JCPenney",
+  "Best Buy",
+  "Staples",
+  "Subway",
+  "BurgerFi",
+  "Pei Wei",
+  "Gulf Coast Town Center",
+  "Kirkland's"
+ ],
+ "shops": [
+  {
+   "n": "Kilwins",
+   "at": [
+    26.486607,
+    -81.789833
+   ],
+   "look": {
+    "text": "Kilwins\nCHOCOLATES · FUDGE · ICE CREAM",
+    "fg": "#ffffff",
+    "font": "serif",
+    "bg": "#6d5f5c",
+    "round": 0,
+    "brand": "-"
+   },
+   "h": 1.5,
+   "w": 4.1,
+   "y": 5.9
+  },
+  {
+   "n": "Massage Heights",
+   "at": [
+    26.487067,
+    -81.789169
+   ],
+   "look": {
+    "text": "MASSAGE HEIGHTS",
+    "fg": "#2b3f63",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 1.0,
+   "w": 4.8,
+   "y": 4.9
+  },
+  {
+   "n": "St. John Outlet",
+   "at": [
+    26.486528,
+    -81.789382
+   ],
+   "look": {
+    "text": "ST. JOHN\nOUTLET",
+    "fg": "#22252a",
+    "font": "light",
+    "brand": "-"
+   },
+   "h": 1.3,
+   "w": 4.4,
+   "y": 7.7
+  },
+  {
+   "n": "8-Bit Hall of Fame",
+   "at": [
+    26.486492,
+    -81.789162
+   ],
+   "look": {
+    "text": "8-BIT HALL OF FAME",
+    "fg": "#f2d13c",
+    "font": "impact",
+    "bg": "#23262c",
+    "round": 0,
+    "brand": "-"
+   },
+   "h": 1.2,
+   "w": 7.8
+  },
+  {
+   "n": "Amore Brick Oven Pizza",
+   "at": [
+    26.486462,
+    -81.788774
+   ],
+   "look": {
+    "text": "Amore\nBRICK OVEN PIZZA",
+    "fg": "#c8202f",
+    "font": "script",
+    "bg": "#ffffff",
+    "edge": "#c8202f",
+    "round": 110,
+    "brand": "-"
+   },
+   "h": 1.0,
+   "w": 2.9,
+   "y": 5.0
+  },
+  {
+   "n": "Curv Beauty",
+   "at": [
+    26.486989,
+    -81.788595
+   ],
+   "look": {
+    "text": "Curv",
+    "fg": "#c8202f",
+    "font": "script",
+    "brand": "-"
+   },
+   "h": 0.9,
+   "w": 2.8,
+   "y": 4.9
+  },
+  {
+   "n": "Bath & Body Works",
+   "at": [
+    26.486941,
+    -81.788447
+   ],
+   "look": {
+    "text": "Bath & Body Works",
+    "fg": "#24508f",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 0.9,
+   "w": 4.5,
+   "y": 6.2
+  },
+  {
+   "n": "H&R Block",
+   "at": [
+    26.487622,
+    -81.787883
+   ],
+   "look": {
+    "text": "H&R BLOCK",
+    "fg": "#2b2f33",
+    "font": "sans",
+    "icon": [
+     [
+      "#14a43d",
+      "M1 1H23V23H1Z"
+     ]
+    ],
+    "brand": "-"
+   },
+   "h": 1.0,
+   "w": 3.7,
+   "y": 5.2
+  },
+  {
+   "n": "De Adriatico Restaurant",
+   "at": [
+    26.48775,
+    -81.787888
+   ],
+   "look": {
+    "text": "DE ADRIATICO",
+    "fg": "#26426b",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 1
+  },
+  {
+   "n": "Dunkin's Diamonds",
+   "at": [
+    26.486779,
+    -81.787452
+   ],
+   "look": {
+    "text": "DUNKIN'S\nDIAMONDS",
+    "fg": "#f4f1ea",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 1.3,
+   "w": 3.4,
+   "y": 4.7
+  },
+  {
+   "n": "Lee County Sheriff Outreach Center",
+   "at": [
+    26.486744,
+    -81.787359
+   ],
+   "look": {
+    "text": "LEE COUNTY SHERIFF'S OFFICE\nCommunity Outreach Center",
+    "fg": "#23262b",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 1.7,
+   "w": 6.1,
+   "y": 4.6
+  },
+  {
+   "n": "The Tuxxman",
+   "at": [
+    26.48644,
+    -81.786519
+   ],
+   "look": {
+    "text": "TUXXMAN\nTUXEDO RENTAL & SALES",
+    "fg": "#33363b",
+    "font": "condensed",
+    "brand": "-"
+   },
+   "h": 1.7,
+   "w": 4.2,
+   "y": 5.5
+  },
+  {
+   "n": "Great Clips",
+   "at": [
+    26.486417,
+    -81.786459
+   ],
+   "look": {
+    "text": "Great Clips",
+    "fg": "#26292e",
+    "font": "round",
+    "brand": "-"
+   },
+   "h": 1.2,
+   "w": 4.4,
+   "y": 5.6
+  },
+  {
+   "n": "The Med Spa",
+   "at": [
+    26.486371,
+    -81.786336
+   ],
+   "look": {
+    "text": "THE MED SPA\nAESTHETICS + WELLNESS",
+    "fg": "#1f2226",
+    "font": "light",
+    "brand": "-"
+   },
+   "h": 1.9,
+   "w": 7.8,
+   "y": 9.6
+  },
+  {
+   "n": "Hooked Island Grill",
+   "at": [
+    26.486308,
+    -81.785721
+   ],
+   "look": {
+    "text": "HOOKED\nISLAND GRILL",
+    "fg": "#1f6d8c",
+    "font": "slab",
+    "brand": "-"
+   },
+   "h": 1.2
+  },
+  {
+   "n": "Dollar Tree",
+   "at": [
+    26.485627,
+    -81.789827
+   ],
+   "look": {
+    "text": "DOLLAR\nTREE",
+    "fg": "#2fa836",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 2.3,
+   "w": 5.2,
+   "y": 7.3
+  },
+  {
+   "n": "Red Robin",
+   "at": [
+    26.485654,
+    -81.789912
+   ],
+   "look": {
+    "text": "Red Robin\nGOURMET BURGERS & BREWS",
+    "fg": "#d0202e",
+    "font": "script",
+    "brand": "-"
+   },
+   "h": 1.8,
+   "w": 4.1,
+   "y": 4.6
+  },
+  {
+   "n": "Ross",
+   "at": [
+    26.485456,
+    -81.789107
+   ],
+   "look": {
+    "text": "ROSS\nDRESS FOR LESS",
+    "fg": "#1d56b0",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 3.4,
+   "w": 10.0,
+   "y": 7.6
+  },
+  {
+   "n": "Dick's Sporting Goods",
+   "at": [
+    26.485446,
+    -81.788385
+   ],
+   "look": {
+    "text": "DICK'S\nSPORTING GOODS",
+    "fg": "#f2f3f3",
+    "font": "slab",
+    "bg": "#3f5a66",
+    "round": 0,
+    "brand": "-"
+   },
+   "h": 4,
+   "w": 11,
+   "y": 10.5
+  },
+  {
+   "n": "Marshalls",
+   "at": [
+    26.485497,
+    -81.789419
+   ],
+   "look": {
+    "text": "Marshalls",
+    "fg": "#1f3f96",
+    "font": "sans",
+    "brand": "-"
+   },
+   "h": 2.0,
+   "w": 8.0,
+   "y": 7.0
+  },
+  {
+   "n": "Homesense",
+   "at": [
+    26.485898,
+    -81.790956
+   ],
+   "look": {
+    "text": "homesense",
+    "fg": "#ffffff",
+    "font": "sans",
+    "bg": "#5e8c3a",
+    "round": 0,
+    "brand": "-"
+   },
+   "h": 1.8,
+   "w": 10,
+   "y": 5.9
+  },
+  {
+   "n": "Game Time",
+   "at": [
+    26.486746,
+    -81.790286
+   ],
+   "look": {
+    "text": "Game Time",
+    "fg": "#d2232a",
+    "font": "italic",
+    "outline": "#1f1f22",
+    "brand": "-"
+   },
+   "h": 1.4,
+   "w": 7.1,
+   "y": 11
+  },
+  {
+   "n": "Regal Cinemas",
+   "at": [
+    26.484282,
+    -81.791442
+   ],
+   "look": {
+    "text": "REGAL CINEMAS",
+    "fg": "#5b5e68",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 2.2,
+   "w": 11.5,
+   "y": 9
+  },
+  {
+   "n": "IMAX",
+   "at": [
+    26.484201,
+    -81.791145
+   ],
+   "look": {
+    "text": "IMAX",
+    "fg": "#1f7fd0",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 1.3,
+   "w": 3.0,
+   "y": 10.8
+  },
+  {
+   "n": "Petco",
+   "at": [
+    26.483979,
+    -81.790215
+   ],
+   "h": 2.0,
+   "w": 9.5,
+   "y": 9.6
+  },
+  {
+   "n": "bealls",
+   "at": [
+    26.483893,
+    -81.789889
+   ],
+   "look": {
+    "text": "bealls",
+    "fg": "#c8202f",
+    "font": "round",
+    "brand": "-"
+   },
+   "h": 2,
+   "w": 8,
+   "y": 10.8
+  },
+  {
+   "n": "Eyeglass World",
+   "at": [
+    26.483905,
+    -81.789617
+   ],
+   "look": {
+    "text": "EYEGLASS WORLD",
+    "fg": "#1f3f96",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 1.5,
+   "w": 6.7,
+   "y": 7.0
+  },
+  {
+   "n": "Sally Beauty",
+   "at": [
+    26.483889,
+    -81.789439
+   ],
+   "look": {
+    "text": "SALLY\nBEAUTY",
+    "fg": "#d0202e",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 1.4,
+   "w": 3.5,
+   "y": 7.6
+  },
+  {
+   "n": "GNC",
+   "at": [
+    26.483874,
+    -81.789384
+   ],
+   "look": {
+    "text": "GNC\nLIVE WELL",
+    "fg": "#c8202f",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 1.6,
+   "w": 4.4,
+   "y": 7.6
+  },
+  {
+   "n": "The UPS Store",
+   "at": [
+    26.483907,
+    -81.789523
+   ],
+   "look": {
+    "text": "The\nUPS Store",
+    "fg": "#4a2a18",
+    "font": "sans",
+    "brand": "-"
+   },
+   "h": 1.3,
+   "w": 3.1,
+   "y": 7.7
+  },
+  {
+   "n": "Burlington",
+   "at": [
+    26.483839,
+    -81.78891
+   ],
+   "look": {
+    "text": "Burlington",
+    "fg": "#b81f33",
+    "font": "slab",
+    "brand": "-"
+   },
+   "h": 2.3,
+   "w": 12.0,
+   "y": 8.4
+  },
+  {
+   "n": "HomeGoods",
+   "at": [
+    26.483872,
+    -81.788477
+   ],
+   "look": {
+    "text": "HomeGoods",
+    "fg": "#b5252b",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 2.2,
+   "w": 13.0,
+   "y": 7.9
+  },
+  {
+   "n": "Ulta Beauty",
+   "at": [
+    26.483836,
+    -81.788153
+   ],
+   "look": {
+    "text": "ULTA\nBEAUTY",
+    "fg": "#4d4f53",
+    "font": "light",
+    "brand": "-"
+   },
+   "h": 2.7,
+   "w": 6.4,
+   "y": 8.0
+  },
+  {
+   "n": "Five Below",
+   "at": [
+    26.483783,
+    -81.787967
+   ],
+   "look": {
+    "text": "five BEL°W\nhot stuff. cool prices.",
+    "fg": "#ffffff",
+    "font": "round",
+    "bg": "#1c4fa0",
+    "round": 0,
+    "brand": "-"
+   },
+   "h": 3.1,
+   "w": 10.1,
+   "y": 7.4
+  },
+  {
+   "n": "CVS Pharmacy",
+   "at": [
+    26.483831,
+    -81.787654
+   ],
+   "h": 0.9,
+   "w": 5.6,
+   "y": 4.4
+  },
+  {
+   "n": "Target",
+   "at": [
+    26.48361,
+    -81.786785
+   ],
+   "look": {
+    "text": "SuperTarget",
+    "fg": "#cc0000",
+    "font": "black",
+    "icon": [
+     [
+      "#cc0000",
+      "M12 0a12 12 0 1 0 0 24a12 12 0 1 0 0-24zM12 4.2a7.8 7.8 0 1 1 0 15.6a7.8 7.8 0 1 1 0-15.6zM12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z"
+     ]
+    ],
+    "brand": "-"
+   },
+   "h": 3.8,
+   "w": 18.9,
+   "y": 6.9
+  },
+  {
+   "n": "At Home",
+   "at": [
+    26.487468,
+    -81.786406
+   ],
+   "look": {
+    "text": "at home",
+    "fg": "#f4f6f7",
+    "font": "round",
+    "bg": "#8a888b",
+    "icon": [
+     [
+      "#4aa3dc",
+      "M12 2L23 11V23H1V11Z"
+     ]
+    ],
+    "brand": "-"
+   },
+   "h": 1.8,
+   "w": 7.5,
+   "y": 11
+  },
+  {
+   "n": "Golf Galaxy",
+   "at": [
+    26.487105,
+    -81.78532
+   ],
+   "look": {
+    "text": "GOLF GALAXY",
+    "fg": "#ffffff",
+    "font": "sans",
+    "bg": "#1d2b45",
+    "edge": "#ffffff",
+    "round": 0,
+    "brand": "-"
+   },
+   "h": 2,
+   "w": 11,
+   "y": 8.9
+  },
+  {
+   "n": "Costco",
+   "at": [
+    26.489572,
+    -81.786235
+   ],
+   "look": {
+    "text": "COSTCO\nWHOLESALE",
+    "fg": "#e31936",
+    "font": "italic",
+    "brand": "-"
+   },
+   "h": 2.3,
+   "w": 5.5,
+   "y": 6.9
+  },
+  {
+   "n": "Bass Pro Shops",
+   "at": [
+    26.487988,
+    -81.79124
+   ],
+   "look": {
+    "text": "Outdoor\nWorld",
+    "fg": "#ffffff",
+    "font": "slab",
+    "outline": "#2c3a34",
+    "brand": "-"
+   },
+   "h": 4.5,
+   "w": 9,
+   "y": 9.5
+  },
+  {
+   "n": "Ron Jon Surf Shop",
+   "at": [
+    26.487567,
+    -81.790801
+   ],
+   "look": {
+    "text": "RON JON\nSURF SHOP",
+    "fg": "#b5394a",
+    "font": "round",
+    "bg": "#ffffff",
+    "edge": "#2a2d44",
+    "round": 110,
+    "brand": "-"
+   },
+   "h": 3,
+   "w": 7,
+   "y": 9.6
+  },
+  {
+   "n": "Miller's Ale House",
+   "at": [
+    26.488102,
+    -81.789541
+   ],
+   "look": {
+    "text": "MILLER'S ALE HOUSE",
+    "fg": "#ffffff",
+    "font": "slab",
+    "outline": "#8c2230",
+    "brand": "-"
+   },
+   "h": 1.8,
+   "w": 13
+  },
+  {
+   "n": "Carrabba's Italian Grill",
+   "at": [
+    26.488,
+    -81.787816
+   ],
+   "look": {
+    "text": "CARRABBA'S",
+    "fg": "#2d5b46",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 2.5,
+   "w": 7.4,
+   "y": 6.8
+  },
+  {
+   "n": "P.F. Chang's",
+   "at": [
+    26.487649,
+    -81.787398
+   ],
+   "look": {
+    "text": "P.F. CHANG'S",
+    "fg": "#d8d3cb",
+    "font": "light",
+    "brand": "-"
+   },
+   "h": 1.4,
+   "w": 3.4,
+   "y": 3.9
+  },
+  {
+   "n": "Belk",
+   "at": [
+    26.488156,
+    -81.788834
+   ],
+   "look": {
+    "text": "belk",
+    "fg": "#2b2e33",
+    "font": "round",
+    "icon": [
+     [
+      "#2f7fd6",
+      "M4 3C14 2 21 8 20 15C16 14 13 17 14 21C7 19 4 12 4 3Z"
+     ]
+    ],
+    "brand": "-"
+   },
+   "h": 3.9,
+   "w": 10.5,
+   "y": 11
+  },
+  {
+   "n": "Outback Steakhouse",
+   "at": [
+    26.487426,
+    -81.790383
+   ],
+   "h": 1.4
+  },
+  {
+   "n": "Connor's Steak & Seafood",
+   "at": [
+    26.489479,
+    -81.787628
+   ],
+   "look": {
+    "text": "CONNORS\nSTEAK & SEAFOOD",
+    "fg": "#2b2e33",
+    "font": "serif",
+    "brand": "-"
+   },
+   "h": 1.2
+  },
+  {
+   "n": "Jason's Deli",
+   "at": [
+    26.493688,
+    -81.786455
+   ],
+   "look": {
+    "text": "Jason's deli",
+    "fg": "#ffffff",
+    "font": "serif",
+    "bg": "#c8202f",
+    "edge": "#e9c04a",
+    "round": 110,
+    "brand": "-"
+   },
+   "h": 2.0,
+   "w": 6.6,
+   "y": 5.3
+  },
+  {
+   "n": "CAVA",
+   "at": [
+    26.493485,
+    -81.785613
+   ],
+   "look": {
+    "text": "CAVA",
+    "fg": "#26292d",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 1.2,
+   "w": 4,
+   "y": 6.7
+  },
+  {
+   "n": "Arby's",
+   "at": [
+    26.493445,
+    -81.787015
+   ],
+   "look": {
+    "text": "Arby's",
+    "fg": "#ffffff",
+    "font": "script",
+    "bg": "#c8202f",
+    "brand": "-"
+   },
+   "h": 1.6
+  },
+  {
+   "n": "Dunkin'",
+   "at": [
+    26.493507,
+    -81.787843
+   ],
+   "h": 1.5
+  },
+  {
+   "n": "7-Eleven",
+   "at": [
+    26.493505,
+    -81.788789
+   ],
+   "h": 1.6
+  },
+  {
+   "n": "Chick-fil-A",
+   "at": [
+    26.493617,
+    -81.789652
+   ],
+   "h": 1.5
+  },
+  {
+   "n": "BJ's Restaurant",
+   "at": [
+    26.492258,
+    -81.789645
+   ],
+   "look": {
+    "text": "BJ's\nRESTAURANT · BREWHOUSE",
+    "fg": "#ffffff",
+    "font": "slab",
+    "brand": "-"
+   },
+   "h": 1.8
+  },
+  {
+   "n": "Chipotle",
+   "at": [
+    26.491716,
+    -81.786786
+   ],
+   "h": 1.0,
+   "w": 3.1,
+   "y": 5.1
+  },
+  {
+   "n": "T-Mobile",
+   "at": [
+    26.491779,
+    -81.787606
+   ],
+   "h": 2.3,
+   "w": 6.5,
+   "y": 6.0
+  },
+  {
+   "n": "DXL Mens Apparel",
+   "at": [
+    26.491375,
+    -81.785535
+   ],
+   "look": {
+    "text": "DXL\nMENS APPAREL",
+    "fg": "#33363a",
+    "font": "sans",
+    "brand": "-"
+   },
+   "h": 2.5,
+   "w": 4.2,
+   "y": 6.0
+  },
+  {
+   "n": "First Watch",
+   "at": [
+    26.491373,
+    -81.785191
+   ],
+   "h": 1.2
+  },
+  {
+   "n": "Olive Garden",
+   "at": [
+    26.492424,
+    -81.78589
+   ],
+   "look": {
+    "text": "Olive Garden",
+    "fg": "#5f7f35",
+    "font": "script",
+    "brand": "-"
+   },
+   "h": 1.4
+  },
+  {
+   "n": "LongHorn Steakhouse",
+   "at": [
+    26.492369,
+    -81.785169
+   ],
+   "look": {
+    "text": "LONGHORN\nSTEAKHOUSE",
+    "fg": "#c8202f",
+    "font": "slab",
+    "bg": "#efe6d2",
+    "brand": "-"
+   },
+   "h": 1.5
+  },
+  {
+   "n": "Cheddar's",
+   "at": [
+    26.492074,
+    -81.784106
+   ],
+   "look": {
+    "text": "Cheddar's\nSCRATCH KITCHEN",
+    "fg": "#b5252b",
+    "font": "slab",
+    "brand": "-"
+   },
+   "h": 1.4
+  },
+  {
+   "n": "Culver's",
+   "at": [
+    26.491527,
+    -81.784051
+   ],
+   "h": 1.4
+  },
+  {
+   "n": "Twin Peaks",
+   "at": [
+    26.494141,
+    -81.784347
+   ],
+   "look": {
+    "text": "TWIN PEAKS",
+    "fg": "#ffffff",
+    "font": "slab",
+    "bg": "#6b2f22",
+    "brand": "-"
+   },
+   "h": 1.4
+  },
+  {
+   "n": "Taco Bell",
+   "at": [
+    26.487818,
+    -81.784346
+   ],
+   "h": 1.3
+  },
+  {
+   "n": "PDQ",
+   "at": [
+    26.487228,
+    -81.784393
+   ],
+   "look": {
+    "text": "PDQ",
+    "fg": "#ffffff",
+    "font": "black",
+    "bg": "#c8202f",
+    "brand": "-"
+   },
+   "h": 1.5
+  },
+  {
+   "n": "Zaxby's",
+   "at": [
+    26.485999,
+    -81.784572
+   ],
+   "look": {
+    "text": "Zaxby's",
+    "fg": "#ffffff",
+    "font": "script",
+    "bg": "#1f4f9c",
+    "brand": "-"
+   },
+   "h": 1.4
+  },
+  {
+   "n": "McDonald's",
+   "at": [
+    26.485186,
+    -81.784724
+   ],
+   "h": 1.4
+  },
+  {
+   "n": "Pollo Tropical",
+   "at": [
+    26.484422,
+    -81.784918
+   ],
+   "look": {
+    "text": "Pollo Tropical",
+    "fg": "#ffffff",
+    "font": "script",
+    "bg": "#d9532c",
+    "brand": "-"
+   },
+   "h": 1.3
+  },
+  {
+   "n": "Regions Bank",
+   "at": [
+    26.483985,
+    -81.785088
+   ],
+   "look": {
+    "text": "REGIONS",
+    "fg": "#3f8f3a",
+    "font": "sans",
+    "brand": "-"
+   },
+   "h": 1.1
+  },
+  {
+   "n": "Lake Michigan Credit Union",
+   "at": [
+    26.482618,
+    -81.785515
+   ],
+   "look": {
+    "text": "LAKE MICHIGAN\nCREDIT UNION",
+    "fg": "#ffffff",
+    "font": "sans",
+    "bg": "#1f3f80",
+    "round": 0,
+    "brand": "-"
+   },
+   "h": 1.1,
+   "w": 2.7,
+   "y": 4.2
+  },
+  {
+   "n": "Floor & Decor",
+   "at": [
+    26.494485,
+    -81.799597
+   ],
+   "look": {
+    "text": "FLOOR & DECOR",
+    "fg": "#d22630",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 2.4,
+   "w": 20,
+   "y": 7.1
+  },
+  {
+   "n": "Northern Tool + Equipment",
+   "at": [
+    26.494305,
+    -81.7925
+   ],
+   "look": {
+    "text": "NORTHERN TOOL\n+ EQUIPMENT",
+    "fg": "#c8202f",
+    "font": "black",
+    "brand": "-"
+   },
+   "h": 1.8
+  }
+ ],
+ "pylons": [
+  {
+   "at": [
+    26.485374,
+    -81.784527
+   ],
+   "a": 12,
+   "names": [
+    {
+     "n": "Bass Pro",
+     "look": {
+      "text": "Bass Pro\nShops",
+      "fg": "#f2c230",
+      "font": "slab",
+      "bg": "#7a2a1e"
+     }
+    },
+    "Target",
+    {
+     "n": "Belk",
+     "look": {
+      "text": "belk",
+      "fg": "#ffffff",
+      "font": "round",
+      "bg": "#2f7fd6"
+     }
+    },
+    {
+     "n": "At Home",
+     "look": {
+      "text": "at home",
+      "fg": "#4d5358",
+      "font": "round",
+      "bg": "#cfd8dd"
+     }
+    },
+    {
+     "n": "Burlington",
+     "look": {
+      "text": "Burlington",
+      "fg": "#ffffff",
+      "font": "slab",
+      "bg": "#23262b"
+     }
+    },
+    {
+     "n": "Dick's",
+     "look": {
+      "text": "DICK'S",
+      "fg": "#1f4a3d",
+      "font": "slab",
+      "bg": "#ffffff"
+     }
+    },
+    {
+     "n": "HomeGoods",
+     "look": {
+      "text": "HomeGoods",
+      "fg": "#ffffff",
+      "font": "serif",
+      "bg": "#b5252b"
+     }
+    },
+    {
+     "n": "Marshalls",
+     "look": {
+      "text": "Marshalls",
+      "fg": "#ffffff",
+      "font": "sans",
+      "bg": "#1f3f96"
+     }
+    },
+    {
+     "n": "Ross",
+     "look": {
+      "text": "ROSS",
+      "fg": "#ffffff",
+      "font": "black",
+      "bg": "#1d56b0"
+     }
+    },
+    {
+     "n": "Homesense",
+     "look": {
+      "text": "HOMESENSE",
+      "fg": "#ffffff",
+      "font": "sans",
+      "bg": "#5e8c3a"
+     }
+    },
+    {
+     "n": "bealls",
+     "look": {
+      "text": "bealls",
+      "fg": "#ffffff",
+      "font": "round",
+      "bg": "#c8202f"
+     }
+    },
+    {
+     "n": "Golf Galaxy",
+     "look": {
+      "text": "GOLF GALAXY",
+      "fg": "#ffffff",
+      "font": "sans",
+      "bg": "#1d2b45"
+     }
+    },
+    "Petco",
+    "McDonald's"
+   ],
+   "w": 3.4,
+   "h": 9,
+   "lift": 0.9,
+   "c": "#e3e5e6"
+  },
+  {
+   "at": [
+    26.491205,
+    -81.78398
+   ],
+   "a": 0,
+   "names": [
+    "Culver's"
+   ],
+   "w": 3.4,
+   "h": 2.6,
+   "lift": 1.1,
+   "c": "#e9e6df"
+  },
+  {
+   "at": [
+    26.493406,
+    -81.788486
+   ],
+   "a": 90,
+   "names": [
+    "7-Eleven"
+   ],
+   "w": 2.2,
+   "h": 5.5,
+   "lift": 0.6,
+   "c": "#f2f2f0"
+  },
+  {
+   "at": [
+    26.493379,
+    -81.787503
+   ],
+   "a": 90,
+   "names": [
+    "City Center"
+   ],
+   "w": 3.6,
+   "h": 6.5,
+   "lift": 1.6,
+   "c": "#e8edf1",
+   "post": "#3f7fc0"
+  },
+  {
+   "at": [
+    26.494491,
+    -81.799888
+   ],
+   "a": 0,
+   "names": [
+    "Floor & Decor"
+   ],
+   "w": 2.4,
+   "h": 6,
+   "lift": 0.4,
+   "c": "#2b2d31"
+  }
+ ],
+ "canopies": [
+  {
+   "at": [
+    26.49365,
+    -81.788456
+   ],
+   "a": 90,
+   "w": 26,
+   "d": 16,
+   "h": 5.2,
+   "c": "#efeeea",
+   "stripe": "#efeeea",
+   "brand": "7-Eleven"
+  }
+ ],
+ "buildings": [
+  {
+   "at": [
+    26.490068,
+    -81.785687
+   ],
+   "c": "D3C3AE",
+   "mt": 4,
+   "trim": "C9B08F",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.483108,
+    -81.786954
+   ],
+   "c": "DCCAA8",
+   "mt": 4,
+   "trim": "8C5A48",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.483551,
+    -81.788085
+   ],
+   "c": "DADAD6",
+   "mt": 4,
+   "trim": "E0702E",
+   "awn": "cloth",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.483665,
+    -81.788531
+   ],
+   "c": "E4E3DF",
+   "rc": "C9693F",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.483545,
+    -81.789024
+   ],
+   "c": "DAD3C4",
+   "mt": 4,
+   "trim": "B81F33",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.483728,
+    -81.789353
+   ],
+   "c": "F0EFEC",
+   "mt": 4,
+   "awn": "cloth",
+   "trim": "D9C79C",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.48365,
+    -81.789964
+   ],
+   "c": "EFEEEA",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.483775,
+    -81.790283
+   ],
+   "c": "E9E7E1",
+   "mt": 4,
+   "trim": "27488F",
+   "awn": "cloth",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.483916,
+    -81.791363
+   ],
+   "c": "CDC9C2",
+   "mt": 4,
+   "trim": "62646F",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.485846,
+    -81.789405
+   ],
+   "c": "DBDCDF",
+   "mt": 4,
+   "awn": "flat",
+   "trim": "5F6166",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.485705,
+    -81.788939
+   ],
+   "c": "C89D6C",
+   "mt": 4,
+   "trim": "2B57A6",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.485754,
+    -81.78824
+   ],
+   "c": "BDAC92",
+   "mt": 4,
+   "trim": "3F5A66",
+   "awn": "flat",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.485873,
+    -81.789728
+   ],
+   "c": "B67A52",
+   "mt": 1,
+   "awn": "flat",
+   "trim": "E4E2DC",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.485783,
+    -81.78994
+   ],
+   "c": "B67A52",
+   "mt": 1,
+   "awn": "cloth",
+   "trim": "C2202C",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.486268,
+    -81.788678
+   ],
+   "c": "E6E3DC",
+   "rc": "A65F45",
+   "mt": 4,
+   "awn": "cloth",
+   "trim": "26282D",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487235,
+    -81.789456
+   ],
+   "c": "E8E3D6",
+   "rc": "A65F45",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487367,
+    -81.78813
+   ],
+   "c": "EFEDE8",
+   "rc": "A65F45",
+   "mt": 4,
+   "awn": "cloth",
+   "trim": "1F8A5C",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487202,
+    -81.787383
+   ],
+   "c": "BC9276",
+   "rc": "8A6A50",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.48635,
+    -81.785944
+   ],
+   "c": "E8E4DA",
+   "rc": "A65F45",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487625,
+    -81.788749
+   ],
+   "c": "DDD3BE",
+   "mt": 4,
+   "trim": "9A5642",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.488026,
+    -81.789438
+   ],
+   "c": "CFC6B5",
+   "mt": 4,
+   "awn": "cloth",
+   "trim": "2A2B2E",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487948,
+    -81.787971
+   ],
+   "c": "DCD0B8",
+   "mt": 4,
+   "awn": "cloth",
+   "trim": "B0202C",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.48761,
+    -81.787283
+   ],
+   "c": "6E5F50",
+   "rc": "8D8578",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487101,
+    -81.78662
+   ],
+   "c": "A5A4A5",
+   "mt": 4,
+   "awn": "flat",
+   "trim": "7D7C7F",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.486923,
+    -81.785505
+   ],
+   "c": "B5724E",
+   "rc": "A65F45",
+   "mt": 1,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487432,
+    -81.790765
+   ],
+   "c": "8CC1D9",
+   "rc": "B5674A",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487277,
+    -81.790294
+   ],
+   "c": "E6DFD2",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487973,
+    -81.791831
+   ],
+   "c": "C4AC87",
+   "rc": "74A897",
+   "mt": 4,
+   "trim": "F0EFE8",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.487547,
+    -81.791688
+   ],
+   "c": "C4AC87",
+   "rc": "74A897",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.486532,
+    -81.790512
+   ],
+   "c": "CFC1AB",
+   "rc": "A65F45",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.486156,
+    -81.790959
+   ],
+   "c": "DAC89E",
+   "rc": "A65F45",
+   "mt": 4,
+   "trim": "2F4C9A",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.486109,
+    -81.79056
+   ],
+   "c": "DAC89E",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.48264,
+    -81.785635
+   ],
+   "c": "F0EDE6",
+   "rc": "B5573A",
+   "mt": 4
+  },
+  {
+   "at": [
+    26.487209,
+    -81.784482
+   ],
+   "c": "E3C465",
+   "rc": "B0403A",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.48446,
+    -81.785072
+   ],
+   "c": "E2B76A",
+   "rc": "B96A48",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.491821,
+    -81.786726
+   ],
+   "c": "DCCDA4",
+   "mt": 4,
+   "trim": "7A3A32",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.491913,
+    -81.787747
+   ],
+   "c": "CFC6B4",
+   "mt": 4,
+   "trim": "8C7A66",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.491852,
+    -81.787633
+   ],
+   "c": "CFC6B4",
+   "mt": 4,
+   "trim": "E20074",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.491844,
+    -81.787859
+   ],
+   "c": "CFC6B4",
+   "mt": 4,
+   "trim": "8C7A66",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.491269,
+    -81.785608
+   ],
+   "c": "D2C8B2",
+   "mt": 4,
+   "trim": "6F7276",
+   "awn": "cloth",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.49354,
+    -81.78641
+   ],
+   "c": "A58D77",
+   "mt": 4,
+   "trim": "7D6857",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.493614,
+    -81.785531
+   ],
+   "c": "F1F1EF",
+   "mt": 4,
+   "trim": "E88A2E",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.493563,
+    -81.787015
+   ],
+   "c": "EDEDEC",
+   "mt": 4,
+   "trim": "C2202C",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.493563,
+    -81.787867
+   ],
+   "c": "8F8B85",
+   "mt": 4,
+   "trim": "E3702A",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.49436,
+    -81.784376
+   ],
+   "c": "DCCBB4",
+   "rc": "5F7167",
+   "mt": 4,
+   "trim": "7A3528",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.494588,
+    -81.799205
+   ],
+   "c": "E4E4E2",
+   "mt": 4,
+   "trim": "D22630",
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.492131,
+    -81.789645
+   ],
+   "c": "9C2F2C",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.491518,
+    -81.79062
+   ],
+   "c": "D8C29C",
+   "mt": 4,
+   "trim": "A5533F"
+  },
+  {
+   "at": [
+    26.493603,
+    -81.788789
+   ],
+   "c": "D8CDB4",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.485783,
+    -81.786799
+   ],
+   "c": "F4F4F1",
+   "rc": "8F9295",
+   "mt": 4,
+   "use": "home",
+   "h": 15,
+   "lv": 4
+  },
+  {
+   "at": [
+    26.485425,
+    -81.785852
+   ],
+   "c": "F4F4F1",
+   "rc": "8F9295",
+   "mt": 4,
+   "use": "home",
+   "h": 15,
+   "lv": 4
+  },
+  {
+   "at": [
+    26.487869,
+    -81.784404
+   ],
+   "c": "E6E5E1",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.486025,
+    -81.784762
+   ],
+   "c": "C6A67E",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.484028,
+    -81.78521
+   ],
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.491509,
+    -81.784254
+   ],
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.492074,
+    -81.784255
+   ],
+   "c": "CDB896",
+   "rc": "7A6552",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.492252,
+    -81.785156
+   ],
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.492231,
+    -81.78589
+   ],
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.493682,
+    -81.789716
+   ],
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.489444,
+    -81.787773
+   ],
+   "c": "EADFC8",
+   "rc": "A65F45",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  },
+  {
+   "at": [
+    26.485232,
+    -81.784901
+   ],
+   "c": "9A6A4C",
+   "rc": "A65F45",
+   "mt": 4,
+   "use": "retail",
+   "lv": 1
+  }
+ ],
+ "drop": [
+  [
+   26.485355,
+   -81.786918
+  ]
+ ],
+ "brands": {
+  "Chipotle": {
+   "text": "CHIPOTLE\nMEXICAN GRILL",
+   "fg": "#8c2a1e",
+   "font": "condensed"
+  },
+  "Floor & Decor": {
+   "text": "FLOOR\n& DECOR",
+   "fg": "#ffffff",
+   "font": "black",
+   "bg": "#d22630"
+  },
+  "City Center": {
+   "text": "CITY\nCENTER",
+   "fg": "#2f5f94",
+   "font": "serif",
+   "bg": "#eef2f5"
+  }
+ }
+}
