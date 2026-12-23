@@ -236,6 +236,8 @@ export interface StreetSurvey {
   buildings?: ({ at: [number, number] } & Partial<Pick<RawBuilding, 'c' | 'rc' | 'mt' | 'use' | 'h' | 'lv' | 'r' | 'awn' | 'p'>>)[];
   /** Streets really paved in brick: name, latitude, longitude, reach in metres. A stretch counts when its middle is within reach. */
   brick?: [string, number, number, number][];
+  /** Mapped buildings that are not there, or are really an open canopy: a point inside each. */
+  drop?: [number, number][];
   brands?: Record<string, SignLook>;
 }
 

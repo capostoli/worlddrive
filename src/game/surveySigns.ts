@@ -201,7 +201,8 @@ export class SurveySigns {
   /** Never plant anything in a lane, whatever the survey file says. */
   private standsClear(x: number, z: number, r: number): boolean {
     const near = this.world.nearestRoad(x, z);
-    const ok = !near.road || near.dist > near.road.width / 2 + r;
+    // The distance is already measured from the kerb.
+    const ok = !near.road || (!near.onRoad && near.dist > r);
     if (!ok) console.warn(`Survey: something at ${x.toFixed(0)}, ${z.toFixed(0)} would stand in ${near.name || 'a road'}, left out`);
     return ok;
   }

@@ -44,6 +44,10 @@ export function applyStreetSurvey(raw: RawCityData, s: StreetSurvey): void {
     const [x, y] = local(at), b = raw.buildings.find((q) => inside(x, y, q.p));
     if (b) Object.assign(b, look, look.c || look.mt != null ? { seen: 1 } : null); else console.warn(`Survey: no building at ${at}`);
   }
+  if (!raw.parts?.length) for (const at of s.drop ?? []) {
+    const [x, y] = local(at), k = raw.buildings.findIndex((q) => inside(x, y, q.p));
+    if (k >= 0) raw.buildings.splice(k, 1); else console.warn(`Survey: nothing to drop at ${at}`);
+  }
   for (const [name, lat, lon, reach] of s.brick ?? []) {
     const [x, y] = local([lat, lon]);
     let n = 0;

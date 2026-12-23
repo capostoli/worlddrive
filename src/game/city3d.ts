@@ -2806,7 +2806,12 @@ export class CityScene {
         const c = corners[(i + 1) % corners.length], len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
         const nx = (c[1] - a[1]) / len * wind, nz = -(c[0] - a[0]) / len * wind;
         const x = (a[0] + c[0]) / 2, z = (a[1] + c[1]) / 2, out = pointInPoly(x + nx * 0.8, z + nz * 0.8, corners) ? -1 : 1;
-        return { len, near: len > 9 && bays!.some(x + nx * out * 27, z + nz * out * 27, 13) };
+        // Shops also show their windows to the street they stand on, though not to the service lane behind them.
+        const street = !big && len > 9 && [9, 17, 25].some((d) => {
+          const near = world.nearestRoad(x + nx * out * d, z + nz * out * d, 5);
+          return !!near.road && !!near.name && near.road.cls >= 2 && near.road.cls !== 7;
+        });
+        return { len, near: street || len > 9 && bays!.some(x + nx * out * 27, z + nz * out * 27, 13) };
       });
       const most = Math.max(...lens.map((l) => (l.near ? l.len : 0)), 0);
       const fronts: { e: WallEdge; at: number[]; used: Set<number> }[] = [];
@@ -2822,7 +2827,7 @@ export class CityScene {
         const n = Math.max(1, Math.round(e.len / (big ? 46 : 24))), step = e.len / n, at: number[] = [];
         for (let k = 0; k < n; k++) {
           const mid = (k + 0.5) * step, half = Math.min(big ? 8.4 : 5.2 + rand(seed + k * 7.7) * 2, step * 0.44), top = h + (big ? 2.4 : 0.9 + rand(seed + k * 3.1) * 1.4);
-          const paint = detailCtx(world.raw.id === 'bell-tower' ? wall : C(PAINT[Math.floor(rand(seed * 1.7 + k * 5.3) * PAINT.length)]), seed + k, 4), trim = detailCtx(C('#efe8da'), seed + k, 4);
+          const paint = detailCtx(world.raw.id === 'bell-tower' || b.look.seen ? wall : C(PAINT[Math.floor(rand(seed * 1.7 + k * 5.3) * PAINT.length)]), seed + k, 4), trim = detailCtx(C('#efe8da'), seed + k, 4);
           const d = big ? 2.6 : 1.5, y = gH * 0.96;
           for (const side of [-1, 1]) {
             const s = mid + side * (half - 0.55);
@@ -3002,8 +3007,8 @@ export class CityScene {
       const wallCol = C(hex).offsetHSL((r2 - 0.5) * 0.012, (r1 - 0.5) * 0.04, (r3 - 0.5) * 0.06);
       if (isAccent) wallCol.lerp(C('#d8be98'), 0.42);
       // Bell Tower is one white-painted centre.
-      if (store && world.raw.id === 'bell-tower') wallCol.set('#e4e1d8').offsetHSL(0, 0, (r3 - 0.5) * 0.04);
-      if (b.look.c && !(store && world.raw.id === 'bell-tower')) wallCol.copy(tintFor(style, wallCol, b.look.c));
+      if (store && world.raw.id === 'bell-tower' && !b.look.seen) wallCol.set('#e4e1d8').offsetHSL(0, 0, (r3 - 0.5) * 0.04);
+      if (b.look.c && (b.look.seen || !(store && world.raw.id === 'bell-tower'))) wallCol.copy(tintFor(style, wallCol, b.look.c));
 
       // Detailed dimensional rhythm passed to the facade shader.
       const styleDefs: Record<number, { fH: number; bay: number }> = {
@@ -3392,7 +3397,7 @@ export class CityScene {
     let best = 25, m: SignMount | null = null;
     for (const b of this.world.raw.buildings) {
       const p = b.p, n = p.length;
-      if (n < 6 || Math.abs(p[0] - x) > 260 || Math.abs(p[1] - z) > 260) continue;
+      if (n < 6 || Math.abs(p[0] - x) > 600 || Math.abs(p[1] - z) > 600) continue;
       const turn = polyAreaSigned(p) >= 0 ? 1 : -1;
       for (let i = 0; i < n; i += 2) {
         const ax = p[i], az = p[i + 1], dx = p[(i + 2) % n] - ax, dz = p[(i + 3) % n] - az, len = Math.hypot(dx, dz);
