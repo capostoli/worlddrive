@@ -1514,8 +1514,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "daniels-parkway",
@@ -1565,8 +1564,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "surfside",
