@@ -70,6 +70,8 @@ interface TEdge {
   len: number;
   w: number;
   cls: number;
+  /** Speed limit in m/s. */
+  limit: number;
   mx: number;
   my: number;
   /** 0 = two-way, +1 = only a→b, -1 = only b→a. */
@@ -238,7 +240,7 @@ export class TrafficSystem {
         const ax = world.nodeX[u], ay = world.nodeY[u], bx = world.nodeX[e.to], by = world.nodeY[e.to];
         const idx = this.edges.length;
         this.edges.push({
-          a: u, b: e.to, len: e.len, w: e.w, cls: e.cls,
+          a: u, b: e.to, len: e.len, w: e.w, cls: e.cls, limit: road.limit * 0.447,
           mx: (ax + bx) / 2, my: (ay + by) / 2,
           oneway: e.oneway,
           parkL: e.fwd ? road.parkL : road.parkR,
@@ -696,8 +698,8 @@ export class TrafficSystem {
       const dOut = out ? out.dOut : 0;
 
       // Base desired speed by street size.
-      const arterial = this.cityId === 'florida' && e.cls <= 3; // 35-45 mph roads with few side streets
-      let target = (arterial ? (e.cls <= 1 ? 19 : e.cls === 2 ? 17 : 14) : e.cls <= 4 ? (e.w >= 11 ? 13.2 : 10.8) : e.cls <= 6 ? 9.2 : 7.8) * c.zest;
+      const posted = this.cityId === 'florida'; // Lee County drives to its signs
+      let target = (posted ? Math.min(23, e.limit * 0.94) : e.cls <= 4 ? (e.w >= 11 ? 13.2 : 10.8) : e.cls <= 6 ? 9.2 : 7.8) * c.zest;
       // Ease off for the junction ahead: slower the sharper the turn.
       let turnSpeed = target;
       if (out) {

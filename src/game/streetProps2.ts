@@ -183,6 +183,17 @@ const art = {
       }
     };
   },
+  /** US speed limit: two small words over a large number. */
+  limit(mph: string): Art {
+    return (c, w, h) => {
+      c.fillStyle = '#f4f4f0'; c.fillRect(0, 0, w, h);
+      c.strokeStyle = '#16181a'; c.lineWidth = 3;
+      c.beginPath(); c.roundRect(4, 4, w - 8, h - 8, 6); c.stroke();
+      label(c, 'SPEED', w / 2, h * 0.17, h * 0.17, '#16181a', 700, false, w - 18);
+      label(c, 'LIMIT', w / 2, h * 0.34, h * 0.17, '#16181a', 700, false, w - 18);
+      label(c, mph, w / 2, h * 0.69, h * 0.5, '#16181a', 800, false, w - 16);
+    };
+  },
   oneWay(): Art {
     return (c, w, h) => {
       c.fillStyle = '#15171a'; c.fillRect(0, 0, w, h);
@@ -407,6 +418,7 @@ function signCell(c: Ctx, key: string): SignDef | null {
   if (key === 'noentry') return square(key, 0.6, art.noEntry());
   if (key === 'oneway') return us || id === 'rio' || id === 'cape-town' || id === 'reykjavik' || id === 'sydney'
     ? wide(key, 0.9, 0.3, art.oneWay()) : square(key, 0.6, art.blueArrow(1));
+  if (key.startsWith('limit')) return wide(key, 0.61, 0.76, art.limit(key.slice(5)), 104, 128);
   if (key === 'speed30') return us || id === 'rio' || id === 'cape-town'
     ? wide(key, 0.45, 0.6, art.plate(['SPEED', 'LIMIT', us ? '25' : id === 'rio' ? '40' : '60'], '#f4f4f0', '#16181a', '#16181a'), 96, 128)
     : square(key, 0.6, art.speed(id === 'tokyo' ? '30' : id === 'singapore' ? '50' : '30'));
@@ -428,7 +440,7 @@ function signCell(c: Ctx, key: string): SignDef | null {
   // Text plates
   const plates: Record<string, string[][]> = {
     'new-york': [['NO', 'STANDING', 'ANYTIME'], ['2 HR', 'PARKING', '9AM–7PM'], ['COMMERCIAL', 'VEHICLES', 'ONLY'], ['SPEED', 'LIMIT', '25'], ['BUS', 'STOP'], ['NO', 'PARKING', 'SNOW', 'ROUTE']],
-    florida: [['2 HR', 'PARKING', '8AM–5PM'], ['NO', 'PARKING', 'ANYTIME'], ['SPEED', 'LIMIT', '35'], ['BUS', 'STOP'], ['TOW', 'AWAY', 'ZONE'], ['KEEP', 'RIGHT']],
+    florida: [['2 HR', 'PARKING', '8AM–5PM'], ['NO', 'PARKING', 'ANYTIME'], ['ADOPT', 'A ROAD'], ['BUS', 'STOP'], ['TOW', 'AWAY', 'ZONE'], ['KEEP', 'RIGHT']],
     paris: [['STATIONNEMENT', 'PAYANT'], ['ARRÊT', 'INTERDIT'], ['LIMITÉ', '30'], ['LIVRAISONS', 'UNIQUEMENT'], ['ARRÊT', 'DE BUS'], ['CIRCULATION', 'À SENS UNIQUE']],
     london: [['No', 'waiting', 'at any time'], ['Loading', 'only'], ['Bus', 'lane'], ['No', 'stopping', 'at any time'], ['BUS', 'STOP'], ['Give', 'way']],
     tokyo: [['駐車禁止'], ['止まれ'], ['スクール', 'ゾーン'], ['バス', '停留所'], ['一方通行'], ['自転車', '駐輪場']],
@@ -1003,6 +1015,37 @@ function marketStall(c: Ctx, cloth: string, canopy: string[], goods: string[]): 
 
 /* ================================================================ Junction signage ================================================================ */
 
+/** Posted limits beside the right-hand lane, every few hundred metres, as on Lee County's roads. */
+function speedSigns(c: Ctx): void {
+  const { world, g, occ, kit } = c;
+  let n = 0;
+  for (const r of world.roads) {
+    if (r.cls > 5 || r.bridge || r.length < 170) continue;
+    const def = signCell(c, `limit${r.limit}`);
+    if (!def) continue;
+    const gap = r.cls <= 3 ? 620 : 480;
+    for (const dir of r.oneway ? [1] : [1, -1]) {
+      let from = 0, next = 70 + (r.hash % 60);
+      for (let i = 0; i + 3 < r.pts.length; i += 2) {
+        const ax = r.pts[i], az = r.pts[i + 1], dx = r.pts[i + 2] - ax, dz = r.pts[i + 3] - az, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+        for (let s = Math.max(0, next - from); s < len && from + s < r.length - 40; s += 9) {
+          // Right of travel: +normal along the point order, -normal against it.
+          const o = r.width / 2 + world.paveWidth(r, from + s, dir) + 1.7, x = ax + ux * s - uz * o * dir, z = az + uz * s + ux * o * dir;
+          if (x * x + z * z > (world.contentRadius - 14) ** 2) break;
+          if (world.isPointBlocked(x, z, 0.4) || world.isInsideAnyRoad(x, z, 0.8) || world.isWaterAt(x, z) || !occ.free(x, z, 0.4, 0.3)) continue;
+          g.setPose(x, c.Y, z, Math.atan2(-ux * dir, -uz * dir));
+          signPost(c, [def], 2.9, kit.poleCol);
+          occ.add(x, z, 0.4); n++;
+          next = from + s + gap;
+          break;
+        }
+        from += len;
+      }
+    }
+  }
+  kit.counts['sign-limit'] = n;
+}
+
 function junctionSigns(c: Ctx): void {
   const { kit, world, g, occ, rnd } = c;
   const cands = kit.cands;
@@ -1067,11 +1110,12 @@ function junctionSigns(c: Ctx): void {
       const [px, pz, fx, fz] = spot;
       // One-way roads: no-entry plate facing the junction at the upstream end.
       const defs: SignDef[] = [];
-      const isOneWayExit = rnd() < 0.16;
+      const plain = c.cityId === 'florida'; // side streets there simply stop
+      const isOneWayExit = !plain && rnd() < 0.16;
       if (isOneWayExit && noEntry) { defs.push(noEntry); nEntry++; }
-      else if (useGiveWay && giveWay) { defs.push(giveWay); nGive++; }
+      else if (useGiveWay && giveWay && !plain) { defs.push(giveWay); nGive++; }
       else if (stopDef) { defs.push(stopDef); nStop++; }
-      if (oneWay && rnd() < 0.3) { defs.push(oneWay); nOne++; }
+      if (oneWay && !plain && rnd() < 0.3) { defs.push(oneWay); nOne++; }
       g.setPose(px, c.Y, pz, Math.atan2(fx, fz));
       signPost(c, defs, 2.75, pole);
       occ.add(px, pz, 0.3);
@@ -1172,7 +1216,7 @@ function cityMenu(c: Ctx): MenuItem[] {
     const out: SignDef[] = [];
     const n = 1 + (rnd() < 0.35 ? 1 : 0);
     for (let i = 0; i < n; i++) {
-      const key = rnd() < 0.22 ? (rnd() < 0.5 ? 'speed30' : 'nostopping') : plateSigns[Math.floor(rnd() * plateSigns.length)];
+      const key = id !== 'florida' && rnd() < 0.22 ? (rnd() < 0.5 ? 'speed30' : 'nostopping') : plateSigns[Math.floor(rnd() * plateSigns.length)];
       const d = signCell(c, key);
       if (d) out.push(d);
     }
@@ -1610,6 +1654,7 @@ export function buildStreetProps2(kit: PropKit): void {
   const now = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   const t0 = now();
   junctionSigns(c);
+  if (c.cityId === 'florida') speedSigns(c);
   const t1 = now();
   // One shared walk over the pavements feeds the facade, filler and utility passes.
   const stations = kit.collectStations(kit.world, kit.rnd, { step: 5.2, stepFar: 11, farAt: 560, maxCount: 12000 });

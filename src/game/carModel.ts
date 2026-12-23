@@ -63,6 +63,7 @@ export interface BuiltCar {
   caliperMat: THREE.MeshStandardMaterial;
   plateMat: THREE.MeshBasicMaterial;
   plateKey: string;
+  floridaPlate: boolean;
   shadow: THREE.Mesh;
   glow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   length: number;
@@ -71,7 +72,7 @@ export interface BuiltCar {
   wheelInst?: { tire: THREE.InstancedMesh; rim: THREE.InstancedMesh; caliper: THREE.InstancedMesh; radius: number };
 }
 
-function makePlateTexture(text: string, accent: string): THREE.CanvasTexture {
+function makePlateTexture(text: string, accent: string, florida = false): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 384; c.height = 128;
   const g = c.getContext('2d')!;
@@ -83,6 +84,21 @@ function makePlateTexture(text: string, accent: string): THREE.CanvasTexture {
   g.strokeStyle = '#1c2522';
   g.lineWidth = 9;
   g.strokeRect(8, 8, 368, 112);
+  if (florida) {
+    // White sheet, green lettering split by a pair of oranges.
+    g.fillStyle = '#fbfaf4'; g.fillRect(0, 0, 384, 128);
+    g.strokeStyle = '#c9ccc6'; g.lineWidth = 6; g.strokeRect(6, 6, 372, 116);
+    g.fillStyle = '#1f6b3a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '700 19px "Space Grotesk", system-ui, sans-serif'; g.fillText('MYFLORIDA', 192, 23); g.fillText('SUNSHINE STATE', 192, 108);
+    const flat = text.replace(/\s+/g, ''), half = Math.ceil(flat.length / 2);
+    g.font = '800 58px "Space Grotesk", system-ui, sans-serif';
+    g.fillText(flat.slice(0, half), 92, 67, 128); g.fillText(flat.slice(half), 292, 67, 128);
+    g.fillStyle = '#3d8a45'; g.beginPath(); g.ellipse(200, 44, 24, 9, -0.35, 0, 7); g.fill();
+    for (const [x, y] of [[180, 67], [205, 70]]) { g.fillStyle = '#f08a24'; g.beginPath(); g.arc(x, y, 17, 0, 7); g.fill(); g.fillStyle = 'rgba(255,220,150,0.55)'; g.beginPath(); g.arc(x - 5, y - 6, 5, 0, 7); g.fill(); }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    return t;
+  }
   g.fillStyle = accent;
   g.fillRect(22, 22, 30, 84);
   g.fillStyle = '#17201d';
@@ -204,7 +220,8 @@ export function carShapeKey(s: CarSettings): string {
 }
 
 /** Apply colours, finish, plate, lamps and stance to a built car. Cheap enough to call on every slider step. */
-export function applyCarLook(car: BuiltCar, s: CarSettings): void {
+export function applyCarLook(car: BuiltCar, s: CarSettings, florida = car.floridaPlate): void {
+  car.floridaPlate = florida;
   const f = FINISHES[s.finish];
   const b = car.bodyMat;
   b.color.set(s.paint);
@@ -227,11 +244,11 @@ export function applyCarLook(car: BuiltCar, s: CarSettings): void {
   car.glow.visible = s.glow !== '';
   if (s.glow) car.glow.material.color.set(s.glow);
   car.shell.position.y = STANCE[s.stance];
-  const plateKey = `${s.plate}|${s.paint}`;
+  const plateKey = `${s.plate}|${s.paint}${florida ? '|FL' : ''}`;
   if (plateKey !== car.plateKey) {
     car.plateKey = plateKey;
     car.plateMat.map?.dispose();
-    car.plateMat.map = makePlateTexture(s.plate, s.paint);
+    car.plateMat.map = makePlateTexture(s.plate, s.paint, florida);
   }
 }
 
@@ -434,7 +451,7 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
 
   const car: BuiltCar = {
     root, chassis, shell, wheels, tailMat, headMat, headLight, bodyMat, stripeMat, roofMat, glassMat, rimMat, caliperMat, plateMat,
-    plateKey: `${settings.plate}|${settings.paint}`, shadow, glow, length: geo.length, height: geo.height, wheelInst,
+    plateKey: `${settings.plate}|${settings.paint}`, floridaPlate: false, shadow, glow, length: geo.length, height: geo.height, wheelInst,
   };
   applyCarLook(car, settings);
   placeWheels(car);

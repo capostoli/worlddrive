@@ -1947,7 +1947,7 @@ export class CityScene {
         for (const side of [1, -1] as const) {
           const parked = side === 1 ? r.parkR : r.parkL;
           if (parked) addPaintRibbon(r.pts, side * (r.width * 0.5 - 2.3), 0.09, 1e6, 1, mark, y + 0.010, 0, crossers);
-          else if (aerial && (r.oneway || !(r.kerbs ?? 0))) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.3), 0.12, 1e6, 1, r.oneway && side === -1 && r.cls <= 3 ? markYellow : mark, y + 0.010, 0, crossers);
+          else if (aerial && (r.oneway || !(r.kerbs ?? 0))) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.3), 0.12, 1e6, 1, r.oneway && side === -1 ? markYellow : mark, y + 0.010, 0, crossers);
           else if (r.cls <= 3 && r.width >= 10.5) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.45), 0.1, 1e6, 1, mark, y + 0.010, 0, crossers);
         }
       }

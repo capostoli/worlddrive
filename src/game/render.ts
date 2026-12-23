@@ -1261,6 +1261,7 @@ export class Renderer {
 
     /* ------------------------------ Hero car ------------------------------ */
     this.playerCar = buildCarModel(game.settings.car, { headlights: true });
+    applyCarLook(this.playerCar, game.settings.car, !!game.world.raw.ground);
     this.carShape = carShapeKey(game.settings.car);
     this.carLook = JSON.stringify(game.settings.car);
     this.scene.add(this.playerCar.root);
@@ -2503,6 +2504,7 @@ export class Renderer {
       this.carShape = shape;
       disposeCarModel(this.playerCar);
       this.playerCar = buildCarModel(s, { headlights: true });
+      applyCarLook(this.playerCar, s, !!this.game.world.raw.ground);
       this.playerCar.root.traverse((o) => {
         if (o instanceof THREE.Mesh) this.tagForReflections?.(o.material as THREE.Material, true);
       });

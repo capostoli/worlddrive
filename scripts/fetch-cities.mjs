@@ -314,6 +314,26 @@ function ringsFromElement(el, lat0, lon0, role = 'outer') {
   return [];
 }
 
+/** Posted limits in mph, copied from the ways each drawn road was built from. */
+function speedLimits(roads, elements, lat, lon) {
+  const ways = elements.filter((e) => e.geometry && e.tags?.highway && /^\d+ mph$/.test(e.tags.maxspeed || ''))
+    .map((e) => ({ v: parseInt(e.tags.maxspeed), l: e.geometry.map((g) => project(g.lat, g.lon, lat, lon)) }));
+  const off = (x, y, l) => { let d = Infinity; for (let i = 0; i + 1 < l.length; i++) { const [ax, ay] = l[i], dx = l[i + 1][0] - ax, dy = l[i + 1][1] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1); d = Math.min(d, Math.hypot(ax + dx * t - x, ay + dy * t - y)); } return d; };
+  let n = 0;
+  for (const r of roads) {
+    delete r.v;
+    const votes = new Map();
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const x = (r.p[i] + r.p[i + 2]) / 2, y = (r.p[i + 1] + r.p[i + 3]) / 2, len = Math.hypot(r.p[i + 2] - r.p[i], r.p[i + 3] - r.p[i + 1]);
+      const w = ways.find((e) => off(x, y, e.l) < 1.2);
+      votes.set(w?.v ?? 0, (votes.get(w?.v ?? 0) ?? 0) + len);
+    }
+    const [v] = [...votes].sort((a, b) => b[1] - a[1])[0] ?? [0];
+    if (v) { r.v = v; n++; }
+  }
+  console.log(`    speed limits: ${n} of ${roads.length} roads posted`);
+}
+
 /** Road tunnels run below the streets we draw; a passage through a building does not. */
 const underground = (t) => !!t.tunnel && !['no', 'building_passage', 'avalanche_protector'].includes(t.tunnel);
 
@@ -1061,6 +1081,14 @@ async function fetchCity(city) {
     if (!gone.length) return prev;
     return writeOut(city, { ...prev, roads: prev.roads.filter((r) => !gone.includes(r)), stats: { ...prev.stats, roads: prev.roads.length - gone.length } }, t0, prev.buildings.length);
   }
+  if (args.includes('--speeds')) {
+    // Add posted speed limits to an existing snapshot, from the cached map answer where there is one.
+    const { lat, lon, radius: R } = city, prev = JSON.parse(readFileSync(join(OUT_DIR, city.id + '.json'), 'utf8')), cache = join(RAW_DIR, city.id + '.json');
+    const { elements } = USE_CACHE && existsSync(cache) ? JSON.parse(readFileSync(cache, 'utf8')).roads
+      : await overpass(`[out:json][timeout:120];way(around:${R},${lat},${lon})["highway"~"${ROAD_FILTER}"]["maxspeed"];out geom;`, 'speeds', 130000);
+    speedLimits(prev.roads, elements, lat, lon);
+    return writeOut(city, prev, t0, prev.buildings.length);
+  }
   if (args.includes('--water')) {
     // Redraw only the rivers, lakes and their islands in an existing snapshot.
     const { lat, lon, radius: R } = city, path = join(OUT_DIR, city.id + '.json'), prev = JSON.parse(readFileSync(path, 'utf8'));
@@ -1105,6 +1133,7 @@ async function fetchCity(city) {
     return writeOut(city, out, t0, prev.buildings.length);
   }
   const out = processCity(city, raw);
+  speedLimits(out.roads, raw.roads.elements, city.lat, city.lon);
   return writeOut(city, out, t0, out.buildings.length);
 }
 

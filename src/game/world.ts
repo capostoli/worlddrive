@@ -49,6 +49,8 @@ export interface Road {
   /** Metres above the surrounding land at each point, for bridges and their approaches. */
   lift: Float32Array | null;
   bridge: boolean;
+  /** Speed limit in mph: the posted one, or what a street of this class usually has in Florida. Only Lee County has these. */
+  limit: number;
 }
 
 export interface Building {
@@ -353,6 +355,7 @@ export class CityWorld {
     this.buildBuildings(raw.buildings);
     this.buildWaterways(raw);
     this.buildSpatial();
+    this.clearRoadTrees(raw);
     this.computePlayRadius();
     this.buildGraph(raw);
     this.resolveLandmarks(raw);
@@ -599,7 +602,7 @@ export class CityWorld {
       const hash = hashString(`${r.p[0]},${r.p[1]},${r.c},${r.n}`);
       return {
         idx, cls: r.c, width: r.w, nameIdx: r.n, name, oneway: r.o === 1, pts: r.p,
-        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0, kerbs: r.k, bridge: r.br === 1,
+        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0, kerbs: r.k, bridge: r.br === 1, limit: r.v ?? [55, 45, 45, 45, 35, 25, 25, 15][r.c] ?? 15,
         pave: r.pv ? [Array.from(r.pv[0], (c) => parseInt(c, 36) / 2), Array.from(r.pv[1], (c) => parseInt(c, 36) / 2)] : null,
         lift: r.z && r.z.length === r.p.length / 2 ? Float32Array.from(r.z, (v) => v / 10) : null,
         path: makeLinePath(r.p), ...bb, length: polyLength(r.p), hash, parkL: false, parkR: false,
@@ -628,6 +631,15 @@ export class CityWorld {
     });
   }
 
+  /** Canopies overhang a street, so some crowns were located over the tarmac. No trunk stands in a lane. */
+  private clearRoadTrees(raw: RawCityData) {
+    const t = raw.trees ?? [], keep: number[] = [];
+    for (let i = 0; i + 1 < t.length; i += 2) if (!this.isInsideAnyRoad(t[i], t[i + 1], 0.3)) keep.push(i / 2);
+    if (keep.length === t.length >> 1) return;
+    if (raw.treeH) raw.treeH = keep.map((i) => raw.treeH![i]);
+    this.trees = raw.trees = keep.flatMap((i) => [t[i * 2], t[i * 2 + 1]]);
+  }
+
   private buildWaterways(raw: RawCityData) {
     this.waterways = raw.waterways.map((w) => ({ pts: w.p, width: w.w, path: makeLinePath(w.p) }));
     this.trees = raw.trees || [];
@@ -642,7 +654,7 @@ export class CityWorld {
     const mapped = this.raw.props?.lamps ?? [];
     for (let i = 0; i + 1 < mapped.length; i += 2) {
       const k = this.kerbSpot(mapped[i], mapped[i + 1], 1.15);
-      if (k && !occupied.some(k.x, k.y, 6) && !this.isPointBlocked(k.x, k.y, 0.12)) {
+      if (k && !occupied.some(k.x, k.y, 6) && !this.isPointBlocked(k.x, k.y, 0.12) && !this.isInsideAnyRoad(k.x, k.y, 0)) {
         out.push(k);
         occupied.add(k.x, k.y);
       }
@@ -666,7 +678,7 @@ export class CityWorld {
           for (const s of [side, -side]) {
             const off = r.width / 2 + 1.15 + this.paveWidth(r, from + acc, s);
             const lx = px + nx * off * s, ly = py + ny * off * s;
-            if (this.isPointBlocked(lx, ly, 0.12) || (r.pave && this.isInsideAnyRoad(lx, ly, 0.4))) continue;
+            if (this.isPointBlocked(lx, ly, 0.12) || this.isInsideAnyRoad(lx, ly, r.pave ? 0.4 : 0.1)) continue;
             if (!surveyed.some(lx, ly, 45) && !occupied.some(lx, ly, 10)) {
               out.push({ x: lx, y: ly, angle: Math.atan2(-nx * s, -ny * s) });
               occupied.add(lx, ly);
