@@ -281,6 +281,51 @@ def clear_lanes(raw):
     print(f"  {moved} houses set back from the lane, {trimmed} larger footprints trimmed", flush=True)
 
 
+def brick_streets(city, raw):
+    """Mark streets the photographs show to be laid in red brick; few of them are tagged in the map."""
+    z = np.load(os.path.join(WORK, city['id'] + '.npz'))
+    im, half = z['rgbn'], float(z['half'])
+    n, found = im.shape[0], []
+    for r in raw['roads']:
+        if r.get('br') or r.get('s') is not None: continue
+        p, at = np.array(r['p'], float).reshape(-1, 2), []
+        for a, b in zip(p[:-1], p[1:]):
+            l = np.hypot(*(b - a))
+            if l < 0.1: continue
+            c = a + (b - a) * (np.arange(0, l, 2)[:, None] / l)
+            for o in (-1.5, 0, 1.5): at.append(c + np.array([a[1] - b[1], b[0] - a[0]]) / l * o)
+        if not at: continue
+        q = ((np.concatenate(at) + half) * n / (2 * half)).astype(int)
+        q = q[((q >= 0) & (q < n)).all(1)]
+        c = im[q[:, 1], q[:, 0]].astype(float); m = c[:, :3].mean(1)
+        c = c[(m > 60) & (c[:, 3] < c[:, 0] * 1.5)]  # neither shade nor leaves
+        if len(c) < 50: continue
+        red, green, blue = np.median(c[:, :3], 0)
+        # Beige concrete is as warm as brick, but brick is redder than it is yellow.
+        if red - green > 0.09 * green and red - blue > 0.12 * green:
+            r['s'] = 1; found.append(raw['roadNames'][r['n']] if r['n'] >= 0 else 'unnamed')
+    print(f"  {len(found)} brick streets: {', '.join(sorted(set(found)))}", flush=True)
+
+
+def unpaint_brick(city, raw):
+    """Nobody paints bays on a brick promenade that crosses a car park."""
+    z = np.load(os.path.join(WORK, city['id'] + '.npz'))
+    im, half = z['rgbn'], float(z['half'])
+    k = im.shape[0] / (2 * half)
+    old = np.array(raw.get('bays', []), float).reshape(-1, 3)
+    brick = np.zeros(len(old), bool)
+    for i, b in enumerate(old):
+        x, y = ((b[:2] + half) * k).astype(int); r = int(1.4 * k)
+        c = np.median(im[max(0, y - r):y + r, max(0, x - r):x + r, :3].reshape(-1, 3), 0)
+        brick[i] = c[0] - c[1] > 0.09 * c[1] and c[0] - c[2] > 0.12 * c[1] and c.mean() > 90
+    # A lone red bay is a red car.
+    at = old[brick, :2]
+    for i in np.flatnonzero(brick): brick[i] = (np.hypot(*(at - old[i, :2]).T) < 9).sum() >= 5
+    keep = old[~brick]
+    raw['bays'] = [int(v) if float(v).is_integer() else float(v) for b in keep for v in b]
+    print(f"  {len(old) - len(keep)} of {len(old)} bays dropped from brick paving", flush=True)
+
+
 def low_roofs(raw, half, H):
     """Block houses and manufactured homes carry roofs too shallow for the pitch test; nobody here builds parapets on a house."""
     done = 0
@@ -896,12 +941,14 @@ def build(city, folder):
         sys.exit(f"{city['id']} is already patched: run fetch-cities.mjs --cached --only {city['id']} first")
     taken = buildings(raw, half, H, soft, seen, img, ndvi)
     clear_lanes(raw)
+    brick_streets(city, raw)
     low_roofs(raw, half, H)
     shoreline(city, raw, taken, half)
     decks(raw, half, H, G)
     streets(city, raw, half, taken)
     pavement(city, raw)
     parking(raw, half, taken, ndvi)
+    unpaint_brick(city, raw)
     trees(raw, half, H, soft, img, ndvi, taken)
     hedges(raw, half, H, ndvi)
     pool_cages(city, raw, half, H)

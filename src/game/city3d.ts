@@ -764,6 +764,66 @@ function addBalconies(w: BGeo, e: WallEdge, top: number, fH: number, seed: numbe
   if (fins) for (let i = 0; i <= units; i++) addWallBox(w, e, clamp(i * cell - 0.11, 0, e.len - 0.22), clamp(i * cell + 0.11, 0.22, e.len), 0, top, 0, depth + 0.02, slab);
 }
 
+/** Open-air shopping streets built as one Mediterranean village: the streets whose buildings are shops, and how high the arches go. */
+const TOWN_STREETS: Record<string, RegExp> = {
+  'coconut-point': /^(Fashion Drive|Via Villagio|Mediterranean Drive|Village Shops Way|Cinema Way|Via Venezia Way|Via Sardinia Way|Via Monte Carlo Way)$/,
+  alico: /^Gulf Coast Main Street$/,
+};
+const TOWN_PAINT = ['#b87764', '#c4a05c', '#d6bd97', '#c08c70', '#ddcfb4', '#a87f6c', '#cda873', '#c8b8a0', '#b99378', '#e2dac8'];
+// Gulf Coast Town Center is cream and white throughout.
+const TOWN_PALE = ['#e8e4da', '#d9d2c2', '#e2dccf', '#c9c1b1', '#ece9e1', '#d6cdb9', '#dfd9cc', '#b9b1a2', '#e6e0d2', '#d2c7b2'];
+const TOWN_UNIT = 9.4;
+
+/** A shopping-street building: each long wall is a row of narrow stucco fronts with their own colour, height and cornice. */
+function addTownFronts(w: BGeo, dw: BGeo, corners: Corner[], h: number, seed: number, paints: string[], isFront: (e: WallEdge) => boolean, detail: boolean): { walls: WallEdge[]; fronts: WallEdge[]; gH: number } {
+  const wind = windingOf(corners), n = corners.length, walls: WallEdge[] = [], fronts: WallEdge[] = [];
+  const gH = h > 7 ? 4.6 : Math.min(4.3, h * 0.74), floors = Math.max(1, Math.round((h - gH) / 4)), fH = Math.max(0.5, (h - gH) / floors);
+  const trim = detailCtx(new THREE.Color('#e9dfca'), seed, 4), dark = new THREE.Color('#25282b');
+  let u = 0;
+  for (let i = 0; i < n; i++) {
+    let a = corners[i], b = corners[(i + 1) % n];
+    if (wind > 0) { const t = a; a = b; b = t; }
+    const f = edgeOutward(a, b, 0, 0, -1);
+    if (f.len < 0.05) continue;
+    const e: WallEdge = { ox: a[0] + f.nx * 0.03, oz: a[1] + f.nz * 0.03, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz, len: f.len, u0: u };
+    walls.push(e);
+    const front = f.len >= 5 && isFront(e);
+    if (front) fronts.push(e);
+    const units = front ? Math.max(1, Math.round(f.len / TOWN_UNIT)) : 1, step = f.len / units;
+    for (let k = 0; k < units; k++) {
+      const s0 = k * step, s1 = s0 + step, q = seed + i * 31 + k * 7;
+      // Neighbours never share a colour: walk the palette in uneven steps.
+      const col = new THREE.Color(paints[(Math.floor(rand(seed * 0.7 + i) * paints.length) + k * 3 + Math.floor(rand(q) * 2)) % paints.length]);
+      const ctx = wallCtx(col, seed, FACADE_STYLES.STUCCO, gH, fH, 2.9, e.tx, e.tz);
+      ctx.aux = [-step, u + s0];
+      ctx.kind = front ? 8 : 5;
+      w.quad(wallPoint(e, s0, 0, 0), wallPoint(e, s1, 0, 0), wallPoint(e, s1, h, 0), wallPoint(e, s0, h, 0), e.nx, 0, e.nz, ctx);
+      const top = h + (front ? 0.35 + rand(q * 1.3 + 2) * 1.5 : 0.5), paint = detailCtx(col, seed + k, 4);
+      addWallBox(dw, e, s0, s1, h - 0.02, top, -0.35, 0, paint);
+      if (!front) continue;
+      if (rand(q * 2.1 + 5) < 0.55) {
+        // A pent of clay tiles on a moulded band.
+        const tile = roofCtx(new THREE.Color(rand(q * 3.3) < 0.7 ? '#a4583c' : '#b06d4c'), seed + k, 2), y0 = top - 0.3, y1 = top + 0.3, d = 0.75, l = Math.hypot(d + 0.35, 0.6), sy = (d + 0.35) / l, so = 0.6 / l;
+        w.quad(wallPoint(e, s0 - 0.1, y0, d), wallPoint(e, s1 + 0.1, y0, d), wallPoint(e, s1 + 0.1, y1, -0.35), wallPoint(e, s0 - 0.1, y1, -0.35), e.nx * so, sy, e.nz * so, tile);
+        w.quad(wallPoint(e, s0 - 0.1, y0 - 0.04, 0), wallPoint(e, s1 + 0.1, y0 - 0.04, 0), wallPoint(e, s1 + 0.1, y0 - 0.04, d), wallPoint(e, s0 - 0.1, y0 - 0.04, d), 0, -1, 0, trim);
+        addWallBox(dw, e, s0, s1, top - 0.75, top - 0.42, 0, 0.16, trim);
+      } else {
+        addWallBox(dw, e, s0 - 0.06, s1 + 0.06, top, top + 0.24, -0.45, 0.3, trim);
+        addWallBox(dw, e, s0, s1, top - 0.2, top, 0, 0.16, trim);
+      }
+      if (h > gH + 2.4 && rand(q * 1.9 + 3) < 0.6) addWallBox(dw, e, s0, s1, gH + 0.04, gH + 0.26, 0, 0.12, trim);
+      if (!detail) continue;
+      const bays = Math.max(1, Math.floor(step / 4.6 + 0.5)), bw = step / bays;
+      if (rand(q * 4.7 + 1) < 0.6) {
+        const cloth = detailCtx(rand(q * 5.9) < 0.7 ? dark : new THREE.Color(rand(q * 6.1) < 0.5 ? '#5d2f2a' : '#2f4a3f'), seed + k, 4);
+        for (let j = 0; j < bays; j++) addAwning(dw, e, s0 + (j + 0.12) * bw, s0 + (j + 0.88) * bw, gH * 0.76, 0.75, 1.3, cloth);
+      }
+    }
+    u += f.len;
+  }
+  return { walls, fronts, gH };
+}
+
 /** A sloped fabric awning with a hanging valance, closed sides and an underside. */
 function addAwning(w: BGeo, e: WallEdge, s0: number, s1: number, yTop: number, drop: number, proj: number, ctx: BCtx): void {
   const A = (s: number, y: number, d: number): BV => wallPoint(e, s, y, d, [s, d / proj]);
@@ -1893,7 +1953,7 @@ export class CityScene {
       }
       const sw = r.cls <= 2 ? 3.8 : r.cls <= 4 ? 3.15 : r.cls === 7 ? 2.0 : 2.55;
       // Poured concrete kerb and gutter along main roads and wherever there is a pavement.
-      if (aerial && (r.cls <= 4 || r.kerbs) && r.cls !== 7) for (const side of [1, -1]) if (r.cls <= 3 || (r.kerbs! & (side === 1 ? 2 : 1))) {
+      if (aerial && (cob || ((r.cls <= 4 || r.kerbs) && r.cls !== 7))) for (const side of [1, -1]) if (cob || r.cls <= 3 || (r.kerbs! & (side === 1 ? 2 : 1))) {
         if (r.pave?.[side === 1 ? 1 : 0].length) { for (const e of pavedEdges(world, r, side as 1 | -1, 0, 0.16)) addPaintRibbon(e.pts, 0, 0.56, 1e6, 1, gutter, 0.037); }
         else addPaintRibbon(r.pts, side * (r.width / 2 + 0.16), 0.56, 1e6, 1, gutter, 0.037);
       }
@@ -2502,7 +2562,7 @@ export class CityScene {
         const n = Math.max(1, Math.round(e.len / (big ? 46 : 24))), step = e.len / n, at: number[] = [];
         for (let k = 0; k < n; k++) {
           const mid = (k + 0.5) * step, half = Math.min(big ? 8.4 : 5.2 + rand(seed + k * 7.7) * 2, step * 0.44), top = h + (big ? 2.4 : 0.9 + rand(seed + k * 3.1) * 1.4);
-          const paint = detailCtx(C(PAINT[Math.floor(rand(seed * 1.7 + k * 5.3) * PAINT.length)]), seed + k, 4), trim = detailCtx(C('#efe8da'), seed + k, 4);
+          const paint = detailCtx(world.raw.id === 'bell-tower' ? wall : C(PAINT[Math.floor(rand(seed * 1.7 + k * 5.3) * PAINT.length)]), seed + k, 4), trim = detailCtx(C('#efe8da'), seed + k, 4);
           const d = big ? 2.6 : 1.5, y = gH * 0.96;
           for (const side of [-1, 1]) {
             const s = mid + side * (half - 0.55);
@@ -2521,6 +2581,14 @@ export class CityScene {
       if (fronts.length) stores.push({ pts: b.pts, fronts, top: h, dw, seed });
       return walls;
     };
+    const townName = TOWN_STREETS[world.raw.id], town: number[] = [];
+    if (townName) for (const r of world.roads) if (townName.test(r.name ?? '')) {
+      for (let i = 0; i + 3 < r.pts.length; i += 2) {
+        const dx = r.pts[i + 2] - r.pts[i], dy = r.pts[i + 3] - r.pts[i + 1], l = Math.hypot(dx, dy) || 1;
+        for (let s = 0; s < l; s += 6) town.push(r.pts[i] + dx * s / l, r.pts[i + 1] + dy * s / l);
+      }
+    }
+    const townSpots = town.length ? new PointGrid(24, town, 2) : null;
     const accent = world.missions.map((m) => ({ x: m.x, y: m.y }));
     const seedBase = this.seed;
     const square = this.resolvedLandmarks.find(l => l.def.id === 'times-square');
@@ -2629,14 +2697,19 @@ export class CityScene {
       }
       if (hideForLandmark) { hidden.add(b.idx); continue; }
       const { shell: w, detail: dw } = chunkAt(b.cx, b.cy);
-      const store = !!bays && !b.look.i?.length && !b.look.w && !b.outlineOnly && b.h > 3.4 && b.h < 15.5
+      const isTown = !!townSpots && !b.outlineOnly && !b.look.i?.length && !b.look.w && b.h > 4.5 && b.h < 17 && b.area > 260 && b.area < 9000
+        && (!b.look.use || b.look.use === 'retail') && corners.some((p, i) => {
+          const q = corners[(i + 1) % n];
+          return townSpots.some(p[0], p[1], 24) || townSpots.some((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 24);
+        });
+      const store = !isTown && !!bays && !b.look.i?.length && !b.look.w && !b.outlineOnly && b.h > 3.4 && b.h < 15.5
         && (b.look.use === 'retail' ? b.area > 260 : !b.look.use && b.area > 1700)
         && bays.some(b.cx, b.cy, 38 + Math.sqrt(b.area) * 0.6);
       // Flats and hotels on this coast put a balcony on every unit.
       const flats = b.look.use === 'home' || b.look.use === 'hotel';
-      const condo = this.surveyed && !store && b.h > 8.5 && b.h < 90 && b.area > 230 && b.area < 6000
+      const condo = this.surveyed && !store && !isTown && b.h > 8.5 && b.h < 90 && b.area > 230 && b.area < 6000
         && (flats || (!b.look.use && b.look.mt === undefined && rand(b.idx * 0.37 + 2.1) > (b.h > 20 ? 0 : b.h > 12 ? 0.12 : 0.3)));
-      const isAccent = !store && !condo && (b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14));
+      const isAccent = !store && !condo && !isTown && (b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14));
       const [cx, cz] = centroidOf(corners);
       const bw = b.maxX - b.minX, bd = b.maxY - b.minY;
       const minDim = Math.max(3, Math.min(bw, bd));
@@ -2666,7 +2739,9 @@ export class CityScene {
       const hex = walls[Math.floor(r3 * walls.length) % walls.length];
       const wallCol = C(hex).offsetHSL((r2 - 0.5) * 0.012, (r1 - 0.5) * 0.04, (r3 - 0.5) * 0.06);
       if (isAccent) wallCol.lerp(C('#d8be98'), 0.42);
-      if (b.look.c) wallCol.copy(tintFor(style, wallCol, b.look.c));
+      // Bell Tower is one white-painted centre.
+      if (store && world.raw.id === 'bell-tower') wallCol.set('#e4e1d8').offsetHSL(0, 0, (r3 - 0.5) * 0.04);
+      if (b.look.c && !(store && world.raw.id === 'bell-tower')) wallCol.copy(tintFor(style, wallCol, b.look.c));
 
       // Detailed dimensional rhythm passed to the facade shader.
       const styleDefs: Record<number, { fH: number; bay: number }> = {
@@ -2742,6 +2817,14 @@ export class CityScene {
           const es = addWallTier(w, t.corners, t.y0, t.y1, tc, seed, t.style, gH, fH, bay, lobby, 0.03);
           if (!baseEdges.length) baseEdges = es;
         }
+        tierTopY = h;
+      } else if (isTown) {
+        const t = addTownFronts(w, dw, corners, h, seed, world.raw.id === 'alico' ? TOWN_PALE : TOWN_PAINT, (e) => {
+          for (const at of [0.5, 0.2, 0.8]) for (const out of [6, 13, 20]) if (townSpots!.some(e.ox + e.tx * e.len * at + e.nx * out, e.oz + e.tz * e.len * at + e.nz * out, 8)) return true;
+          return false;
+        }, this.detail !== 'low');
+        baseEdges = t.walls;
+        for (const e of t.fronts) shopWalls.push({ e, gH: t.gH, dw, seed, taken: [] });
         tierTopY = h;
       } else if (store) {
         baseEdges = buildStore(w, dw, b, corners, h, wallCol, seed);
@@ -2840,18 +2923,18 @@ export class CityScene {
 
       // Roof cap + rooftop life.
       const topY = tierTopY;
-      const topIsFlat = store || !(wingRoof || mappedRoof || hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
+      const topIsFlat = store || isTown || !(wingRoof || mappedRoof || hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
       const flatCol = b.look.rc ? mappedColour(b.look.rc) : C(flatRoofHex);
       for (const yard of courtyards) addWallTier(w, yard, 0, h, wallCol, seed, style, 0, fH, bay, false, 0.025, true);
       if (topIsFlat) {
         // Real flat roofs are ringed by a parapet; the deck sits a little below the coping.
         const modern = isGlass || style === FACADE_STYLES.RIBBON || style === FACADE_STYLES.TILE;
         addRoofCap(w, topCorners, topY, flatCol, seed, 0, courtyards);
-        addParapet(dw, topCorners, topY, modern ? 1.3 + r2 * 0.5 : 0.75 + r3 * 0.6, 0.32, wallCol.clone().multiplyScalar(0.97), seed);
+        if (!isTown) addParapet(dw, topCorners, topY, modern ? 1.3 + r2 * 0.5 : 0.75 + r3 * 0.6, 0.32, wallCol.clone().multiplyScalar(0.97), seed);
       }
 
       wrapLed(baseEdges, cx, cz, h, seed);
-      if (!store && !condo) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby }, h, { r2, r3 });
+      if (!store && !condo && !isTown) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby }, h, { r2, r3 });
 
       // Mechanical plant / penthouses / antennas / water tanks / landmark crowns.
       const [tcx, tcz] = centroidOf(topCorners);

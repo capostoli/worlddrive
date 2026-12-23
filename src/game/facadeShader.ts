@@ -301,6 +301,7 @@ if (wdWall > 0.5) {
   if (vAux.x > 0.001) wdJoint = 0.0;
 
   // ----------------------------- Shared masks -----------------------------
+  float wdTown = step(7.5, vBldg.w); // arched stucco shopfronts of an open-air shopping street
   float isShop = 1.0 - step(gH, wdV);
   float cellX = 0.0; float cellY = 0.0;
   float fx = 0.0; float fy = 0.0; float cellW = bayW; float floorH = fH;
@@ -321,8 +322,14 @@ if (wdWall > 0.5) {
     }
     xmin = wdShopStyle > 0.5 ? 0.035 : 0.06;
     xmax = wdShopStyle > 0.5 ? 0.965 : 0.94;
+    if (wdTown > .5) {
+      cellW = -vAux.x / max(1., floor(-vAux.x / 4.6 + .5));
+      su = (wdU - vAux.y) / cellW;
+      cellX = floor(su + .001); fx = su - cellX; cellX += floor(vAux.y);
+    }
     ymin = .046;
     ymax = wdShopStyle > 0.5 ? 0.88 : 0.71;
+    if (wdTown > .5) { xmin = .13; xmax = .87; ymax = .8; }
     panesX = 3.0;
     panesY = 1.0;
     frameW = 0.038;
@@ -355,8 +362,21 @@ if (wdWall > 0.5) {
     }
   }
 
+  if (wdTown > .5 && isShop < .5) {
+    // Upstairs: a centred pair or a row of narrow arched windows.
+    float wdN = max(1., floor(-vAux.x / 2.3 + .5));
+    cellW = -vAux.x / wdN;
+    float su = (wdU - vAux.y) / cellW;
+    cellX = floor(su + .001); fx = su - cellX;
+    float wdOff = abs(cellX + .5 - wdN * .5);
+    panesX = 2.; panesY = 2.; frameW = .04;
+    xmin = .5 - .48 / cellW; xmax = .5 + .48 / cellW; ymin = .24; ymax = .78;
+    if (fH < 2.4 || wdOff > (wdHash21(vec2(floor(vAux.y), wdSeed)) > .5 ? .8 : 1.7)) { xmin = -9.; xmax = -9.; }
+    cellX += floor(vAux.y);
+  }
+
   // Condominium front: one wide sliding door behind each balcony.
-  if (vBldg.w > 5.5) {
+  if (vBldg.w > 5.5 && wdTown < .5) {
     panesX = 3.0; panesY = 1.0; frameW = 0.022;
     xmin = 0.5 - 1.55 / cellW; xmax = 0.5 + 1.55 / cellW; ymin = 0.02; ymax = 0.78;
     // Its ends: one window above the other, narrower than the bay.
@@ -410,6 +430,23 @@ if (wdWall > 0.5) {
     }
     winMask = wdRect(fx, xmin, xmax, aaX) * wdRect(fy, ymin, ymax, aaY);
   }
+  // Round the heads off and frame them with a cream moulding.
+  float wdArch = 0.;
+  if (wdTown > .5 && xmin > 0.) {
+    float hw = (xmax - xmin) * .5 * cellW, rise = min(hw, isShop > .5 ? 1.25 : .6), spring = ymax * floorH - rise;
+    vec2 q = vec2((fx - .5) * cellW, max(0., fy * floorH - spring));
+    float aa = max(aaX * cellW, aaY * floorH);
+    wdArch = (length(q / vec2(hw, rise)) - 1.) * min(hw, rise);
+    winMask *= 1. - smoothstep(-aa, aa, wdArch);
+    float band = isShop > .5 ? .2 : .13;
+    float trim = (1. - smoothstep(band - aa, band + aa, wdArch)) * step(ymin, fy) * (1. - winMask);
+    wallCol = mix(wallCol, vec3(.80, .75, .64), trim * detailFade * .85);
+    if (isShop > .5) {
+      // Stacked-stone plinth between the openings.
+      float row = floor(wdV / .14), st = wdHash21(vec2(floor(wdU / .42 + row * .5), row));
+      wallCol = mix(wallCol, vec3(.33, .27, .21) * (.7 + .6 * st), (1. - smoothstep(.98, 1.02, wdV)) * detailFade);
+    }
+  }
   // Raised stucco band around the windows of houses.
   if (uFresh > 0.5 && vBldg.w > 1.5 && vBldg.w < 2.5 && xmin > 0.0) {
     vec2 wdBand = vec2(0.13 / cellW, 0.13 / floorH);
@@ -458,6 +495,7 @@ if (wdWall > 0.5) {
   float loWin = wdRect(fx, xmin + frameW * 1.4, xmax - frameW * 1.4, aaX * 1.9 + 0.003)
               * wdRect(fy, ymin + frameW * 1.4, ymax - frameW * 1.4, aaY * 1.9 + 0.003);
   paneMask = mix(loWin, paneMask, detailFade);
+  if (wdTown > .5) paneMask *= 1. - smoothstep(-.09, -.06, wdArch);
 
   // Door hardware lives on the recessed plane so it follows the display under parallax.
   float wdDoor = 0., wdPull = 0., wdRail = 0.;
@@ -576,7 +614,7 @@ if (wdWall > 0.5) {
     float sw = (isShop > 0.5) ? 0.022 : 0.065;
     float sh = (isShop > 0.5) ? 0.018 : 0.036;
     sillMask = wdRect(fx, xmin - sw, xmax + sw, aaX) * wdRect(fy, ymin - sh, ymin + 0.005, aaY) * detailFade;
-    float lintel = wdRect(fx, xmin - sw * 0.65, xmax + sw * 0.65, aaX) * wdRect(fy, ymax - 0.004, ymax + sh * 0.8, aaY) * detailFade;
+    float lintel = wdRect(fx, xmin - sw * 0.65, xmax + sw * 0.65, aaX) * wdRect(fy, ymax - 0.004, ymax + sh * 0.8, aaY) * detailFade * (1. - wdTown);
     wallCol = mix(wallCol, wdFrameCol * 0.92, lintel * 0.9);
   }
 
@@ -584,7 +622,7 @@ if (wdWall > 0.5) {
   float shutterMask = 0.0;
   vec3 shutterColV = vec3(0.25, 0.37, 0.35);
   if (wdStyle > 3.5 && wdStyle < 4.5 && isShop < 0.5) {
-    float shOn = step(mix(0.56, 0.86, uFresh), wdHash21(vec2(wdSeed * 9.0, 3.1)));
+    float shOn = step(mix(0.56, 0.86, uFresh), wdHash21(vec2(wdSeed * 9.0, 3.1))) * (1. - wdTown);
     float shL = wdRect(fx, xmin - 0.165, xmin - 0.025, aaX) * wdRect(fy, ymin, ymax, aaY);
     float shR = wdRect(fx, xmax + 0.025, xmax + 0.165, aaX) * wdRect(fy, ymin, ymax, aaY);
     float slat = 0.72 + 0.28 * smoothstep(0.35, 0.5, abs(fract(fy * 46.0) - 0.5));
@@ -607,7 +645,7 @@ if (wdWall > 0.5) {
   );
   vec3 signTex = texture2D(uShopAtlas, signAtlasUv).rgb;
   vec3 shopSignCol = signTex;
-  if (isShop > 0.5 && wdShopStyle < 0.5) {
+  if (isShop > 0.5 && wdShopStyle < 0.5 && wdTown < .5) {
     // When a city supplies a real directory the mapped placards carry all lettering.
     signMask = step(.99, uShopSpan) * wdRect(fx, 0.04, 0.96, aaX) * wdRect(fy, signY0, 0.915, aaY) * detailFade;
   }
@@ -659,11 +697,11 @@ if (wdWall > 0.5) {
 
   if (isShop > .5 && vAux.x < .001) {
     // Painted spandrels, a splash-stained stone base and shadow below the fascia.
-    float wdFascia = wdRect(fy, .705, .96, aaY) * (1. - wdShopStyle);
+    float wdFascia = wdRect(fy, .705, .96, aaY) * (1. - wdShopStyle) * (1. - wdTown);
     vec3 wdEnamel = vBldg.w > 2.5 && vBldg.w < 5.5 ? wallCol * 2.2 : mix(uShopA, uShopB, step(.5, rs));
     colMix = mix(colMix, wdEnamel * .42, wdFascia * (1. - signMask));
     colMix *= .62 + .38 * smoothstep(.12, .85, wdV + grain * .18);
-    colMix *= 1. - .36 * wdRect(fy, .66, .713, aaY) * (1. - wdShopStyle);
+    colMix *= 1. - .36 * wdRect(fy, .66, .713, aaY) * (1. - wdShopStyle) * (1. - wdTown);
     colMix = mix(colMix, vec3(.69,.65,.55), wdPull * winMask * (1. - shopShut));
   }
   diffuseColor.rgb = colMix;

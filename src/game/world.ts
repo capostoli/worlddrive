@@ -1180,6 +1180,8 @@ export class CityWorld {
       let ok = false;
       for (const e of this.adj[i]) {
         // Never a motorway; around Florida's malls the wide access roads are the streets.
+        // Not up on a bridge either: the next leg may need a turn between its railings.
+        if (this.roads[e.roadIdx].lift?.some((z) => z > 1.5)) continue;
         if (e.w >= 6.2 && ((e.cls >= 1 && e.cls <= 5) || (e.cls === 8 && this.raw.ground))) { ok = true; break; }
       }
       if (ok) { good = i; goodD = Math.sqrt(d2); }

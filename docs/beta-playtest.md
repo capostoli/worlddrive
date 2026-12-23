@@ -55,6 +55,9 @@ Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this wo
 - **Invented traffic lights.** Lee County places with few mapped signals had lights made up for them. Only real ones are drawn now, so Sanibel and Matlacha have none. Divided roads there also signal both carriageways; cars on one side used to ignore the lights.
 - **Turn lanes and shoulders.** Lee County roads were only as wide as the map said. The aerial survey now measures the real tarmac, so turn lanes, paved shoulders and left-turn bays are drawn and can be driven on, and poles and lamps stand clear of them.
 - **Suburban streets.** Some Lee County houses had shopfronts, parapets or a speckled door, and garages were placed at random. Driveways are now read from the aerial photograph and garages stand behind them, shallow roofs are measured, and houses have entry porches. Native sabal palms, slash pines and screened pool cages were added.
+- **Coconut Point and Gulf Coast Town Center.** Their main streets were drawn as apartment blocks and blank boxes. They are now rows of stucco shopfronts with arches, awnings and tile cornices: terracotta and mustard at Coconut Point, cream at Gulf Coast. Bell Tower is white.
+- **Brick streets.** The survey marks streets that the aerial photographs show in red brick, such as Gulf Coast Main Street and Patio De Leon.
+- **Stops on bridges.** Deliveries no longer end on a raised deck, where the next leg began with a turn between railings.
 - **Alico Road route.** The cinema stop was pinned to I-75, which sent players six kilometres round and turned the interstate two-way. Stops can no longer be on a motorway, and mall access roads count as streets.
 - **Walled-off lanes.** 175 Lee County houses were mapped partly in the street and blocked a lane. They are set back now.
 - **Lamps and trees in the road.** 3 to 6 per cent of street lamps stood on a crossing road, in every city. None do now.
