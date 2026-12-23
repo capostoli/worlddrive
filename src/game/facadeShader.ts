@@ -355,8 +355,16 @@ if (wdWall > 0.5) {
     }
   }
 
+  // Condominium front: one wide sliding door behind each balcony.
+  if (vBldg.w > 5.5) {
+    panesX = 3.0; panesY = 1.0; frameW = 0.022;
+    xmin = 0.5 - 1.55 / cellW; xmax = 0.5 + 1.55 / cellW; ymin = 0.02; ymax = 0.78;
+    // Its ends: one window above the other, narrower than the bay.
+    if (vBldg.w > 6.5) { panesX = 2.0; xmin = 0.5 - 0.75 / cellW; xmax = 0.5 + 0.75 / cellW; ymin = 0.3; ymax = 0.75; }
+  }
+
   // Shopping-centre boxes: plain stucco with score lines above the glazing, which big stores only have at the entrance.
-  if (vBldg.w > 2.5) {
+  if (vBldg.w > 2.5 && vBldg.w < 5.5) {
     float wdRun1 = wdU - vAux.y, wdLen = -vAux.x;
     float wdPorch = wdLen / max(1.0, floor(wdLen / (vBldg.w > 3.5 ? 46.0 : 24.0) + 0.5));
     if (isShop < 0.5) { xmin = -9.0; xmax = -9.0; }
@@ -646,7 +654,7 @@ if (wdWall > 0.5) {
   if (isShop > .5 && vAux.x < .001) {
     // Painted spandrels, a splash-stained stone base and shadow below the fascia.
     float wdFascia = wdRect(fy, .705, .96, aaY) * (1. - wdShopStyle);
-    vec3 wdEnamel = vBldg.w > 2.5 ? wallCol * 2.2 : mix(uShopA, uShopB, step(.5, rs));
+    vec3 wdEnamel = vBldg.w > 2.5 && vBldg.w < 5.5 ? wallCol * 2.2 : mix(uShopA, uShopB, step(.5, rs));
     colMix = mix(colMix, wdEnamel * .42, wdFascia * (1. - signMask));
     colMix *= .62 + .38 * smoothstep(.12, .85, wdV + grain * .18);
     colMix *= 1. - .36 * wdRect(fy, .66, .713, aaY) * (1. - wdShopStyle);

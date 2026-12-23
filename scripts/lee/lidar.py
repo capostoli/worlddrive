@@ -485,15 +485,20 @@ def white_balance(city, raw):
     return [round(float(v), 3) for v in np.clip(k, 0.75, 1.3)]
 
 
-def vegetation(city):
+def vegetation(city, raw):
     """Small mask of living plants from the infrared band, so the game can tell dormant grass from soil and paving."""
     z = np.load(os.path.join(WORK, city['id'] + '.npz'))
     f = cv2.resize(z['rgbn'], (2048, 2048), interpolation=cv2.INTER_AREA).astype(np.float32)
     ndvi = (f[..., 3] - f[..., 0]) / (f[..., 3] + f[..., 0] + 1)
-    out = (np.clip((ndvi + 0.015) / 0.075, 0, 1) * 255).astype(np.uint8)
+    # Haze and shade move the scale from flight to flight: parking bays show where bare asphalt ends.
+    half = float(z['half']); bays = np.array(raw.get('bays') or []).reshape(-1, 3)[:, :2]
+    i = ((bays + half) / (2 * half) * 2048).astype(int); i = i[(i > 0).all(1) & (i < 2048).all(1)]
+    base = max(-0.015, float(np.percentile(ndvi[i[:, 1], i[:, 0]], 85)) if len(i) > 100 else 0)
+    base = min(base, 0.06)
+    out = (np.clip((ndvi - base) / 0.08, 0, 1) * 255).astype(np.uint8)
     path = os.path.join(ROOT, 'public', 'data', 'ground', city['id'] + '-veg.webp')
     Image.fromarray(out).save(path, 'WEBP', quality=55, method=6)
-    print(f"  vegetation mask, {os.path.getsize(path) // 1024} KB", flush=True)
+    print(f"  vegetation mask from {base:.3f}, {os.path.getsize(path) // 1024} KB", flush=True)
 
 
 def tiles(city, raw):
@@ -651,7 +656,7 @@ def build(city, folder):
     scrub(raw, half, H, ndvi)
     raw['stats']['buildings'] = len(raw['buildings'])
     raw['ground'] = {'near': city['radius'] + 330, 'far': 7400, 'tiles': tiles(city, raw)}
-    vegetation(city)
+    vegetation(city, raw)
     raw['ground']['tint'] = white_balance(city, raw)
     json.dump(raw, open(path, 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))
 

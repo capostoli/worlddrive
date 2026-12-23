@@ -649,6 +649,32 @@ function addWallBox(w: BGeo, e: WallEdge, s0: number, s1: number, y0: number, y1
   w.quad(wallPoint(e, s1, y0, d0), wallPoint(e, s1, y0, d1), wallPoint(e, s1, y1, d1), wallPoint(e, s1, y1, d0), e.tx, 0, e.tz, side);
 }
 
+const CONDO_UNIT = 6.4;
+/** Which walls of a block of flats carry the balconies: the long side and whatever faces the opposite way. */
+function condoKinds(corners: Corner[]): number[] {
+  const n = corners.length, edge = (i: number) => { const a = corners[i], b = corners[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return { x: dx / l, z: dz / l, l }; };
+  const all = corners.map((_, i) => edge(i)), main = all.reduce((p, q) => (q.l > p.l ? q : p));
+  return all.map((e) => (e.l >= 6 && Math.abs(e.x * main.x + e.z * main.z) > 0.94 ? 6 : 7));
+}
+
+/** Slab and railing of every flat, with party walls between neighbours on some blocks. */
+function addBalconies(w: BGeo, e: WallEdge, top: number, fH: number, seed: number, wall: THREE.Color, fins: boolean, dark: boolean): void {
+  const units = Math.max(1, Math.floor(e.len / CONDO_UNIT + 0.5)), cell = e.len / units, floors = Math.round(top / fH), depth = 1.55;
+  const slab = detailCtx(wall.clone().lerp(new THREE.Color('#f4f1ea'), 0.6), seed, 4), rail = detailCtx(new THREE.Color(dark ? '#3a3f43' : '#e9e9e4'), seed, 8);
+  for (let i = 0; i < units; i++) {
+    const s0 = i * cell + (fins ? 0.1 : 0.7), s1 = (i + 1) * cell - (fins ? 0.1 : 0.7);
+    for (let f = 1; f <= floors; f++) {
+      const y = f * fH;
+      addWallBox(w, e, s0, s1, y - 0.2, y, 0, depth, slab);
+      if (f === floors) continue;
+      const R = (s: number, t: number, d: number): BV => wallPoint(e, s, y + t * 1.07, d, [s, t]);
+      w.quad(R(s0, 0, depth - 0.05), R(s1, 0, depth - 0.05), R(s1, 1, depth - 0.05), R(s0, 1, depth - 0.05), e.nx, 0, e.nz, rail);
+      w.quad(R(s0, 0, depth - 0.06), R(s1, 0, depth - 0.06), R(s1, 1, depth - 0.06), R(s0, 1, depth - 0.06), -e.nx, 0, -e.nz, rail);
+    }
+  }
+  if (fins) for (let i = 0; i <= units; i++) addWallBox(w, e, clamp(i * cell - 0.11, 0, e.len - 0.22), clamp(i * cell + 0.11, 0.22, e.len), 0, top, 0, depth + 0.02, slab);
+}
+
 /** A sloped fabric awning with a hanging valance, closed sides and an underside. */
 function addAwning(w: BGeo, e: WallEdge, s0: number, s1: number, yTop: number, drop: number, proj: number, ctx: BCtx): void {
   const A = (s: number, y: number, d: number): BV => wallPoint(e, s, y, d, [s, d / proj]);
@@ -2443,7 +2469,11 @@ export class CityScene {
       const store = !!bays && !b.look.i?.length && !b.look.w && !b.outlineOnly && b.h > 3.4 && b.h < 15.5
         && (b.look.use === 'retail' ? b.area > 260 : !b.look.use && b.area > 1700)
         && bays.some(b.cx, b.cy, 38 + Math.sqrt(b.area) * 0.6);
-      const isAccent = !store && (b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14));
+      // Flats and hotels on this coast put a balcony on every unit.
+      const flats = b.look.use === 'home' || b.look.use === 'hotel';
+      const condo = this.surveyed && !store && b.h > 8.5 && b.h < 90 && b.area > 230 && b.area < 6000
+        && (flats || (!b.look.use && b.look.mt === undefined && rand(b.idx * 0.37 + 2.1) > (b.h > 20 ? 0 : b.h > 12 ? 0.12 : 0.3)));
+      const isAccent = !store && !condo && (b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14));
       const [cx, cz] = centroidOf(corners);
       const bw = b.maxX - b.minX, bd = b.maxY - b.minY;
       const minDim = Math.max(3, Math.min(bw, bd));
@@ -2464,7 +2494,8 @@ export class CityScene {
       if (use === 'civic' && (arch.id === 'paris' || arch.id === 'london' || arch.id === 'rome')) style = FACADE_STYLES.STONE;
       if (use === 'office' && arch.id === 'tokyo' && styleH > 60) style = r2 < .6 ? FACADE_STYLES.GLASS : FACADE_STYLES.RIBBON;
       const material = MATERIAL_STYLES[WALL_MATERIALS[b.look.mt ?? -1]];
-      if (material != null) style = material === FACADE_STYLES.RIBBON && styleH < 20 ? FACADE_STYLES.STUCCO : material;
+      if (condo) style = FACADE_STYLES.STUCCO;
+      else if (material != null) style = material === FACADE_STYLES.RIBBON && styleH < 20 ? FACADE_STYLES.STUCCO : material;
 
       // Wall / roof colours: mapped where known, otherwise from the city palette.
       const walls = styleWallPalette(arch, style);
@@ -2491,7 +2522,7 @@ export class CityScene {
         (use !== 'civic' && (businesses.some((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2,
           Math.hypot(bw, bd) / 2, (x, z) => pointInPoly(x, z, b.pts)) ||
           (!use && (style === FACADE_STYLES.GLASS || r3 < .25))));
-      const gH = publicFront ? (h < 7.2 ? Math.max(2.6, h * 0.5) : 3.9 + r2 * .55) : 0;
+      const gH = !condo && publicFront ? (h < 7.2 ? Math.max(2.6, h * 0.5) : 3.9 + r2 * .55) : 0;
       const upper = lv ? lv - Number(gH > 0) : 0;
       const measured = upper > 0 ? (h - gH) / upper : 0;
       const fH = measured >= 2.4 && measured <= 5.8 ? measured : (this.surveyed && b.area > 700 && use !== 'home' && use !== 'hotel' && h < 18 ? 4.4 : sd.fH) * (0.97 + r1 * 0.08);
@@ -2549,6 +2580,17 @@ export class CityScene {
         tierTopY = h;
       } else if (store) {
         baseEdges = buildStore(w, dw, b, corners, h, wallCol, seed);
+        tierTopY = h;
+      } else if (condo) {
+        const pitch = wingRoof ? b.look.rh ?? 1.5 : mappedRoof ? clamp(b.look.rh ?? Math.min(minDim * 0.32, h * 0.35), 0.6, h * 0.4) : 0;
+        const eave = Math.max(5.6, h - pitch), floor = eave / Math.max(2, Math.round(eave / 3.05)), kinds = condoKinds(corners);
+        baseEdges = addWallTier(w, corners, 0, eave, wallCol, seed, FACADE_STYLES.STUCCO, 0, floor, CONDO_UNIT, kinds);
+        const front = baseEdges.reduce((p, q) => (q.len > p.len ? q : p));
+        for (const e of baseEdges) if (e.len >= 6 && Math.abs(e.tx * front.tx + e.tz * front.tz) > 0.94) addBalconies(dw, e, eave, floor, seed, wallCol, r2 < 0.55, r3 < 0.35);
+        const roof = b.look.rc ? mappedColour(b.look.rc) : C(tileHex);
+        if (wingRoof) addWingRoof(w, wingRoof, eave, roofShape !== 'gabled', roof, roofingFor(roof), seed, wallCtx(wallCol, seed, FACADE_STYLES.STUCCO, 0, floor, CONDO_UNIT), detailCtx(C('#e9e6de'), seed, 4));
+        else if (mappedRoof) addMappedRoof(w, corners, eave, h, roofShape, roof, wallCtx(wallCol, seed, FACADE_STYLES.STUCCO, 0, floor, CONDO_UNIT), seed, b.look);
+        else addCornice(dw, corners, h, 0.24, 0.26, wallCol.clone().multiplyScalar(1.07), seed, 0);
         tierTopY = h;
       } else if (wingRoof) {
         const eave = Math.max(2.4, h - (b.look.rh ?? 1.5)), roof = mappedColour(b.look.rc ?? '8b847a');
@@ -2644,7 +2686,7 @@ export class CityScene {
       }
 
       wrapLed(baseEdges, cx, cz, h, seed);
-      if (!store) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby }, h, { r2, r3 });
+      if (!store && !condo) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby }, h, { r2, r3 });
 
       // Mechanical plant / penthouses / antennas / water tanks / landmark crowns.
       const [tcx, tcz] = centroidOf(topCorners);

@@ -169,7 +169,10 @@ ${LAMP_FRAG_PARS}`)
   float aGreen = smoothstep( 0.024, 0.085, ( 2.0 * aCol.g - aCol.r - aCol.b ) / aSum );
   // Dormant grass is as brown as bare soil to the eye, but not in the infrared.
   vec2 aV = aP / ( 2.0 * uPhotoHalf.x );
-  if ( max( abs( aV.x ), abs( aV.y ) ) < 0.495 ) aGreen = max( aGreen, 0.9 * texture2D( uVeg, vec2( aV.x + 0.5, 0.5 - aV.y ) ).r );
+  if ( max( abs( aV.x ), abs( aV.y ) ) < 0.495 ) {
+    float aVeg = texture2D( uVeg, vec2( aV.x + 0.5, 0.5 - aV.y ) ).r;
+    aGreen = min( max( aGreen, 0.9 * aVeg ), smoothstep( 0.02, 0.25, aVeg ) );
+  }
   float aNear = 1.0 - smoothstep( 25.0, 130.0, aDist );
   vec4 aD1 = texture2D( uDetail, aP / 13.0 ), aD2 = texture2D( uDetail, aP.yx / 2.9 + 0.31 );
   // Fine texture is applied as a ratio to its own average, so the photograph keeps its colour.
