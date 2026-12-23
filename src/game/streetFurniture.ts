@@ -1020,7 +1020,7 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
     // Corner order alternates parity (A, B, A, B) so a 2-pole set covers one approach on each road.
     const plans: CornerPlan[] = [];
     const order: [1 | -1, 1 | -1][] = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
-    if (st.perLane) plans.push(...farSideArms(world, cand, order, occ, st));
+    if (st.perLane) plans.push(...farSideArms(world, cand, order, occ, st, cands.filter((o) => o !== cand && Math.hypot(o.x - cand.x, o.z - cand.z) < 46 && sameJunction(o, cand))));
     else for (const [sa, sb] of order) {
       let plan: CornerPlan | null = null;
       for (const off of [1.75, 2.2, 1.4, 2.65]) { plan = tryCorner(world, cand, sa, sb, off, occ, st); if (plan) break; }
@@ -1090,13 +1090,16 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
 }
 
 /** One arm per approach, on whichever far corner has room, the driver's right-hand side first. */
-function farSideArms(world: CityWorld, cand: CrossCand, corners: [1 | -1, 1 | -1][], occ: Occupancy, st: SignalStyle): CornerPlan[] {
+function farSideArms(world: CityWorld, cand: CrossCand, corners: [1 | -1, 1 | -1][], occ: Occupancy, st: SignalStyle, siblings: CrossCand[]): CornerPlan[] {
   const out: CornerPlan[] = [];
+  // Where two divided roads meet, the space between their four crossings is open tarmac: no poles in there.
+  const all = [cand, ...siblings], mx = all.reduce((n, o) => n + o.x, 0) / all.length, mz = all.reduce((n, o) => n + o.z, 0) / all.length;
+  const inner = siblings.length > 2 ? Math.hypot(cand.x - mx, cand.z - mz) : 0;
   for (const spans of ['A', 'B'] as const) {
     const found: CornerPlan[] = [];
     for (const off of [1.75, 2.4, 3.4, 4.6, 6]) for (const [sa, sb] of corners) {
       const p = tryCorner(world, cand, sa, sb, off, occ, st, spans);
-      if (p && hasApproach(world, cand, p)) found.push(p);
+      if (p && Math.hypot(p.x - mx, p.z - mz) >= inner && hasApproach(world, cand, p)) found.push(p);
     }
     // Facing the driver, their right is the head's left.
     const right = (p: CornerPlan) => (p.x - cand.x) * p.headNz - (p.z - cand.z) * p.headNx;
@@ -1695,9 +1698,11 @@ export function placeSpots(world: CityWorld, occ: Occupancy, rnd: () => number, 
     if ((nameCount.get(nameKey) ?? 0) >= perNameCap) continue;
     let onThisRoad = 0;
     const pts = r.pts;
+    let from = 0, before = 0;
     for (let i = 0; i + 3 < pts.length && placed.length < o.count && onThisRoad < perRoadCap; i += 2) {
       const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
       const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      from = before; before += len;
       if (len < 6) continue;
       const ux = dx / len, uz = dz / len;
       const lx = -uz, lz = ux; // left normal
@@ -1707,7 +1712,7 @@ export function placeSpots(world: CityWorld, occ: Occupancy, rnd: () => number, 
       for (; along < len - 3 && placed.length < o.count && onThisRoad < perRoadCap && (nameCount.get(nameKey) ?? 0) < perNameCap; along += step * (0.75 + rnd() * 0.5)) {
         for (const side of sides) {
           const off = o.offMin + rnd() * (maxOff - o.offMin);
-          const lat = r.width * 0.5 + off;
+          const lat = r.width * 0.5 + off + world.paveWidth(r, from + along, side);
           const px = x1 + ux * along + lx * side * lat;
           const pz = z1 + uz * along + lz * side * lat;
           const nx = -lx * side, nz = -lz * side; // facing the road

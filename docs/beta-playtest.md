@@ -53,6 +53,7 @@ Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this wo
 - **Splash loops.** A car that went into the water came back half on the kerb and often went straight in again. It now returns to its lane, and bridges have solid parapets. In a fast-forward Paris run, resets fell from 320 to 3.
 - **Boxed-in traffic.** Cars used to wait for ever behind a player who stopped in the way. They now edge round.
 - **Invented traffic lights.** Lee County places with few mapped signals had lights made up for them. Only real ones are drawn now, so Sanibel and Matlacha have none. Divided roads there also signal both carriageways; cars on one side used to ignore the lights.
+- **Turn lanes and shoulders.** Lee County roads were only as wide as the map said. The aerial survey now measures the real tarmac, so turn lanes, paved shoulders and left-turn bays are drawn and can be driven on, and poles and lamps stand clear of them.
 - **False rivers.** London had a river through Westminster and Notre-Dame stood in water, because of two faults in the map converter. Both are fixed, and road tunnels are no longer drawn at street level.
 
 Still open: the street fronts in 18 still repeat within a city.

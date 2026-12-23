@@ -2,7 +2,7 @@ import { PointGrid } from './pointGrid';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ROOF_SHAPES, WALL_MATERIALS, type Condition, type RawLook } from '../types';
-import type { CityWorld } from './world';
+import type { CityWorld, Road } from './world';
 import { clamp, rand } from '../utils';
 import { getProcTextures, type PBRSet, type ProcTextureSet } from './procTextures';
 import {
@@ -370,11 +370,11 @@ function addPaintRibbon(pts: number[], lateral: number, width: number, dash: num
     const px = -uz, pz = ux;
     const ox = px * lateral, oz = pz * lateral;
     holes = [];
-    for (const [rx, rz, vx, vz, l, hw] of crossers?.[i] ?? []) {
+    for (const [rx, rz, vx, vz, l, right, left] of crossers?.[i] ?? []) {
       // Clip this line against the other road's rectangle, first along it and then across.
       const sx = x1 + ox - rx, sz = z1 + oz - rz;
       let h0 = 0, h1 = len;
-      for (const [at, rate, lo, hi] of [[sx * vx + sz * vz, ux * vx + uz * vz, 0, l], [sx * vz - sz * vx, ux * vz - uz * vx, -hw, hw]]) {
+      for (const [at, rate, lo, hi] of [[sx * vx + sz * vz, ux * vx + uz * vz, 0, l], [sx * vz - sz * vx, ux * vz - uz * vx, -right, left]]) {
         if (Math.abs(rate) < 1e-6) { if (at < lo || at > hi) h1 = -1; continue; }
         const a = (lo - at) / rate, b = (hi - at) / rate;
         h0 = Math.max(h0, Math.min(a, b)); h1 = Math.min(h1, Math.max(a, b));
@@ -403,6 +403,68 @@ function addPaintRibbon(pts: number[], lateral: number, width: number, dash: num
         d += run; phaseOff += run;
       }
       if (phaseOff >= period - 1e-5) phaseOff = 0;
+    }
+  }
+}
+
+/** Outer edge of the surveyed extra tarmac on one side of a road, `out` metres beyond it, split where it is narrower than `min`. */
+interface PavedEdge { pts: number[]; w: number[]; nx: number[]; nz: number[]; s: number[] }
+function pavedEdges(world: CityWorld, r: Road, side: 1 | -1, min: number, out: number): PavedEdge[] {
+  const runs: PavedEdge[] = [];
+  if (!r.pave?.[side === 1 ? 1 : 0].length) return runs;
+  let run: PavedEdge | null = null, from = 0;
+  const n = r.pts.length / 2, dirs: [number, number, number][] = [];
+  for (let i = 0; i + 1 < n; i++) {
+    const dx = r.pts[i * 2 + 2] - r.pts[i * 2], dz = r.pts[i * 2 + 3] - r.pts[i * 2 + 1], l = Math.hypot(dx, dz);
+    dirs.push(l > 1e-3 ? [dx / l, dz / l, l] : [dirs[i - 1]?.[0] ?? 1, dirs[i - 1]?.[1] ?? 0, 0]);
+  }
+  const add = (x: number, z: number, ux: number, uz: number, s: number) => {
+    const w = world.paveWidth(r, s, side);
+    if (w < min) { run = null; return; }
+    if (!run) { run = { pts: [], w: [], nx: [], nz: [], s: [] }; runs.push(run); }
+    const l = Math.hypot(ux, uz) || 1, nx = -uz / l * side, nz = ux / l * side, o = r.width / 2 + w + out;
+    run.pts.push(x + nx * o, z + nz * o); run.w.push(w); run.nx.push(nx); run.nz.push(nz); run.s.push(s);
+  };
+  for (let i = 0; i < dirs.length; i++) {
+    const [ux, uz, l] = dirs[i], p = dirs[i - 1] ?? dirs[i], x = r.pts[i * 2], z = r.pts[i * 2 + 1];
+    add(x, z, ux + p[0], uz + p[1], from);
+    const steps = Math.ceil(l / 6);
+    for (let k = 1; k < steps; k++) add(x + ux * l * k / steps, z + uz * l * k / steps, ux, uz, from + l * k / steps);
+    from += l;
+  }
+  const last = dirs[dirs.length - 1];
+  if (last) add(r.pts[n * 2 - 2], r.pts[n * 2 - 1], last[0], last[1], from);
+  return runs.filter((e) => e.w.length > 1);
+}
+
+/** Turn arrows along a surveyed turn lane: a stretch of lane width that ends where another street comes in. */
+function paintTurnArrows(world: CityWorld, r: Road, side: 1 | -1, e: PavedEdge, sink: MarkSink, y: number): void {
+  // On the right of the way it is drawn, traffic follows the points; on the left of a two-way street it comes the other way.
+  const forward = side === 1 || r.oneway, n = e.s.length;
+  const length = e.s[n - 1] - e.s[0], end = forward ? n - 1 : 0;
+  if (length < 28 || length > 260) return;
+  const ex = e.pts[end * 2], ez = e.pts[end * 2 + 1];
+  if (!world.isInsideAnyRoad(ex, ez, 14, r.idx)) return;
+  const bend = r.oneway && side === -1 ? -1 : 1;
+  for (let k = 0; k < 4; k++) {
+    const back = 13 + k * 24;
+    if (back > length - 8) break;
+    const s = forward ? e.s[n - 1] - back : e.s[0] + back;
+    let i = 0;
+    while (i < n - 2 && e.s[i + 1] < s) i++;
+    const t = clamp((s - e.s[i]) / Math.max(0.01, e.s[i + 1] - e.s[i]), 0, 1), w = e.w[i] + (e.w[i + 1] - e.w[i]) * t;
+    if (w < 2.7) continue;
+    // Middle of the lane next to the carriageway; a second one or a cycle lane may lie beyond it.
+    const lane = Math.min(w, 3.7) / 2, nx = e.nx[i], nz = e.nz[i], inward = w - 0.4 - lane;
+    const cx = e.pts[i * 2] + (e.pts[i * 2 + 2] - e.pts[i * 2]) * t - nx * inward, cz = e.pts[i * 2 + 1] + (e.pts[i * 2 + 3] - e.pts[i * 2 + 1]) * t - nz * inward;
+    if (world.isInsideAnyRoad(cx, cz, 1, r.idx)) continue;
+    // Forward and right of the driver.
+    const rx = forward ? nx * side : nx, rz = forward ? nz * side : nz, fx = rz, fz = -rx;
+    const shape = [[-1.5, -0.09], [0.75, -0.09], [0.75, 0.09], [-1.5, 0.09], [0.5, 0.05], [0.75, 0.05], [0.75, 0.6], [0.5, 0.6], [0, 0.55], [1.25, 0.55], [0.62, 1.25]];
+    const at = (q: number): [number, number] => { const [f, o] = shape[q]; return [cx + fx * f + rx * o * bend, cz + fz * f + rz * o * bend]; };
+    for (const tri of [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7], [8, 9, 10]]) {
+      const [a, b, c] = tri.map(at), up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) >= 0;
+      for (const [x, z] of up ? [a, b, c] : [a, c, b]) { sink.pos.push(x, y, z); sink.norm.push(0, 1, 0); sink.uv.push(x / 1.7, z / 1.7); }
     }
   }
 }
@@ -1831,7 +1893,36 @@ export class CityScene {
       }
       const sw = r.cls <= 2 ? 3.8 : r.cls <= 4 ? 3.15 : r.cls === 7 ? 2.0 : 2.55;
       // Poured concrete kerb and gutter along main roads and wherever there is a pavement.
-      if (aerial && (r.cls <= 4 || r.kerbs) && r.cls !== 7) for (const side of [1, -1]) if (r.cls <= 3 || (r.kerbs! & (side === 1 ? 2 : 1))) addPaintRibbon(r.pts, side * (r.width / 2 + 0.16), 0.56, 1e6, 1, gutter, 0.037);
+      if (aerial && (r.cls <= 4 || r.kerbs) && r.cls !== 7) for (const side of [1, -1]) if (r.cls <= 3 || (r.kerbs! & (side === 1 ? 2 : 1))) {
+        if (r.pave?.[side === 1 ? 1 : 0].length) { for (const e of pavedEdges(world, r, side as 1 | -1, 0, 0.16)) addPaintRibbon(e.pts, 0, 0.56, 1e6, 1, gutter, 0.037); }
+        else addPaintRibbon(r.pts, side * (r.width / 2 + 0.16), 0.56, 1e6, 1, gutter, 0.037);
+      }
+      // Shoulders and turn lanes the survey found beyond the mapped carriageway.
+      if (r.pave) for (const side of [1, -1] as const) {
+        const hw = r.width / 2;
+        for (const e of pavedEdges(world, r, side, 0.3, 0)) {
+          for (let i = 0; i + 1 < e.w.length; i++) {
+            const quad: number[][] = [];
+            for (const k of [i, i + 1]) for (const out of [-0.12, e.w[k]]) {
+              const back = e.w[k] - out;
+              quad.push([e.pts[k * 2] - e.nx[k] * back, e.pts[k * 2 + 1] - e.nz[k] * back, side * (hw + out), r.width + 2 * Math.max(0, out)]);
+            }
+            const [a, b, c, d] = quad, up = (b[1] - a[1]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[1] - a[1]) >= 0;
+            for (const v of up ? [a, b, d, a, d, c] : [a, d, b, a, c, d]) {
+              roadPos.push(v[0], y - 0.002, v[1]); roadCol.push(1, 1, 1); roadUv.push(v[0] / 7.2, v[1] / 7.2); roadKinds.push(clamp(r.cls, 0, 9));
+              roadRoad.push(v[2], (v[2] - lanes.start) / lanes.width, v[3], lanes.width);
+            }
+          }
+        }
+        // Wide enough to drive in: an outer edge line, and arrows where it ends at a junction.
+        for (const e of pavedEdges(world, r, side, 2.7, -0.4)) {
+          if (e.pts.length < 8) continue;
+          const cut: number[][][] = [];
+          for (let i = 0; i + 3 < e.pts.length; i += 2) cut.push(world.crossingRoads(r, e.pts[i], e.pts[i + 1], e.pts[i + 2], e.pts[i + 3]));
+          addPaintRibbon(e.pts, 0, 0.12, 1e6, 1, r.oneway && side === -1 ? markYellow : mark, y + 0.010, 0, cut);
+          paintTurnArrows(world, r, side, e, mark, y + 0.011);
+        }
+      }
       if (r.kerbs == null) { addSidewalkSide(r, 1, sw); addSidewalkSide(r, -1, sw); }
       else {
         if (r.kerbs & 2) addSidewalkSide(r, 1, Math.min(sw, 2.4));
@@ -1893,14 +1984,17 @@ export class CityScene {
         painted.add(at.x, at.y);
         mappedStops.add(at.x, at.y);
         const { dx, dy: dz } = at, y = roadY(at.road.cls) + 0.011;
+        // Across shoulders and turn lanes too.
+        const right = at.road.width / 2 + world.paveWidth(at.road, at.along, 1), left = at.road.width / 2 + world.paveWidth(at.road, at.along, -1);
+        const mx = at.x - dz * (right - left) / 2, mz = at.y + dx * (right - left) / 2, wide = right + left;
         if (mapped[i + 2] === 1) {
-          for (const k of [-1.45, 1.45]) markQuad(at.x + dx * k, at.y + dz * k, dx, dz, 0.15, at.road.width / 2 - 0.3, y);
+          for (const k of [-1.45, 1.45]) markQuad(mx + dx * k, mz + dz * k, dx, dz, 0.15, wide / 2 - 0.3, y);
           continue;
         }
-        const step = 0.92, count = Math.max(2, Math.min(24, Math.floor((at.road.width - 0.7) / step)));
+        const step = 0.92, count = Math.max(2, Math.min(34, Math.floor((wide - 0.7) / step)));
         for (let k = 0; k < count; k++) {
           const lat = (k - (count - 1) / 2) * step;
-          markQuad(at.x - dz * lat, at.y + dx * lat, dx, dz, 1.42, 0.23, y);
+          markQuad(mx - dz * lat, mz + dx * lat, dx, dz, 1.42, 0.23, y);
         }
       }
 
@@ -1958,7 +2052,9 @@ export class CityScene {
           // Stop bar just before the crossing (2 m further from the junction).
           // Only approaching traffic stops. Express both parking strips in
           // the directed edge's frame, even when it reverses the OSM way.
-          if (stopD + .6 < limit && e.oneway <= 0) {
+          // Turn lanes make a junction wider than its mapped streets: back the bar out of the crossing traffic.
+          if (aerial) for (let k = 0; k < 14 && world.isInsideAnyRoad(ux + dx * stopD, uz + dz * stopD, 0.8, e.roadIdx); k++) stopD += 1;
+          if (stopD + .6 < limit && e.oneway <= 0 && !(aerial && world.isInsideAnyRoad(ux + dx * stopD, uz + dz * stopD, 0.8, e.roadIdx))) {
             const road = world.roads[e.roadIdx];
             const lo = -e.w / 2 + ((e.fwd ? road.parkL : road.parkR) ? 2.3 : .25);
             const hi = e.w / 2 - ((e.fwd ? road.parkR : road.parkL) ? 2.3 : .25);

@@ -44,6 +44,8 @@ export interface Road {
   lanes: number;
   /** Surveyed kerbside pavement (bit 1 left, bit 2 right); undefined = laid by street class. */
   kerbs?: number;
+  /** Surveyed shoulders and turn lanes, left and right: metres of extra tarmac every PAVE_STEP metres. */
+  pave: [number[], number[]] | null;
   /** Metres above the surrounding land at each point, for bridges and their approaches. */
   lift: Float32Array | null;
   bridge: boolean;
@@ -116,6 +118,8 @@ export interface GameLandmark {
   roadDist: number;
 }
 
+const PAVE_STEP = 8;
+
 interface RoadSeg {
   roadIdx: number;
   x1: number;
@@ -124,8 +128,9 @@ interface RoadSeg {
   y2: number;
   halfW: number;
   cls: number;
-  /** Index of the segment's first point within its road. */
+  /** Index of the segment's first point within its road, and the distance driven to get there. */
   at: number;
+  from: number;
 }
 
 export interface AdjEdge {
@@ -595,6 +600,7 @@ export class CityWorld {
       return {
         idx, cls: r.c, width: r.w, nameIdx: r.n, name, oneway: r.o === 1, pts: r.p,
         cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0, kerbs: r.k, bridge: r.br === 1,
+        pave: r.pv ? [Array.from(r.pv[0], (c) => parseInt(c, 36) / 2), Array.from(r.pv[1], (c) => parseInt(c, 36) / 2)] : null,
         lift: r.z && r.z.length === r.p.length / 2 ? Float32Array.from(r.z, (v) => v / 10) : null,
         path: makeLinePath(r.p), ...bb, length: polyLength(r.p), hash, parkL: false, parkR: false,
       };
@@ -646,7 +652,7 @@ export class CityWorld {
       if (r.cls <= 1 || r.length < 16) continue;
       const spacing = r.cls <= 4 ? 35 : r.cls <= 5 ? 33 : 41;
       let acc = spacing * 0.42;
-      let side = 1;
+      let side = 1, from = 0;
       for (let i = 0; i + 3 < r.pts.length; i += 2) {
         const x1 = r.pts[i], y1 = r.pts[i + 1], x2 = r.pts[i + 2], y2 = r.pts[i + 3];
         const dx = x2 - x1, dy = y2 - y1;
@@ -656,11 +662,11 @@ export class CityWorld {
           const t = acc / segLen;
           const px = x1 + dx * t, py = y1 + dy * t;
           const ang = Math.atan2(dy, dx);
-          const off = r.width / 2 + 1.15;
           const nx = -Math.sin(ang), ny = Math.cos(ang);
           for (const s of [side, -side]) {
+            const off = r.width / 2 + 1.15 + this.paveWidth(r, from + acc, s);
             const lx = px + nx * off * s, ly = py + ny * off * s;
-            if (this.isPointBlocked(lx, ly, 0.12)) continue;
+            if (this.isPointBlocked(lx, ly, 0.12) || (r.pave && this.isInsideAnyRoad(lx, ly, 0.4))) continue;
             if (!surveyed.some(lx, ly, 45) && !occupied.some(lx, ly, 10)) {
               out.push({ x: lx, y: ly, angle: Math.atan2(-nx * s, -ny * s) });
               occupied.add(lx, ly);
@@ -672,6 +678,7 @@ export class CityWorld {
           acc += r.kerbs == null || r.kerbs === 3 ? spacing : r.cls >= 5 ? 110 : 52;
         }
         acc -= segLen;
+        from += segLen;
       }
     }
     const cap = 2600;
@@ -725,9 +732,9 @@ export class CityWorld {
   }
 
   /** The road under a point: the closest spot on its centreline and the direction it runs there. */
-  roadFrame(x: number, y: number): { x: number; y: number; dx: number; dy: number; road: Road } | null {
+  roadFrame(x: number, y: number): { x: number; y: number; dx: number; dy: number; road: Road; along: number } | null {
     const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
-    let best = Infinity, out: { x: number; y: number; dx: number; dy: number; road: Road } | null = null;
+    let best = Infinity, out: { x: number; y: number; dx: number; dy: number; road: Road; along: number } | null = null;
     for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
       for (const i of this.roadGrid.get(ckey(cx + ox, cy + oy)) ?? []) {
         const s = this.segs[i];
@@ -737,7 +744,7 @@ export class CityWorld {
         const d = Math.hypot(x - s.x1 - dx * t, y - s.y1 - dy * t);
         if (d >= best || d > s.halfW) continue;
         best = d;
-        out = { x: s.x1 + dx * t, y: s.y1 + dy * t, dx: dx / l, dy: dy / l, road: this.roads[s.roadIdx] };
+        out = { x: s.x1 + dx * t, y: s.y1 + dy * t, dx: dx / l, dy: dy / l, road: this.roads[s.roadIdx], along: s.from + t * l };
       }
     }
     return out;
@@ -759,7 +766,8 @@ export class CityWorld {
         best = gap;
         const side = (x - px) * -dy + (y - py) * dx >= 0 ? 1 : -1;
         const nx = (-dy / l) * side, ny = (dx / l) * side;
-        spot = { x: px + nx * (s.halfW + off), y: py + ny * (s.halfW + off), angle: Math.atan2(-nx, -ny) };
+        const o = s.halfW + off + this.paveWidth(this.roads[s.roadIdx], s.from + t * l, side);
+        spot = { x: px + nx * o, y: py + ny * o, angle: Math.atan2(-nx, -ny) };
       }
     }
     return spot;
@@ -796,7 +804,15 @@ export class CityWorld {
     return false;
   }
 
-  /** Carriageways that cut across one stretch of road at the same level, as [x, y, dirX, dirY, length, half width] each. */
+  /** Extra tarmac beside the carriageway `along` metres into the road; side 1 is right of the point order. */
+  paveWidth(road: Road, along: number, side: number): number {
+    const w = road.pave?.[side > 0 ? 1 : 0];
+    if (!w?.length) return 0;
+    const k = Math.max(0, Math.min(w.length - 1, along / PAVE_STEP)), i = Math.floor(k);
+    return w[i] + ((w[i + 1] ?? w[i]) - w[i]) * (k - i);
+  }
+
+  /** Carriageways that cut across one stretch of road at the same level, as [x, y, dirX, dirY, length, extent right, extent left] each. */
   crossingRoads(road: Road, x1: number, y1: number, x2: number, y2: number): number[][] {
     const len = Math.hypot(x2 - x1, y2 - y1), out: number[][] = [];
     if (len < 0.05) return out;
@@ -815,7 +831,8 @@ export class CityWorld {
           const a1 = (s.x1 - x1) * ux + (s.y1 - y1) * uy, a2 = (s.x2 - x1) * ux + (s.y2 - y1) * uy;
           const b1 = (s.x1 - x1) * uy - (s.y1 - y1) * ux, b2 = (s.x2 - x1) * uy - (s.y2 - y1) * ux;
           if (Math.max(a1, a2) < -reach || Math.min(a1, a2) > len + reach || Math.min(b1, b2) > reach || Math.max(b1, b2) < -reach) continue;
-          out.push([s.x1, s.y1, dx / l, dy / l, l, s.halfW]);
+          const at = s.from + l * (Math.abs(b1 - b2) > 1e-6 ? clamp(b1 / (b1 - b2), 0, 1) : 0);
+          out.push([s.x1, s.y1, dx / l, dy / l, l, s.halfW + this.paveWidth(o, at, 1), s.halfW + this.paveWidth(o, at, -1)]);
         }
       }
     }
@@ -843,6 +860,8 @@ export class CityWorld {
           if (along < -margin || along > len + margin) continue;
           const across = Math.abs(rx * uz - rz * ux);
           if (across <= s.halfW + margin) return true;
+          const road = this.roads[s.roadIdx];
+          if (road.pave && across <= s.halfW + margin + 10 && across <= s.halfW + margin + this.paveWidth(road, s.from + along, ux * rz - uz * rx)) return true;
         }
       }
     }
@@ -941,10 +960,12 @@ export class CityWorld {
   private buildSpatial() {
     // Road segments
     for (const r of this.roads) {
+      let from = 0;
       for (let i = 0; i + 3 < r.pts.length; i += 2) {
         const x1 = r.pts[i], y1 = r.pts[i + 1], x2 = r.pts[i + 2], y2 = r.pts[i + 3];
         const segIdx = this.segs.length;
-        this.segs.push({ roadIdx: r.idx, x1, y1, x2, y2, halfW: r.width / 2, cls: r.cls, at: i / 2 });
+        this.segs.push({ roadIdx: r.idx, x1, y1, x2, y2, halfW: r.width / 2, cls: r.cls, at: i / 2, from });
+        from += Math.hypot(x2 - x1, y2 - y1);
         const pad = 3;
         const minCx = Math.floor((Math.min(x1, x2) - pad) / CELL), maxCx = Math.floor((Math.max(x1, x2) + pad) / CELL);
         const minCy = Math.floor((Math.min(y1, y2) - pad) / CELL), maxCy = Math.floor((Math.max(y1, y2) + pad) / CELL);
@@ -1188,6 +1209,11 @@ export class CityWorld {
     if (!bestSeg) return { dist: maxDist, onRoad: false, road: null, name: '' };
     const road = this.roads[bestSeg.roadIdx];
     const d = segDist(x, y, bestSeg.x1, bestSeg.y1, bestSeg.x2, bestSeg.y2);
+    if (road.pave && d > bestSeg.halfW) {
+      const dx = bestSeg.x2 - bestSeg.x1, dy = bestSeg.y2 - bestSeg.y1, l = Math.hypot(dx, dy) || 1, rx = x - bestSeg.x1, ry = y - bestSeg.y1;
+      const extra = this.paveWidth(road, bestSeg.from + (rx * dx + ry * dy) / l, dx * ry - dy * rx);
+      if (extra > 0) return { dist: Math.max(0, d - bestSeg.halfW - extra), onRoad: d <= bestSeg.halfW + extra + 0.45, road, name: road.name };
+    }
     return { dist: Math.max(0, d - bestSeg.halfW), onRoad: d <= bestSeg.halfW + 0.45, road, name: road.name };
   }
 

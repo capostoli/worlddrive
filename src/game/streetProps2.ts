@@ -1389,14 +1389,14 @@ function floridaPoles(c: Ctx): void {
       if (len < 0.2) continue;
       const ux = dx / len, uz = dz / len, nx = -uz * side, nz = ux * side;
       for (; next <= total + len; next += main ? 50 : 42) {
-        const d = next - total, x = x1 + ux * d + nx * off, z = z1 + uz * d + nz * off;
+        const d = next - total, o = off + world.paveWidth(r, next, side), x = x1 + ux * d + nx * o, z = z1 + uz * d + nz * o;
         if (Math.hypot(x, z) > world.contentRadius - 14 || world.isPointBlocked(x, z, 0.5) || world.isInsideAnyRoad(x, z, 0.5, r.idx) || world.isWaterAt(x, z)) { prev = null; continue; }
         c.g.setPose(x, 0, z, Math.atan2(-nz, nx));
         utilityPole(c, main ? '#a9a49a' : '#7a6a57', c.rnd() < 0.3);
         c.occ.add(x, z, 0.3);
         if (prev && Math.hypot(prev.x - x, prev.z - z) < 62) {
-          for (const [o, y] of [[-0.75, 8.5], [0.75, 8.5], [0, 8.5], [0, 6.7]] as const)
-            cableSpan(c, prev.x + prev.nx * o, y, prev.z + prev.nz * o, x + nx * o, y, z + nz * o, y > 8 ? 0.8 : 0.55, '#24262a', 7);
+          for (const [w, y] of [[-0.75, 8.5], [0.75, 8.5], [0, 8.5], [0, 6.7]] as const)
+            cableSpan(c, prev.x + prev.nx * w, y, prev.z + prev.nz * w, x + nx * w, y, z + nz * w, y > 8 ? 0.8 : 0.55, '#24262a', 7);
         }
         prev = { x, z, nx, nz };
         poles++;
@@ -1563,7 +1563,7 @@ function decals(c: Ctx): void {
       const bx = cosT * ax + sinT * nx, bz = cosT * az + sinT * nz;
       if (Math.hypot(ox - kit.focus.x, oz - kit.focus.z) > 760) continue;
       let near = false;
-      for (const s of kit.inters) if (Math.hypot(s.cand.x - ox, s.cand.z - oz) < 30) { near = true; break; }
+      for (const s of kit.inters) if (Math.hypot(s.cand.x - ox, s.cand.z - oz) < (c.cityId === 'florida' ? 60 : 30)) { near = true; break; }
       if (near) continue;
       const minorIsB = cand.clsB >= cand.clsA;
       const crossW = minorIsB ? wA : wB, ownW = minorIsB ? wB : wA;
@@ -1575,7 +1575,7 @@ function decals(c: Ctx): void {
         const d = crossW * 0.5 + 8.6;
         const cx = ox - dx * d, cz = oz - dz * d, at = world.roadFrame(cx, cz);
         // Only where traffic really arrives this way, and never across a zebra crossing.
-        if (!at || (at.road.oneway && at.dx * dx + at.dy * dz < 0.5) || zebras.some(cx, cz, 5.5)) continue;
+        if (!at || (c.cityId === 'florida' && world.isInsideAnyRoad(cx, cz, 2, at.road.idx)) || (at.road.oneway && at.dx * dx + at.dy * dz < 0.5) || zebras.some(cx, cz, 5.5)) continue;
         const side = at.road.oneway ? 0 : lane, px = cx - dz * side, pz = cz + dx * side;
         g.decal(roadText.cell, px, pz, roadText.w, roadText.h, Math.atan2(dx, dz), y);
         nTxt++;

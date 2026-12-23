@@ -67,6 +67,8 @@ export interface RawRoad {
   l?: number; // mapped lane count
   /** Surveyed kerbside pavement: bit 1 = left of the point order, bit 2 = right. Absent = lay it by street class. */
   k?: 0 | 1 | 2 | 3;
+  /** Tarmac beyond the mapped carriageway, left and right of the point order: one base-36 digit of half metres every 8 m. */
+  pv?: [string, string];
   /** Driving surface is a bridge deck. */
   br?: 1;
   /** Height of the road above the surrounding land in decimetres, one value per point (bridges and embankments). */

@@ -400,6 +400,68 @@ def streets(city, raw, half, taken):
     print(f"  {fronted} street sides fronted, {sum(r.get('s') == 1 for r in raw['roads'])} brick roads", flush=True)
 
 
+PAVE_STEP, PAVE_MAX = 8.0, 9.5
+
+
+def pavement(city, raw):
+    """How far the tarmac really runs past the mapped carriageway: paved shoulders and turn lanes, read across every road."""
+    z = np.load(os.path.join(WORK, city['id'] + '.npz'))
+    a, half = z['rgbn'], float(z['half'])
+    n = a.shape[0]
+    res = 2 * half / n
+    # Which road covers a pixel, and which way it runs, so one street does not claim another's tarmac.
+    m = int(2 * half)
+    owner, angle = np.full((m, m), -1, np.int32), np.zeros((m, m), np.float32)
+    for i, r in enumerate(raw['roads']):
+        if r['c'] == 7: continue
+        p = np.array(r['p'], float).reshape(-1, 2) + half
+        for s, e in zip(p[:-1], p[1:]):
+            cv2.line(owner, tuple(int(v) for v in s), tuple(int(v) for v in e), i, max(1, round(r['w'])))
+            cv2.line(angle, tuple(int(v) for v in s), tuple(int(v) for v in e), math.atan2(e[1] - s[1], e[0] - s[0]), max(1, round(r['w'])))
+
+    def at(img, q, scale):
+        k = np.clip(((q + half) * scale).astype(int), 0, img.shape[0] - 1)
+        return img[k[..., 1], k[..., 0]]
+
+    def ndvi(f): return (f[..., 3] - f[..., 0]) / (f[..., 3] + f[..., 0] + 1)
+    sides = turn = 0
+    for i, r in enumerate(raw['roads']):
+        r.pop('pv', None)
+        if r['c'] > 5 or r.get('br') == 1: continue
+        p = np.array(r['p'], float).reshape(-1, 2)
+        seg = np.diff(p, axis=0); l = np.maximum(np.hypot(seg[:, 0], seg[:, 1]), 1e-6); cum = np.r_[0, np.cumsum(l)]
+        if cum[-1] < 40: continue
+        s = np.arange(0, cum[-1] + PAVE_STEP / 4, PAVE_STEP / 2)
+        k = np.clip(np.searchsorted(cum, s, side='right') - 1, 0, len(l) - 1)
+        u = seg[k] / l[k][:, None]; c = p[k] + u * (s - cum[k])[:, None]
+        side_of = np.stack([-u[:, 1], u[:, 0]], 1); hw = r['w'] / 2
+        def across(o): return c[:, None] + side_of[:, None] * o[None, :, None]
+        lane = at(a, across(np.arange(-hw + 0.6, hw - 0.5, 0.5)), 1 / res).astype(np.float32)
+        base, bare = np.median(lane[..., :3].mean(-1)), np.median(ndvi(lane))
+        out = []
+        for bit, sg in ((1, -1), (2, 1)):
+            if r.get('k', 0) & bit: out.append(''); continue
+            q = across(sg * np.arange(hw + 0.25, hw + 14, 0.5))
+            f = at(a, q, 1 / res).astype(np.float32); lum = f[..., :3].mean(-1)
+            ok = (ndvi(f) < bare + 0.07) & (lum > base - 55) & (lum < base + 60)
+            who = at(owner, q, 1.0); other = (who >= 0) & (who != i)
+            along = np.abs(np.cos(at(angle, q, 1.0) - np.arctan2(u[:, 1], u[:, 0])[:, None])) > 0.7
+            ok &= ~(other & along)
+            ok = cv2.medianBlur(ok.astype(np.uint8), 5) > 0
+            w = np.where(ok.all(1), 14.0, np.argmax(~ok, axis=1) * 0.5)
+            # Side streets, driveways and forecourts open the edge right up: bridge those from either side.
+            gap = (w > PAVE_MAX) | (other & ~along)[:, :8].any(1)
+            if gap.mean() > 0.6: out.append(''); continue
+            w = np.interp(s, s[~gap], w[~gap])
+            pad = np.pad(w, 3, mode='edge')
+            w = np.median(np.lib.stride_tricks.sliding_window_view(pad, 7), axis=1)[::2]
+            w[w < 0.8] = 0
+            out.append(''.join(np.base_repr(int(round(v * 2)), 36).lower() for v in w) if (w > 0).mean() > 0.1 else '')
+            sides += out[-1] != ''; turn += int((w >= 2.7).sum() * PAVE_STEP)
+        if any(out): r['pv'] = out
+    print(f"  {sides} road sides with extra tarmac, {turn / 1000:.1f} km wide enough for a lane", flush=True)
+
+
 def parking(raw, half, taken, ndvi):
     """Bays along every parking aisle, kept only where the photograph shows pavement: x, y, heading in degrees."""
     n = taken.shape[0]
@@ -650,6 +712,7 @@ def build(city, folder):
     shoreline(city, raw, taken, half)
     decks(raw, half, H, G)
     streets(city, raw, half, taken)
+    pavement(city, raw)
     parking(raw, half, taken, ndvi)
     trees(raw, half, H, soft, img, ndvi, taken)
     hedges(raw, half, H, ndvi)
