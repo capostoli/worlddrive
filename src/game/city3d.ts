@@ -2917,7 +2917,7 @@ export class CityScene {
                 look.checked ? detailCtx(look.checked.trim ? mappedColour(look.checked.trim) : wallCol.clone().multiplyScalar(0.94), seed, 4) : wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
               const k0 = Math.ceil((e.u0 + 0.2) / cellW + qSeed * 0.37), k1 = Math.floor((e.u0 + e.len - 0.2) / cellW + qSeed * 0.37);
               for (let k = k0; k <= k1; k++) {
-                if (look.checked?.awn === 'none' || rand(seed * 3.3 + k * 17.7 + 0.5) > (look.checked?.awn === 'cloth' ? 1 : 0.42)) continue;
+                if (look.checked ? look.checked.awn !== 'cloth' : rand(seed * 3.3 + k * 17.7 + 0.5) > 0.42) continue;
                 const s0 = (k - qSeed * 0.37) * cellW - e.u0 + cellW * 0.07, s1 = s0 + cellW * 0.86;
                 if (s0 < 0.1 || s1 > e.len - 0.1) continue;
                 const own = look.checked?.trim ? mappedColour(look.checked.trim) : null;
@@ -2979,7 +2979,8 @@ export class CityScene {
       const flats = b.look.use === 'home' || b.look.use === 'hotel';
       const condo = this.surveyed && !store && !isTown && !(oldTown && onTown) && b.h > 8.5 && b.h < 90 && b.area > 230 && b.area < 6000
         && (flats || (!b.look.use && b.look.mt === undefined && rand(b.idx * 0.37 + 2.1) > (b.h > 20 ? 0 : b.h > 12 ? 0.12 : 0.3)));
-      const isAccent = !store && !condo && !isTown && (b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14));
+      // Delivery stops stand out in the invented parts; a surveyed place keeps its measured buildings.
+      const isAccent = !this.surveyed && !store && !condo && !isTown && (b.landmark || accent.some((m) => pointInPoly(m.x, m.y, b.pts) || Math.hypot(m.x - b.cx, m.y - b.cy) < 14));
       const [cx, cz] = centroidOf(corners);
       const bw = b.maxX - b.minX, bd = b.maxY - b.minY;
       const minDim = Math.max(3, Math.min(bw, bd));
@@ -3032,10 +3033,12 @@ export class CityScene {
           Math.hypot(bw, bd) / 2, (x, z) => pointInPoly(x, z, b.pts)) ||
           // In the surveyed suburbs an untagged small building is a house.
           (!use && !(this.surveyed && b.area < 620 && h < 9) && (style === FACADE_STYLES.GLASS || r3 < .25))));
-      const gH = !condo && publicFront ? (h < 7.2 ? Math.max(2.6, h * 0.5) : 3.9 + r2 * .55) : 0;
+      // Shops along these roads have one tall storey: a sign band over the windows, no flats above.
+      const single = publicFront && !condo && !(oldTown && onTown) && (lv === 1 || this.surveyed && !lv && h < 8.2 && (!use || use === 'retail'));
+      const gH = single ? clamp(h * 0.7, 2.6, 4.2) : !condo && publicFront ? (h < 7.2 ? Math.max(2.6, h * 0.5) : 3.9 + r2 * .55) : 0;
       const upper = lv ? lv - Number(gH > 0) : 0;
       const measured = upper > 0 ? (h - gH) / upper : 0;
-      const fH = measured >= 2.4 && measured <= 5.8 ? measured : (this.surveyed && b.area > 700 && use !== 'home' && use !== 'hotel' && h < 18 ? 4.4 : sd.fH) * (0.97 + r1 * 0.08);
+      const fH = single ? 60 : measured >= 2.4 && measured <= 5.8 ? measured : (this.surveyed && b.area > 700 && use !== 'home' && use !== 'hotel' && h < 18 ? 4.4 : sd.fH) * (0.97 + r1 * 0.08);
       const bay = sd.bay * (0.94 + r3 * 0.13);
 
       // Roof material kind: 0 flat/tar, 1 metal/zinc, 2 clay tile, 3 slate.

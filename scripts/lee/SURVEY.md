@@ -21,7 +21,7 @@ One file per place, `public/data/lee/<place id>.json`, corrects what the map and
 - Positions are `[latitude, longitude]`; `a` is the compass direction one face looks (0 north, 90 east). Colours of buildings are RRGGBB without `#`, signs with it.
 - `look`: `text` (`\n` = new line, `""` = logo only), `fg`, `bg` (leave out for letters fixed straight to the wall), `edge`, `outline`, `round`, `layout` (`row`/`stack`), `icon` (SVG paths in a 24 box, drawn in order), `font`: sans light black condensed impact serif italic script slab round. `brand` borrows another entry's look.
 - `mt`: 0 stone, 1 brick, 2 glass, 3 concrete, 4 plaster, 5 panel. `use`: home civic hotel office retail.
-- `awn` on a building: `flat` (long flat canopy over the pavement), `cloth` or `none`. Surveyed `c` and `mt` also repaint old-town shopfronts.
+- `awn` on a building: `flat` (long flat canopy over the pavement), `cloth` (awnings over the windows; the default on a surveyed building is no awnings) or `none`. Shops lower than 8.2 m are drawn with one storey; `lv` says otherwise (`1` = one storey at any height). Surveyed `c` and `mt` also repaint old-town shopfronts.
 - `brick`: `[["First Street", 26.6447, -81.8690, 60]]` paves the stretches of that street whose middle lies within the reach in metres.
 - `trim` on a building: colour of the band above the shop windows and of its awnings.
 - `drop`: `[[lat, lon]]` removes a mapped building that is gone, or that is really an open fuel canopy (then add it under `canopies`).

@@ -1,0 +1,653 @@
+{
+ "zip": "33928",
+ "checked": "2026-12-23",
+ "gone": [],
+ "shops": [
+  {
+   "n": "Publix",
+   "at": [
+    26.430109,
+    -81.808105
+   ],
+   "w": 11,
+   "h": 2.4
+  },
+  {
+   "n": "Publix Liquors",
+   "at": [
+    26.430534,
+    -81.807818
+   ],
+   "was": "Chris's Hallmark",
+   "w": 8,
+   "h": 1.1
+  },
+  {
+   "n": "The UPS Store",
+   "at": [
+    26.429639,
+    -81.808446
+   ],
+   "w": 6,
+   "h": 1,
+   "look": {
+    "text": "The UPS Store",
+    "fg": "#5B3A1E",
+    "font": "sans",
+    "brand": "UPS"
+   }
+  },
+  {
+   "n": "Rosati's Pizza",
+   "at": [
+    26.429549,
+    -81.808799
+   ],
+   "w": 6,
+   "h": 1.1
+  },
+  {
+   "n": "Yummy Yummy Asian Kitchen",
+   "at": [
+    26.429554,
+    -81.808599
+   ],
+   "w": 7,
+   "h": 1.1
+  },
+  {
+   "n": "TD Bank",
+   "at": [
+    26.430702,
+    -81.81009
+   ],
+   "w": 4.5,
+   "h": 1.0,
+   "y": 3.75
+  },
+  {
+   "n": "Wells Fargo",
+   "at": [
+    26.43087,
+    -81.809319
+   ],
+   "w": 5,
+   "h": 1.3,
+   "y": 4.05
+  },
+  {
+   "n": "Fifth Third Bank",
+   "at": [
+    26.430203,
+    -81.810121
+   ],
+   "w": 6,
+   "h": 1.2,
+   "y": 3.65
+  },
+  {
+   "n": "Chase",
+   "at": [
+    26.429432,
+    -81.810127
+   ],
+   "w": 6,
+   "h": 1.2,
+   "y": 4.65
+  },
+  {
+   "n": "Wendy's",
+   "at": [
+    26.428903,
+    -81.810275
+   ],
+   "w": 6,
+   "h": 2
+  },
+  {
+   "n": "Walmart",
+   "at": [
+    26.450845,
+    -81.817383
+   ],
+   "w": 14,
+   "h": 3
+  },
+  {
+   "n": "ALDI",
+   "at": [
+    26.451555,
+    -81.819713
+   ],
+   "was": "Aldi",
+   "w": 5,
+   "h": 3
+  },
+  {
+   "n": "Sprouts Farmers Market",
+   "at": [
+    26.448517,
+    -81.818695
+   ],
+   "w": 12,
+   "h": 2.4
+  },
+  {
+   "n": "Sprouts Farmers Market",
+   "at": [
+    26.448849,
+    -81.818876
+   ],
+   "w": 10,
+   "h": 1.8
+  },
+  {
+   "n": "MD Now Urgent Care",
+   "at": [
+    26.448781,
+    -81.817625
+   ],
+   "w": 7,
+   "h": 1.3,
+   "y": 4.35
+  },
+  {
+   "n": "Verizon",
+   "at": [
+    26.447452,
+    -81.81807
+   ],
+   "w": 6,
+   "h": 1.3
+  },
+  {
+   "n": "Starbucks",
+   "at": [
+    26.447271,
+    -81.817836
+   ],
+   "w": 5,
+   "h": 1.4
+  },
+  {
+   "n": "Texas Roadhouse",
+   "at": [
+    26.446945,
+    -81.817632
+   ],
+   "w": 8,
+   "h": 2
+  },
+  {
+   "n": "Nothing Bundt Cakes",
+   "at": [
+    26.450028,
+    -81.819956
+   ],
+   "w": 6,
+   "h": 1.2
+  },
+  {
+   "n": "The King of Vape and Smoke Shop",
+   "at": [
+    26.44992,
+    -81.81987
+   ],
+   "w": 6,
+   "h": 1.1
+  },
+  {
+   "n": "Metro by T-Mobile",
+   "at": [
+    26.449608,
+    -81.819588
+   ],
+   "w": 6,
+   "h": 1.2
+  },
+  {
+   "n": "9 Thai Sushi",
+   "at": [
+    26.449432,
+    -81.81945
+   ],
+   "w": 5,
+   "h": 1.1
+  },
+  {
+   "n": "Rusty's Raw Bar and Grill",
+   "at": [
+    26.447591,
+    -81.816292
+   ],
+   "w": 8,
+   "h": 1.6
+  },
+  {
+   "n": "PharmacyGo",
+   "at": [
+    26.448291,
+    -81.816482
+   ],
+   "w": 6,
+   "h": 1.1
+  },
+  {
+   "n": "Estero Bicycle Cafe",
+   "at": [
+    26.448618,
+    -81.816225
+   ],
+   "w": 6,
+   "h": 1.1
+  },
+  {
+   "n": "Pezzo Pizza + Bar",
+   "at": [
+    26.448151,
+    -81.816356
+   ],
+   "w": 6,
+   "h": 1.1
+  },
+  {
+   "n": "Tire Choice",
+   "at": [
+    26.443301,
+    -81.811097
+   ],
+   "w": 8,
+   "h": 1.3,
+   "y": 4.05
+  },
+  {
+   "n": "41 Bagels",
+   "at": [
+    26.442606,
+    -81.810579
+   ],
+   "w": 5,
+   "h": 1.1
+  },
+  {
+   "n": "Best Budz Smoke Shop",
+   "at": [
+    26.4429,
+    -81.810628
+   ],
+   "w": 6,
+   "h": 1
+  },
+  {
+   "n": "Reform Pilates",
+   "at": [
+    26.443301,
+    -81.810464
+   ],
+   "w": 6,
+   "h": 1
+  }
+ ],
+ "pylons": [
+  {
+   "at": [
+    26.42887,
+    -81.81047
+   ],
+   "a": 185,
+   "names": [
+    "Wendy's"
+   ],
+   "w": 2.2,
+   "h": 3.6,
+   "lift": 2.4,
+   "c": "#8E1B1F"
+  },
+  {
+   "at": [
+    26.4514,
+    -81.81985
+   ],
+   "a": 235,
+   "names": [
+    "ALDI"
+   ],
+   "w": 2.6,
+   "h": 2.6,
+   "lift": 0.7,
+   "c": "#D8CDBB"
+  },
+  {
+   "at": [
+    26.43112,
+    -81.8075
+   ],
+   "a": 265,
+   "names": [
+    "Marathon"
+   ],
+   "w": 2,
+   "h": 2,
+   "lift": 3.4,
+   "c": "#ffffff"
+  }
+ ],
+ "canopies": [
+  {
+   "at": [
+    26.42818,
+    -81.8104
+   ],
+   "a": 262,
+   "w": 36,
+   "d": 10,
+   "h": 5,
+   "c": "#f4f4f2",
+   "stripe": "#1F4FA3",
+   "brand": "Marathon"
+  },
+  {
+   "at": [
+    26.430907,
+    -81.80739
+   ],
+   "a": 90,
+   "w": 19,
+   "d": 9.5,
+   "h": 5,
+   "c": "#f4f4f2",
+   "stripe": "#1F4FA3",
+   "brand": "Marathon"
+  }
+ ],
+ "buildings": [
+  {
+   "at": [
+    26.429996,
+    -81.808147
+   ],
+   "c": "E6DDCB",
+   "rc": "A5614B",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.430713,
+    -81.809905
+   ],
+   "c": "DAD9D2",
+   "rc": "A9ACAE",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.430752,
+    -81.80933
+   ],
+   "c": "E2D8C4",
+   "rc": "A5614B",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.430208,
+    -81.809968
+   ],
+   "c": "B07A5E",
+   "rc": "9A5540",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.429451,
+    -81.809955
+   ],
+   "c": "9C5E48",
+   "rc": "8A4C3C",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.428889,
+    -81.810101
+   ],
+   "c": "4A3D38",
+   "rc": "55504C",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.448781,
+    -81.81906
+   ],
+   "c": "EAE6DC",
+   "rc": "C9C5BC",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.451852,
+    -81.819578
+   ],
+   "c": "E0D2BC",
+   "rc": "C4C0B8",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.449893,
+    -81.820128
+   ],
+   "c": "D98A66",
+   "rc": "B4553C",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.449433,
+    -81.819995
+   ],
+   "c": "D98A66",
+   "rc": "B4553C",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.447271,
+    -81.817988
+   ],
+   "c": "E2D3B8",
+   "rc": "A5614B",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.448165,
+    -81.816079
+   ],
+   "c": "D9DADA",
+   "rc": "8E9498",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.443363,
+    -81.810975
+   ],
+   "c": "D9C49C",
+   "rc": "A85A3C",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.442667,
+    -81.810493
+   ],
+   "c": "E4DCC4",
+   "rc": "B07A58",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.443318,
+    -81.810319
+   ],
+   "c": "E4DCC4",
+   "rc": "B07A58",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.430859,
+    -81.807139
+   ],
+   "c": "E2D6C0",
+   "rc": "A85A3C",
+   "mt": 4,
+   "use": "retail"
+  }
+ ],
+ "drop": [
+  [
+   26.430903,
+   -81.807394
+  ]
+ ],
+ "brands": {
+  "Publix Liquors": {
+   "text": "Publix Liquors",
+   "fg": "#3F7F3F",
+   "font": "sans"
+  },
+  "Rosati's Pizza": {
+   "text": "Rosati's\nPIZZA",
+   "fg": "#ffffff",
+   "bg": "#B4232A",
+   "font": "script"
+  },
+  "Yummy Yummy Asian Kitchen": {
+   "text": "YUMMY YUMMY\nASIAN KITCHEN",
+   "fg": "#C8202F",
+   "font": "round"
+  },
+  "TD Bank": {
+   "text": "TD",
+   "fg": "#ffffff",
+   "bg": "#2E8B3D",
+   "font": "black",
+   "round": 4
+  },
+  "Fifth Third Bank": {
+   "text": "FIFTH THIRD BANK",
+   "fg": "#ffffff",
+   "bg": "#1F3F8F",
+   "font": "serif"
+  },
+  "Sprouts Farmers Market": {
+   "text": "SPROUTS\nFARMERS MARKET",
+   "fg": "#ffffff",
+   "bg": "#2F7A3B",
+   "font": "condensed",
+   "round": 6
+  },
+  "MD Now Urgent Care": {
+   "text": "MD NOW\nURGENT CARE",
+   "fg": "#ffffff",
+   "bg": "#0E5FA8",
+   "font": "sans"
+  },
+  "Texas Roadhouse": {
+   "text": "TEXAS\nROADHOUSE",
+   "fg": "#F6D13B",
+   "bg": "#1D5B36",
+   "font": "slab",
+   "edge": "#C8202F"
+  },
+  "Nothing Bundt Cakes": {
+   "text": "nothing bundt cakes",
+   "fg": "#5B2D6E",
+   "font": "round"
+  },
+  "The King of Vape and Smoke Shop": {
+   "text": "KING OF VAPE\nSMOKE SHOP",
+   "fg": "#ffffff",
+   "bg": "#1d1d1f",
+   "font": "black"
+  },
+  "Metro by T-Mobile": {
+   "text": "metro\nby T-Mobile",
+   "fg": "#ffffff",
+   "bg": "#5B2C86",
+   "font": "round"
+  },
+  "9 Thai Sushi": {
+   "text": "9 THAI SUSHI",
+   "fg": "#ffffff",
+   "bg": "#B4232A",
+   "font": "sans"
+  },
+  "Rusty's Raw Bar and Grill": {
+   "text": "RUSTY'S\nRAW BAR & GRILL",
+   "fg": "#ffffff",
+   "bg": "#17365C",
+   "font": "slab"
+  },
+  "PharmacyGo": {
+   "text": "PharmacyGo",
+   "fg": "#1C7A5B",
+   "bg": "#ffffff",
+   "font": "sans"
+  },
+  "Estero Bicycle Cafe": {
+   "text": "ESTERO BICYCLE CAFE",
+   "fg": "#2B3A44",
+   "bg": "#ffffff",
+   "font": "condensed"
+  },
+  "Pezzo Pizza + Bar": {
+   "text": "PEZZO\nPIZZA + BAR",
+   "fg": "#ffffff",
+   "bg": "#3a3a3a",
+   "font": "slab"
+  },
+  "Tire Choice": {
+   "text": "TIRE CHOICE",
+   "fg": "#ffffff",
+   "bg": "#1F4FA3",
+   "font": "italic"
+  },
+  "41 Bagels": {
+   "text": "41 BAGELS",
+   "fg": "#7a3e1d",
+   "bg": "#ffffff",
+   "font": "slab"
+  },
+  "Best Budz Smoke Shop": {
+   "text": "BEST BUDZ\nSMOKE SHOP",
+   "fg": "#ffffff",
+   "bg": "#2C6B34",
+   "font": "black"
+  },
+  "Reform Pilates": {
+   "text": "REFORM PILATES",
+   "fg": "#444444",
+   "bg": "#ffffff",
+   "font": "light"
+  }
+ }
+}
