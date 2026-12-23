@@ -17,7 +17,7 @@ import { difference } from 'polygon-clipping';
 import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
 import type { LandmarkBatch } from './landmarks/kit';
 import { buildStreetFurniture, disposeStreetFurniture, sidewalkWidthFor, type SignalController } from './streetFurniture';
-import { SurveySigns, type SignMount } from './surveySigns';
+import { SurveySigns } from './surveySigns';
 import { makeShopSignAtlas, MAX_REAL_SIGNS, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS, type ShopSignAtlas } from './shopSigns';
 import { GroundStream, getAerialGround, makeAerialMaterial, tintWater } from './aerialGround';
 import { FACADE_VERT_PARS, FACADE_VERT_MAIN, FACADE_FRAG_PARS, FACADE_FRAG_COLOR, FACADE_FRAG_NORMAL, LAMP_FRAG_PARS, lampLightChunk, hookFacadeShader } from './facadeShader';
@@ -796,7 +796,19 @@ function tintFor(style: number, base: THREE.Color, hex: string, seen = false): T
 }
 
 /** One straight wall segment of a tier, with the frame needed to hang facade details on it. */
+interface Portal { mid: number; half: number; bottom: number; top: number; depth: number }
+
+export interface SurveyWall {
+  portal?: Portal;
+  e: WallEdge; head: number; top: number; depth: number; fascia: number;
+}
+
+interface StoreFront { e: WallEdge; at: number[]; used: Set<number> }
+
 interface WallEdge {
+  fronts?: StoreFront[];
+  shades?: { start: number; end: number; depth: number }[];
+  portals?: Portal[];
   ox: number; oz: number;
   tx: number; tz: number;
   nx: number; nz: number;
@@ -934,8 +946,10 @@ function addTownFronts(w: BGeo, dw: BGeo, corners: Corner[], h: number, seed: nu
       if (h > gH + 2.4 && rand(q * 1.9 + 3) < 0.6) addWallBox(dw, e, s0, s1, gH + 0.04, gH + 0.26, 0, 0.12, trim);
       if (!detail) continue;
       const bays = Math.max(1, Math.floor(step / 4.6 + 0.5)), bw = step / bays;
-      if (look.awn === 'flat') addWallBox(dw, e, s0 + 0.15, s1 - 0.15, gH * 0.76, gH * 0.76 + 0.24, 0, 2.1, detailCtx(dark, seed + k, 4));
-      else if (look.awn !== 'none' && (look.awn === 'cloth' || rand(q * 4.7 + 1) < 0.6)) {
+      if (look.awn === 'flat') {
+        (e.shades ??= []).push({ start: s0 + 0.15, end: s1 - 0.15, depth: 2.1 });
+        addWallBox(dw, e, s0 + 0.15, s1 - 0.15, gH * 0.76, gH * 0.76 + 0.24, 0, 2.1, detailCtx(dark, seed + k, 4));
+      } else if (look.awn !== 'none' && (look.awn === 'cloth' || rand(q * 4.7 + 1) < 0.6)) {
         const cloth = detailCtx(rand(q * 5.9) < 0.7 ? dark : new THREE.Color(rand(q * 6.1) < 0.5 ? '#5d2f2a' : '#2f4a3f'), seed + k, 4);
         for (let j = 0; j < bays; j++) addAwning(dw, e, s0 + (j + 0.12) * bw, s0 + (j + 0.88) * bw, gH * 0.76, 0.75, 1.3, cloth);
       }
@@ -947,6 +961,7 @@ function addTownFronts(w: BGeo, dw: BGeo, corners: Corner[], h: number, seed: nu
 
 /** A sloped fabric awning with a hanging valance, closed sides and an underside. */
 function addAwning(w: BGeo, e: WallEdge, s0: number, s1: number, yTop: number, drop: number, proj: number, ctx: BCtx): void {
+  (e.shades ??= []).push({ start: s0, end: s1, depth: proj });
   const A = (s: number, y: number, d: number): BV => wallPoint(e, s, y, d, [s, d / proj]);
   const sl = Math.hypot(drop, proj) || 1;
   const ux = (e.nx * drop) / sl, uy = proj / sl, uz = (e.nz * drop) / sl;
@@ -1112,7 +1127,8 @@ function addRoofBox(w: BGeo, cx: number, cz: number, sx: number, sz: number, y0:
 }
 
 /** Roofing over measured wings: intersecting hipped or gabled roofs with overhanging eaves, fascia and soffit. */
-function addWingRoof(w: BGeo, wings: number[], eave: number, hipped: boolean, col: THREE.Color, kind: number, seed: number, wall: BCtx, trim: BCtx): void {
+function addWingRoof(w: BGeo, wings: number[], eave: number, hipped: boolean, col: THREE.Color, kind: number, seed: number, wall: BCtx, trim: BCtx): number {
+  let bottom = eave;
   const cos = Math.cos(wings[0]), sin = Math.sin(wings[0]);
   const over = 0.55, fascia = 0.2;
   for (let k = 1; k + 4 < wings.length; k += 5) {
@@ -1121,6 +1137,7 @@ function addWingRoof(w: BGeo, wings: number[], eave: number, hipped: boolean, co
     const turned = lz > lx, half = (turned ? lz : lx) / 2, hw = (turned ? lx : lz) / 2;
     const ux = turned ? -sin : cos, uz = turned ? cos : sin, vx = -uz, vz = ux;
     const slope = rise / hw, a = half + over, b = hw + over, y0 = eave - slope * over, y1 = eave + rise;
+    bottom = Math.min(bottom, y0 - fascia);
     const ridge = hipped ? Math.max(0, half - hw) : a;
     const at = (u: number, v: number, y: number): BV => ({ x: cx + ux * u + vx * v, y, z: cz + uz * u + vz * v, u, v: y });
     const ctx = roofCtx(col, seed, kind), l = Math.hypot(1, slope);
@@ -1135,6 +1152,7 @@ function addWingRoof(w: BGeo, wings: number[], eave: number, hipped: boolean, co
     }
     w.quad(at(-a, -b, y0 - fascia), at(a, -b, y0 - fascia), at(a, b, y0 - fascia), at(-a, b, y0 - fascia), 0, -1, 0, trim);
   }
+  return bottom;
 }
 
 /** Shingle, metal or clay tile, judged from the colour the roof has in the photograph. */
@@ -2797,10 +2815,16 @@ export class CityScene {
     for (let i = 0; i + 5 < surveyedDrives.length; i += 6) drives.set(`${Math.floor(surveyedDrives[i])},${Math.floor(surveyedDrives[i + 1])}`, surveyedDrives.slice(i, i + 6));
     const looks = new Map<number, FacadeLook>();
     const businesses = new PointGrid(24, world.raw.shops, 3);
+    const surveyWalls: SurveyWall[] = [];
+    const rememberWalls = (edges: WallEdge[], head: number, top: number, depth: number, fascia: number) => {
+      if (!world.raw.survey?.shops?.length) return;
+      for (const e of edges) if (e.len >= 2.5 && businesses.some(e.ox + e.tx * e.len / 2, e.oz + e.tz * e.len / 2, e.len / 2 + 25))
+        surveyWalls.push({ e, head, top, depth, fascia });
+    };
     const shopWalls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[] = [];
     // Shopping-centre buildings: fronts are the walls with car parks before them.
     const bays = this.surveyed && world.raw.bays?.length ? new PointGrid(30, world.raw.bays, 3) : null;
-    const stores: { pts: number[]; fronts: { e: WallEdge; at: number[]; used: Set<number> }[]; top: number; dw: BGeo; seed: number }[] = [];
+    const stores: { pts: number[]; fronts: StoreFront[]; top: number; dw: BGeo; seed: number }[] = [];
     const buildStore = (w: BGeo, dw: BGeo, b: typeof world.buildings[number], corners: Corner[], h: number, wall: THREE.Color, seed: number): WallEdge[] => {
       const big = b.area > 4200, gH = Math.min(4.3, h * 0.66), wind = windingOf(corners);
       const lens = corners.map((a, i) => {
@@ -2815,7 +2839,7 @@ export class CityScene {
         return { len, near: street || len > 9 && bays!.some(x + nx * out * 27, z + nz * out * 27, 13) };
       });
       const most = Math.max(...lens.map((l) => (l.near ? l.len : 0)), 0);
-      const fronts: { e: WallEdge; at: number[]; used: Set<number> }[] = [];
+      const fronts: StoreFront[] = [];
       const PAINT = ['#bfa78c', '#ac917a', '#cdbfa6', '#a2a698', '#a48a7e', '#d8d2c6', '#9ea7a8', '#c2b193'];
       const isFront = lens.map((l) => l.near && l.len > most * (big ? 0.55 : 0.3));
       const walls = addWallTier(w, corners, 0, h, wall, seed, FACADE_STYLES.STUCCO, gH, 3.2, 2.9, isFront.map((f) => (f ? (big ? 4 : 3) : 5)));
@@ -2838,13 +2862,20 @@ export class CityScene {
           addWallBox(dw, e, mid - half, mid + half, y, top, -0.6, d, paint);
           addWallBox(dw, e, mid - half - 0.25, mid + half + 0.25, top, top + 0.35, -0.8, d + 0.25, trim);
           addWallBox(dw, e, mid - half, mid + half, y, y + 0.22, 0, d + 0.08, trim);
+          (e.portals ??= []).push({ mid, half, bottom: y + 0.22, top, depth: d });
           at.push(mid);
           // Flat canopy over the pavement between the entrances.
-          if (!big && k + 1 < n) addWallBox(dw, e, mid + half + 0.1, mid + step - half - 0.1, gH * 0.8, gH * 0.8 + 0.28, 0, 2.1, detailCtx(C('#6b6256'), seed, 3));
+          if (!big && k + 1 < n) {
+            (e.shades ??= []).push({ start: mid + half + 0.1, end: mid + step - half - 0.1, depth: 2.1 });
+            addWallBox(dw, e, mid + half + 0.1, mid + step - half - 0.1, gH * 0.8, gH * 0.8 + 0.28, 0, 2.1, detailCtx(C('#6b6256'), seed, 3));
+          }
         }
         fronts.push({ e, at, used: new Set() });
       });
-      if (fronts.length) stores.push({ pts: b.pts, fronts, top: h, dw, seed });
+      if (fronts.length) {
+        stores.push({ pts: b.pts, fronts, top: h, dw, seed });
+        for (const e of walls) e.fronts = fronts;
+      }
       return walls;
     };
     const townName = TOWN_STREETS[world.raw.id], town: number[] = [];
@@ -2916,6 +2947,10 @@ export class CityScene {
               addWallBox(dw, e, 0.02, e.len - 0.02, signY0, 0.915 * gH, 0.02, 0.12, fasciaCtx,
                 // A checked building carries only its surveyed signs: plain band, no invented names.
                 look.checked ? detailCtx(look.checked.trim ? mappedColour(look.checked.trim) : wallCol.clone().multiplyScalar(0.94), seed, 4) : wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
+              if (look.checked?.awn === 'flat') {
+                (e.shades ??= []).push({ start: 0.1, end: e.len - 0.1, depth: 2.1 });
+                addWallBox(dw, e, 0.1, e.len - 0.1, gH * 0.715 - 0.24, gH * 0.715, 0, 2.1, fasciaCtx);
+              }
               const k0 = Math.ceil((e.u0 + 0.2) / cellW + qSeed * 0.37), k1 = Math.floor((e.u0 + e.len - 0.2) / cellW + qSeed * 0.37);
               for (let k = k0; k <= k1; k++) {
                 if (look.checked ? look.checked.awn !== 'cloth' : rand(seed * 3.3 + k * 17.7 + 0.5) > 0.42) continue;
@@ -2971,9 +3006,10 @@ export class CityScene {
         const q = corners[(i + 1) % n];
         return townSpots.some(p[0], p[1], 24) || townSpots.some((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 24);
       });
-      const isTown = onTown && !b.outlineOnly && !b.look.i?.length && (oldTown || !b.look.w) && b.h > 4.5 && b.h < 17 && b.area > (oldTown ? 90 : 260) && b.area < 9000
+      const skirt = !b.look.w && !b.look.i?.length && !b.look.r && (b.look.lv === 1 || !b.look.lv && b.h < 8.2) ? b.look.mansard : undefined;
+      const isTown = !skirt && onTown && !b.outlineOnly && !b.look.i?.length && (oldTown || !b.look.w) && b.h > 4.5 && b.h < 17 && b.area > (oldTown ? 90 : 260) && b.area < 9000
         && (!b.look.use || b.look.use === 'retail' || oldTown && b.look.use === 'home');
-      const store = !isTown && !!bays && !b.look.i?.length && !b.look.w && !b.outlineOnly && b.h > 3.4 && b.h < 15.5
+      const store = !skirt && !isTown && !!bays && !b.look.i?.length && !b.look.w && !b.outlineOnly && b.h > 3.4 && b.h < 15.5
         && (b.look.use === 'retail' ? b.area > 260 : !b.look.use && b.area > 1700)
         && bays.some(b.cx, b.cy, 38 + Math.sqrt(b.area) * 0.6);
       // Flats and hotels on this coast put a balcony on every unit.
@@ -3029,13 +3065,13 @@ export class CityScene {
       const sd = styleDefs[style] || styleDefs[FACADE_STYLES.STUCCO];
       // Treat mapped ground-floor businesses as evidence of mixed use, even in apartment blocks.
       const lobby = use === 'hotel' || use === 'office';
-      const publicFront = oldTown && onTown || use === 'retail' || use === 'hotel' || use === 'office' ||
+      const publicFront = !!skirt || oldTown && onTown || use === 'retail' || use === 'hotel' || use === 'office' ||
         (use !== 'civic' && (businesses.some((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2,
           Math.hypot(bw, bd) / 2, (x, z) => pointInPoly(x, z, b.pts)) ||
           // In the surveyed suburbs an untagged small building is a house.
           (!use && !(this.surveyed && b.area < 620 && h < 9) && (style === FACADE_STYLES.GLASS || r3 < .25))));
       // Shops along these roads have one tall storey: a sign band over the windows, no flats above.
-      const single = publicFront && !condo && !(oldTown && onTown) && (lv === 1 || this.surveyed && !lv && h < 8.2 && (!use || use === 'retail'));
+      const single = !!skirt || publicFront && !condo && !(oldTown && onTown) && (lv === 1 || this.surveyed && !lv && h < 8.2 && (!use || use === 'retail'));
       const gH = single ? clamp(h * 0.7, 2.6, 4.2) : !condo && publicFront ? (h < 7.2 ? Math.max(2.6, h * 0.5) : 3.9 + r2 * .55) : 0;
       const upper = lv ? lv - Number(gH > 0) : 0;
       const measured = upper > 0 ? (h - gH) / upper : 0;
@@ -3053,7 +3089,7 @@ export class CityScene {
       const metalHex = arch.roofs.metal[Math.floor(r3 * arch.roofs.metal.length) % arch.roofs.metal.length];
       const slateHex = arch.roofs.slate[Math.floor(r1 * arch.roofs.slate.length) % arch.roofs.slate.length];
 
-      const guess = roofShape === undefined && !courtyards.length;
+      const guess = !skirt && roofShape === undefined && !courtyards.length;
       const wingRoof = this.surveyed && b.look.w && !courtyards.length ? b.look.w : null;
       const mappedRoof = !wingRoof && roofShape !== undefined && roofShape !== 'flat' && !courtyards.length;
       const hasMansard = guess && style === FACADE_STYLES.STONE && h > 8.5 && h < 34 && r2 < arch.mansard;
@@ -3064,6 +3100,7 @@ export class CityScene {
       const isTower = !parts.length && (h >= 48 && style !== FACADE_STYLES.STONE || (isAccent && h >= 44));
       const isGlass = style === FACADE_STYLES.GLASS;
 
+      let signTop = h - 0.35, signHead = gH * 0.76;
       let tierTopY = 0;
       let topCorners: Corner[] = corners;
       let finalStyle = style;
@@ -3098,9 +3135,11 @@ export class CityScene {
           return false;
         }, this.detail !== 'low', b.look);
         baseEdges = t.walls;
+        signHead = t.gH * 0.76;
         for (const e of t.fronts) shopWalls.push({ e, gH: t.gH, dw, seed, taken: [] });
         tierTopY = h;
       } else if (store) {
+        signHead = Math.min(4.3, h * 0.66) * 0.96;
         baseEdges = buildStore(w, dw, b, corners, h, wallCol, seed);
         tierTopY = h;
       } else if (condo) {
@@ -3110,7 +3149,8 @@ export class CityScene {
         const front = baseEdges.reduce((p, q) => (q.len > p.len ? q : p));
         for (const e of baseEdges) if (e.len >= 6 && Math.abs(e.tx * front.tx + e.tz * front.tz) > 0.94) addBalconies(dw, e, eave, floor, seed, wallCol, r2 < 0.55, r3 < 0.35);
         const roof = b.look.rc ? mappedColour(b.look.rc) : C(tileHex);
-        if (wingRoof) addWingRoof(w, wingRoof, eave, roofShape !== 'gabled', roof, roofingFor(roof), seed, wallCtx(wallCol, seed, FACADE_STYLES.STUCCO, 0, floor, CONDO_UNIT), detailCtx(C('#e9e6de'), seed, 4));
+        signTop = eave - 0.3;
+        if (wingRoof) signTop = addWingRoof(w, wingRoof, eave, roofShape !== 'gabled', roof, roofingFor(roof), seed, wallCtx(wallCol, seed, FACADE_STYLES.STUCCO, 0, floor, CONDO_UNIT), detailCtx(C('#e9e6de'), seed, 4));
         else if (mappedRoof) addMappedRoof(w, corners, eave, h, roofShape, roof, wallCtx(wallCol, seed, FACADE_STYLES.STUCCO, 0, floor, CONDO_UNIT), seed, b.look);
         else addCornice(dw, corners, h, 0.24, 0.26, wallCol.clone().multiplyScalar(1.07), seed, 0);
         tierTopY = h;
@@ -3121,10 +3161,11 @@ export class CityScene {
           ? addWallTier(w, corners, 0, eave, wallCol, seed, FACADE_STYLES.STUCCO, 0, eave / Math.max(1, Math.round(eave / 3)), 3.9, 2)
           : addWallTier(w, corners, 0, eave, wallCol, seed, style, gH, fH, bay, lobby);
         if (house && b.area > 85 && this.detail !== 'low') this.addHouseFront(dw, baseEdges, eave, seed, wallCol, roof, drives);
-        addWingRoof(w, wingRoof, eave, roofShape !== 'gabled', roof, roofingFor(roof), seed, wallCtx(wallCol, seed, style, 0, fH, bay), detailCtx(C('#e9e6de'), seed, 4));
+        signTop = addWingRoof(w, wingRoof, eave, roofShape !== 'gabled', roof, roofingFor(roof), seed, wallCtx(wallCol, seed, style, 0, fH, bay), detailCtx(C('#e9e6de'), seed, 4));
         tierTopY = h;
       } else if (mappedRoof) {
         const rise = clamp(b.look.rh ?? Math.min(minDim * 0.32, h * 0.35), 0.6, h * 0.7);
+        signTop = h - rise - 0.2;
         baseEdges = addWallTier(w, corners, 0, h - rise, wallCol, seed, style, gH, fH, bay, lobby);
         addCornice(dw, corners, h - rise, 0.16, 0.2, wallCol.clone().multiplyScalar(1.05), seed, 0);
         addMappedRoof(w, corners, h - rise, h, roofShape, b.look.rc ? mappedColour(b.look.rc) : C(slateHex), wallCtx(wallCol, seed, style, gH, fH, bay), seed, b.look);
@@ -3196,6 +3237,12 @@ export class CityScene {
       }
 
       // Roof cap + rooftop life.
+      // The metal skirt takes the place of the parapet around a flat deck.
+      if (skirt) {
+        const rise = clamp(h * 0.22, 0.85, 1.6);
+        topCorners = addHipRoof(w, corners, h, h + rise, Math.min(0.85, minDim * 0.15), mappedColour(skirt), seed, 1);
+        tierTopY = h + rise;
+      }
       const topY = tierTopY;
       const topIsFlat = store || isTown || !(wingRoof || mappedRoof || hasMansard || hasTileRoof || hasMetalRoof || hasSlateRoof);
       const flatCol = b.look.rc ? mappedColour(b.look.rc) : C(flatRoofHex);
@@ -3204,11 +3251,13 @@ export class CityScene {
         // Real flat roofs are ringed by a parapet; the deck sits a little below the coping.
         const modern = isGlass || style === FACADE_STYLES.RIBBON || style === FACADE_STYLES.TILE;
         addRoofCap(w, topCorners, topY, flatCol, seed, 0, courtyards);
-        if (!isTown) addParapet(dw, topCorners, topY, modern ? 1.3 + r2 * 0.5 : 0.75 + r3 * 0.6, 0.32, wallCol.clone().multiplyScalar(0.97), seed);
+        if (!isTown && !skirt) addParapet(dw, topCorners, topY, modern ? 1.3 + r2 * 0.5 : 0.75 + r3 * 0.6, 0.32, wallCol.clone().multiplyScalar(0.97), seed);
       }
 
       wrapLed(baseEdges, cx, cz, h, seed);
       if (!store && !condo && !isTown) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby, checked: b.look.seen ? b.look : undefined }, h, { r2, r3 });
+
+      rememberWalls(baseEdges, signHead, signTop, condo ? 1.8 : 0.2, wingRoof ? 0.65 : 0.35);
 
       // Mechanical plant / penthouses / antennas / water tanks / landmark crowns.
       const [tcx, tcz] = centroidOf(topCorners);
@@ -3356,11 +3405,12 @@ export class CityScene {
         }
       }
       if (base < 1 && !slim) {
+        rememberWalls(edges, gH * 0.76, eaves - 0.3, 0.2, 0.35);
         wrapLed(edges, cx, cz, p.h, wallSeed);
         dressStreet(dw, edges, { seed: wallSeed, style, wallCol, gH, fH, bay, lobby: parent?.lobby ?? false }, p.h, { r2, r3 });
       }
     });
-    this.hangRealSigns(shopWalls, stores);
+    this.hangRealSigns(shopWalls, stores, surveyWalls);
     if (this.surveySigns) { this.surveySigns.finish(); this.group.add(this.surveySigns.group); }
 
     const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.65 });
@@ -3400,31 +3450,42 @@ export class CityScene {
   }
 
   /** A surveyed sign goes on the wall nearest to the point the survey gives, whatever stands behind it. */
-  private mountOnNearestWall(shop: NonNullable<StreetSurvey['shops']>[number], x: number, z: number): void {
-    let best = 25, m: SignMount | null = null;
-    for (const b of this.world.raw.buildings) {
-      const p = b.p, n = p.length;
-      if (n < 6 || Math.abs(p[0] - x) > 600 || Math.abs(p[1] - z) > 600) continue;
-      const turn = polyAreaSigned(p) >= 0 ? 1 : -1;
-      for (let i = 0; i < n; i += 2) {
-        const ax = p[i], az = p[i + 1], dx = p[(i + 2) % n] - ax, dz = p[(i + 3) % n] - az, len = Math.hypot(dx, dz);
-        if (len < 2.5) continue;
-        const tx = dx / len, tz = dz / len, s = clamp((x - ax) * tx + (z - az) * tz, Math.min(len / 2, 2), Math.max(len / 2, len - 2));
-        const d = Math.hypot(ax + tx * s - x, az + tz * s - z);
-        if (d >= best) continue;
-        best = d;
-        const h = b.h ?? 5.5, out = (b.use === 'hotel' || b.use === 'home') && h > 8.5 ? 1.8 : 0; // clear of the balconies
-        m = { x: ax + tx * s + tz * turn * out, y: h > 7.5 ? Math.min(h - 1.6, 6.4) : h * 0.74, z: az + tz * s - tx * turn * out, tx, tz, nx: tz * turn, nz: -tx * turn, maxW: Math.max(2, Math.min(len - 0.6, 2 * Math.min(s, len - s) + 1)), maxH: Math.max(0.8, h * 0.3) };
+  private mountOnNearestWall(shop: NonNullable<StreetSurvey['shops']>[number], x: number, z: number, walls: SurveyWall[]): void {
+    let best = 25, pick: SurveyWall | undefined, at = 0;
+    for (const wall of walls) {
+      const { e } = wall;
+      const s = clamp((x - e.ox) * e.tx + (z - e.oz) * e.tz, 0, e.len);
+      const d = Math.hypot(x - e.ox - e.tx * s, z - e.oz - e.tz * s);
+      if (d < best) { best = d; pick = wall; at = s; }
+    }
+    if (!pick) { console.warn(`Survey: no wall for ${shop.n}`); return; }
+    // A recessed stretch can share a frontage with a projecting entrance on the next edge.
+    const { e } = pick;
+    let entrance: StoreFront | undefined, index = 0;
+    best = Infinity;
+    for (const f of e.fronts ?? []) {
+      if (f.e.nx * e.nx + f.e.nz * e.nz < 0.9) continue;
+      for (const [k, mid] of f.at.entries()) {
+        const portal = f.e.portals![k];
+        const d = Math.hypot(f.e.ox + f.e.tx * mid - x, f.e.oz + f.e.tz * mid - z);
+        // Keep signs between entrances in place. Allow a wider search on a big store's recessed side.
+        if (f.e === e ? Math.abs(mid - at) > portal.half + (shop.w ?? 14) / 2 : e.portals || portal.depth < 2 || d > 30) continue;
+        if (!f.used.has(k) && d < best) { best = d; entrance = f; index = k; }
       }
     }
-    if (m) this.surveySigns!.mount(shop, m); else console.warn(`Survey: no wall for ${shop.n}`);
+    if (entrance) {
+      entrance.used.add(index);
+      this.surveySigns!.mount(shop, { ...pick, e: entrance.e, at: entrance.at[index], portal: entrance.e.portals![index] });
+    } else this.surveySigns!.mount(shop, { ...pick, at });
   }
 
   /** Hang each mapped business's own sign on the street wall it stands behind. */
-  private hangRealSigns(walls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[], stores: { pts: number[]; fronts: { e: WallEdge; at: number[]; used: Set<number> }[]; top: number; dw: BGeo; seed: number }[]): void {
+  private hangRealSigns(walls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[], stores: { pts: number[]; fronts: StoreFront[]; top: number; dw: BGeo; seed: number }[], surveyWalls: SurveyWall[]): void {
     const { shops = [], shopNames = [] } = this.world.raw;
     const survey = this.world.raw.survey, checked = new Map((survey?.shops ?? []).map((q) => [q.i, q]));
     if (survey) this.surveySigns = new SurveySigns(this.world, survey);
+    // Reserve surveyed entrances before assigning any generated placards.
+    for (const [i, shop] of checked) if (i != null) this.mountOnNearestWall(shop, shops[i], shops[i + 1], surveyWalls);
     if (!shops.length || !this.realSigns.size) return;
     const CELL = 24, grid = new Map<string, number[]>();
     walls.forEach(({ e }, i) => {
@@ -3438,7 +3499,7 @@ export class CityScene {
     });
     for (let i = 0; i + 2 < shops.length; i += 3) {
       const x = shops[i], z = shops[i + 1], uv = this.realSigns.get(shopNames[shops[i + 2]]), own = checked.get(i);
-      if (!uv && !own) continue;
+      if (own || !uv) continue;
       const store = stores.find((s) => pointInPoly(x, z, s.pts));
       if (store) {
         // Over the nearest free entrance of the shop's own building.
@@ -3447,18 +3508,11 @@ export class CityScene {
           const d = Math.hypot(f.e.ox + f.e.tx * s - x, f.e.oz + f.e.tz * s - z);
           if (!f.used.has(k) && d < best) { best = d; pick = { f, k }; }
         });
-        if (!pick && own) { this.mountOnNearestWall(own, x, z); continue; }
         if (!pick) continue;
         const { f, k } = pick as { f: typeof store.fronts[number]; k: number }, e = f.e, d = store.fronts[0].at.length && polyAreaSigned(store.pts) ? (Math.abs(polyAreaSigned(store.pts)) > 4200 ? 2.6 : 1.5) + 0.03 : 1.53;
         f.used.add(k);
         const gH = Math.min(4.3, store.top * 0.66), w = d > 2 ? 11 : 7.4, hh = w / 6, y0 = (gH + store.top + 0.6) / 2 - hh / 2 + 0.2;
         const face = (s: number, y: number, u: number, v: number) => wallPoint(e, s, y, d, [u, v]);
-        if (own) {
-          const at = wallPoint(e, f.at[k], y0 + hh / 2, d);
-          this.surveySigns!.mount(own, { x: at.x, y: at.y, z: at.z, tx: e.tx, tz: e.tz, nx: e.nx, nz: e.nz, maxW: Math.max(w, 9), maxH: Math.max(1.1, store.top + 0.4 - gH) });
-          continue;
-        }
-        if (!uv) continue;
         const s0 = f.at[k] - w / 2, s1 = s0 + w;
         store.dw.quad(face(s0, y0, uv[0], uv[1]), face(s1, y0, uv[2], uv[1]), face(s1, y0 + hh, uv[2], uv[3]), face(s0, y0 + hh, uv[0], uv[3]), e.nx, 0, e.nz, detailCtx(C('#ffffff'), store.seed, 2));
         continue;
@@ -3471,7 +3525,6 @@ export class CityScene {
         const d = Math.hypot(x - e.ox - e.tx * s, z - e.oz - e.tz * s);
         if (d < best) { best = d; wall = k; at = s; }
       }
-      if (own) { this.mountOnNearestWall(own, x, z); continue; }
       if (wall < 0 || !uv) continue;
       const { e, gH, dw, seed, taken } = walls[wall];
       const width = Math.min(4.6, e.len - 0.3), height = width / 6;

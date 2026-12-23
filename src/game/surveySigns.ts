@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import brandsJson from '../data/brands.json';
+import type { SurveyWall } from './city3d';
 import type { CityWorld } from './world';
 import type { SignLook, StreetSurvey } from '../types';
 
@@ -27,8 +28,6 @@ const BRAND_KEYS = new Map(Object.entries(BRANDS).map(([k, v]) => [key(k), v]));
 const CELL_W = 512, CELL_H = 256, COLS = 8, MAX_ROWS = 16;
 
 interface Cell { uv: [number, number, number, number]; aspect: number }
-export interface SignMount { x: number; y: number; z: number; tx: number; tz: number; nx: number; nz: number; maxW: number; maxH: number }
-
 export class SurveySigns {
   readonly group = new THREE.Group();
   private readonly looks = new Map<string, SignLook>();
@@ -128,13 +127,34 @@ export class SurveySigns {
   }
 
   /** Hang a surveyed shop sign on the wall the city builder picked for it. */
-  mount(shop: NonNullable<StreetSurvey['shops']>[number], m: SignMount): void {
+  mount(shop: NonNullable<StreetSurvey['shops']>[number], m: SurveyWall & { at: number }): void {
     const c = this.cell(shop.n, shop.look);
     if (!c) return;
-    let h = Math.min(shop.h ?? Math.min(m.maxH, 1.9), m.maxH * 1.6), w = h * c.aspect;
-    const limit = Math.min(shop.w ?? 14, m.maxW);
-    if (w > limit) { w = limit; h = w / c.aspect; }
-    this.quad(c, m.x + m.nx * 0.07, shop.y ?? m.y, m.z + m.nz * 0.07, m.tx, m.tz, m.nx, m.nz, w, h);
+    const { e, portal } = m;
+    let { head, top, depth } = m;
+    let h = Math.min(shop.h ?? 1.9, Math.min(shop.w ?? 14, e.len - 0.4) / c.aspect);
+    let s = THREE.MathUtils.clamp(m.at, 0.2 + h * c.aspect / 2, e.len - 0.2 - h * c.aspect / 2);
+    if (portal) {
+      s = portal.mid;
+      h = Math.min(h, (2 * portal.half - 0.4) / c.aspect);
+      head = portal.bottom; top = portal.top; depth = portal.depth;
+    }
+    const room = top - head - 0.12;
+    const fits = room >= h * 0.6;
+    h = Math.min(h, Math.max(room, h * 0.6));
+    const w = h * c.aspect;
+    const y = fits ? THREE.MathUtils.clamp(shop.y ?? Math.min((head + top) / 2, 6.4), head + h / 2 + 0.06, top - h / 2 - 0.06) : top;
+    if (!fits) depth = Math.max(depth + 0.3, m.fascia);
+    if (!portal) for (const p of e.portals ?? []) {
+      if (Math.abs(s - p.mid) < p.half + w / 2) depth = Math.max(depth, p.depth + 0.12);
+    }
+    for (const shade of e.shades ?? []) if (s + w / 2 > shade.start && s - w / 2 < shade.end) depth = Math.max(depth, shade.depth);
+    const x = e.ox + e.tx * s, z = e.oz + e.tz * s;
+    // Give lettering a solid backing where the wall runs out or an awning projects.
+    if (!fits || depth > (portal?.depth ?? m.depth)) {
+      this.block(x + e.nx * depth / 2, y - h / 2 - 0.05, z + e.nz * depth / 2, Math.atan2(e.nz, e.nx), w + 0.14, h + 0.1, depth, '#ded9cd');
+    }
+    this.quad(c, x + e.nx * (depth + 0.07), y, z + e.nz * (depth + 0.07), e.tx, e.tz, e.nx, e.nz, w, h);
   }
 
   /** Roadside signs and fuel canopies, then upload. Call once, after every mount(). */
@@ -157,14 +177,16 @@ export class SurveySigns {
     for (const p of this.survey.canopies ?? []) {
       const a = ((p.a - 90) * Math.PI) / 180, w = p.w ?? 24, d = p.d ?? 9, h = p.h ?? 5, fx = Math.cos(a), fz = Math.sin(a);
       this.block(p.x!, h, p.z!, a, w, 0.95, d, p.c ?? '#f2f2f0');
-      if (p.stripe) this.block(p.x!, h + 0.12, p.z!, a, w + 0.06, 0.34, d + 0.06, p.stripe);
+      const stripes = p.stripes?.length ? p.stripes : p.stripe ? [p.stripe] : [];
+      const band = stripes.length > 1 ? 0.72 / stripes.length : 0.34;
+      stripes.forEach((colour, i) => this.block(p.x!, h + 0.12 + (stripes.length - 1 - i) * band, p.z!, a, w + 0.06, band, d + 0.06, colour));
       const n = Math.max(2, Math.round(w / 9));
       for (let i = 0; i < n; i++) {
         const o = ((i + 0.5) / n - 0.5) * w, x = p.x! - fz * o, z = p.z! + fx * o;
         if (!this.standsClear(x, z, 0.5)) continue;
         this.block(x, 0, z, a, 0.4, h, 0.4, '#e6e6e4');
         this.block(x, 0, z, a, 1.2, 0.16, 4.6, '#b9b7b0');
-        for (const s of [-1.3, 1.3]) this.block(x + fx * s, 0.16, z + fz * s, a, 0.75, 1.75, 0.55, p.stripe ?? '#3a3d40');
+        for (const s of [-1.3, 1.3]) this.block(x + fx * s, 0.16, z + fz * s, a, 0.75, 1.75, 0.55, p.stripe ?? stripes[0] ?? '#3a3d40');
         for (const s of [-1.6, 0, 1.6]) this.world.solids.add({ x: x + fx * s, y: z + fz * s, r: 0.55, h: 2 });
       }
       const c = p.brand ? this.cell(p.brand, p.look) : null;
