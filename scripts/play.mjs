@@ -73,7 +73,7 @@ try {
         x -= hy * lane; y += hx * lane;
         let e = Math.atan2(y - c.y, x - c.x) - c.heading; e = Math.atan2(Math.sin(e), Math.cos(e));
         const want = Math.abs(e) > 0.5 ? 4.5 : Math.abs(e) > 0.2 ? 8 : 14;
-        if (v < 0.6) s.stuck++; else s.stuck = 0;
+        if (v < 0.6 && !(g.celebrateT > 0 || g.legPause > 0)) s.stuck++; else s.stuck = 0; // parked for a delivery picture is not stuck
         if (s.stuck > 60) { s.back = 22; s.stuck = 0; s.unstuck++; s.slow.push([Math.round(c.x), Math.round(c.y), g.roadInfo.name]); }
         const rev = s.back > 0; if (rev) s.back--;
         set('left', rev ? e > 0.04 : e < -0.04); set('right', rev ? e < -0.04 : e > 0.04);
