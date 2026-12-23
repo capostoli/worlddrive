@@ -26,7 +26,10 @@ One file per place, `public/data/lee/<place id>.json`, corrects what the map and
 - `trim` on a building: colour of the band above the shop windows and of its awnings.
 - `drop`: `[[lat, lon]]` removes a mapped building that is gone, or that is really an open fuel canopy (then add it under `canopies`).
 - Fuel canopies accept a single `stripe` or a nonempty `stripes` array that takes precedence. List equal bands from top to bottom. For 7-Eleven use `"stripes": ["#F58220", "#008E5A", "#E2231A"]` (orange, green, red).
+- Store building `portal` selects the entrance. Use `square` (default), `gable` for a pitched pediment, `arch` for a rounded opening or `frame` for steel and glass.
+- Building `front` overrides the shop windows. Use `glass` for full-width glazing or `cottage` for ordinary windows and a street door. One-storey flat shops under 180 m2 and small pitched shops default to `cottage`.
 - On a flat-roofed one-storey shop, `"mansard": "A83A2D"` adds a sloping metal skirt above the sign band. Use RRGGBB without `#`. The central deck stays flat.
+- Pylon `posts` makes a carved panel between two slim posts. Use `true` for the `post` colour (default brown) or supply a colour such as `"#315949"`.
 - Pylons and canopy posts that would stand in a road are left out with a warning.
 - Real logos: `simple-icons` (in node_modules, CC0 files) has many as 24-box paths. Otherwise draw a plain, recognisable shape.
 

@@ -111,6 +111,8 @@ export interface RawLook {
   trim?: string;
   /** Metal skirt above the shopfront, RRGGBB. */
   mansard?: string;
+  front?: 'glass' | 'cottage';
+  portal?: 'square' | 'gable' | 'arch' | 'frame';
   /** Measured roof wings: ridge angle, then cx, cy, length, width, rise for each overlapping rectangle. */
   w?: number[];
 }
@@ -233,11 +235,11 @@ export interface StreetSurvey {
   /** `was`: older name on the map this one replaces. y: height of the sign's centre; h, w: largest size in metres. */
   shops?: { n: string; at: [number, number]; was?: string; look?: SignLook; y?: number; h?: number; w?: number; i?: number }[];
   /** Roadside signs. `a`: direction one face looks. `lift`: height of the bottom edge; above 2 m it stands on posts. */
-  pylons?: { at: [number, number]; a: number; names: (string | { n: string; look?: SignLook })[]; w?: number; h?: number; lift?: number; c?: string; post?: string; x?: number; z?: number }[];
+  pylons?: { at: [number, number]; a: number; names: (string | { n: string; look?: SignLook })[]; w?: number; h?: number; lift?: number; c?: string; post?: string; posts?: true | string; x?: number; z?: number }[];
   /** Fuel canopies. `a`: direction the long side looks; w along it, d across. */
   canopies?: { at: [number, number]; a: number; w?: number; d?: number; h?: number; c?: string; stripe?: string; stripes?: string[]; brand?: string; look?: SignLook; x?: number; z?: number }[];
   /** Real colours, heights and materials for the building standing at a point. */
-  buildings?: ({ at: [number, number] } & Partial<Pick<RawBuilding, 'c' | 'rc' | 'mt' | 'use' | 'h' | 'lv' | 'r' | 'awn' | 'trim' | 'mansard' | 'p'>>)[];
+  buildings?: ({ at: [number, number] } & Partial<Pick<RawBuilding, 'c' | 'rc' | 'mt' | 'use' | 'h' | 'lv' | 'r' | 'awn' | 'trim' | 'mansard' | 'front' | 'portal' | 'p'>>)[];
   /** Streets really paved in brick: name, latitude, longitude, reach in metres. A stretch counts when its middle is within reach. */
   brick?: [string, number, number, number][];
   /** Mapped buildings that are not there, or are really an open canopy: a point inside each. */

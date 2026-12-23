@@ -209,7 +209,8 @@
    "h": 1.3,
    "lift": 0.8,
    "c": "#f2e8c9",
-   "post": "#f3f3ef"
+   "post": "#f3f3ef",
+   "posts": true
   },
   {
    "at": [
@@ -234,7 +235,8 @@
    "h": 1.4,
    "lift": 0.9,
    "c": "#f4f4ef",
-   "post": "#f3f3ef"
+   "post": "#f3f3ef",
+   "posts": true
   },
   {
    "at": [
@@ -259,7 +261,8 @@
    "h": 1.8,
    "lift": 0.7,
    "c": "#f6f8fa",
-   "post": "#2f5fae"
+   "post": "#2f5fae",
+   "posts": true
   },
   {
    "at": [
@@ -284,7 +287,8 @@
    "h": 1.5,
    "lift": 1,
    "c": "#2f6b55",
-   "post": "#e9ebe8"
+   "post": "#e9ebe8",
+   "posts": true
   }
  ],
  "canopies": [],

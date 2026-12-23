@@ -1306,7 +1306,8 @@
    "mt": 4,
    "trim": "C9B08F",
    "use": "retail",
-   "lv": 1
+   "lv": 1,
+   "portal": "arch"
   },
   {
    "at": [
@@ -1431,7 +1432,8 @@
    "trim": "3F5A66",
    "awn": "flat",
    "use": "retail",
-   "lv": 1
+   "lv": 1,
+   "portal": "frame"
   },
   {
    "at": [
@@ -1616,7 +1618,8 @@
    "mt": 4,
    "trim": "F0EFE8",
    "use": "retail",
-   "lv": 1
+   "lv": 1,
+   "portal": "gable"
   },
   {
    "at": [

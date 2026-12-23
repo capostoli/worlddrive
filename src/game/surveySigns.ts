@@ -162,15 +162,26 @@ export class SurveySigns {
     for (const p of this.survey.pylons ?? []) {
       if (!this.standsClear(p.x!, p.z!, 0.6)) continue;
       const a = ((p.a - 90) * Math.PI) / 180, w = p.w ?? 3, h = p.h ?? 3, lift = p.lift ?? 0.8, col = p.c ?? '#d9d4c8', fx = Math.cos(a), fz = Math.sin(a);
-      if (lift > 2) for (const s of w > 2.4 ? [-1, 1] : [0]) this.block(p.x! - fz * s * w * 0.32, 0, p.z! + fx * s * w * 0.32, a, 0.32, lift, 0.32, p.post ?? '#8b8d8e');
+      const depth = p.posts ? 0.14 : 0.45;
+      if (p.posts) {
+        const wood = p.posts === true ? p.post ?? '#76533b' : p.posts, size = Math.min(0.2, w * 0.08);
+        for (const side of [-1, 1]) {
+          const x = p.x! - fz * side * (w + size) / 2, z = p.z! + fx * side * (w + size) / 2;
+          this.block(x, 0, z, a, size, lift + h + 0.12, size, wood);
+          this.block(x, lift + h + 0.12, z, a, size + 0.06, 0.06, size + 0.06, wood);
+        }
+        // Raised moulding around the recessed lettering on both faces.
+        for (const y of [lift, lift + h - 0.07]) this.block(p.x!, y, p.z!, a, w, 0.07, depth + 0.06, wood);
+      } else if (lift > 2) for (const s of w > 2.4 ? [-1, 1] : [0]) this.block(p.x! - fz * s * w * 0.32, 0, p.z! + fx * s * w * 0.32, a, 0.32, lift, 0.32, p.post ?? '#8b8d8e');
       else this.block(p.x!, 0, p.z!, a, w * 0.92, lift, 0.5, p.post ?? col);
-      this.block(p.x!, lift, p.z!, a, w, h, 0.45, col);
+      const lip = p.posts ? 0.07 : 0;
+      this.block(p.x!, lift + lip, p.z!, a, w, h - 2 * lip, depth, col);
       const row = (h - 0.2) / p.names.length;
       p.names.forEach((n, i) => {
         const c = this.cell(typeof n === 'string' ? n : n.n, typeof n === 'string' ? undefined : n.look);
         if (!c) return;
         const hh = Math.min(row * 0.88, (w - 0.24) / c.aspect), y = lift + h - 0.1 - row * (i + 0.5);
-        for (const s of [1, -1]) this.quad(c, p.x! + fx * 0.24 * s, y, p.z! + fz * 0.24 * s, -fz, fx, fx * s, fz * s, hh * c.aspect, hh);
+        for (const s of [1, -1]) this.quad(c, p.x! + fx * (depth / 2 + 0.015) * s, y, p.z! + fz * (depth / 2 + 0.015) * s, -fz, fx, fx * s, fz * s, hh * c.aspect, hh);
       });
       this.world.solids.add({ x: p.x!, y: p.z!, r: Math.min(0.9, w * 0.4), h: lift + h });
     }
