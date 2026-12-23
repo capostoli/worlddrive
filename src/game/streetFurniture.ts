@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CityWorld, Road } from './world';
+import { sidewalkWidthFor, type CityWorld, type Road } from './world';
 import type { CityArchStyle } from './cityStyle';
 import { styleId } from './cityStyle';
 import { buildStreetProps2 } from './streetProps2';
@@ -1398,9 +1398,7 @@ export class Occupancy {
   }
 }
 
-export function sidewalkWidthFor(cls: number): number {
-  return cls <= 2 ? 3.8 : cls <= 4 ? 3.15 : cls === 7 ? 2.0 : 2.55;
-}
+export { sidewalkWidthFor };
 
 /** Top of the raised pavement belonging to `road` (CityScene staggers it per road to avoid z-fighting). */
 export function sidewalkYFor(r: Road): number {

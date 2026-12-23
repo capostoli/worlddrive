@@ -204,7 +204,7 @@ function clipRing(ring, h) {
     }
     return out;
   };
-  pts = clipEdge(pts, (p) => p[0] >= -h, (a, b) => [(-h - a[0]) / (b[0] - a[0]) * (b[1] - a[1]) + a[1], -h]);
+  pts = clipEdge(pts, (p) => p[0] >= -h, (a, b) => [-h, (-h - a[0]) / (b[0] - a[0]) * (b[1] - a[1]) + a[1]]);
   if (pts.length < 3) return [];
   pts = clipEdge(pts, (p) => p[0] <= h, (a, b) => [h, (h - a[0]) / (b[0] - a[0]) * (b[1] - a[1]) + a[1]]);
   if (pts.length < 3) return [];
@@ -312,6 +312,32 @@ function ringsFromElement(el, lat0, lon0, role = 'outer') {
     return closed;
   }
   return [];
+}
+
+/** Road tunnels run below the streets we draw; a passage through a building does not. */
+const underground = (t) => !!t.tunnel && !['no', 'building_passage', 'avalanche_protector'].includes(t.tunnel);
+
+/** Cut the islands of a mapped river or lake (inner rings of its relation) out of the water areas they lie in. */
+function cutIslands(areas, elements, lat0, lon0, clip) {
+  let n = 0;
+  for (const el of elements) {
+    if (el.type !== 'relation' || el.tags?.natural !== 'water') continue;
+    // Smaller ones are mostly bridge piers.
+    for (const ring of ringsFromElement(el, lat0, lon0, 'inner')) {
+      const hole = simplifyRing(clipRing(ring, clip), 0.8);
+      if (hole.length < 3 || areaOf(hole) < 400) continue;
+      const pts = flat(hole);
+      for (const a of areas) {
+        if (a.k !== AREA.water) continue;
+        const outer = []; for (let i = 0; i < a.p.length; i += 2) outer.push([a.p[i], a.p[i + 1]]);
+        if (hole.filter(([x, y]) => pointInRing(x, y, outer)).length < hole.length * 0.6) continue;
+        if (a.i?.some((h) => h[0] === pts[0] && h[1] === pts[1])) continue;
+        (a.i ??= []).push(pts); n++;
+      }
+    }
+  }
+  if (n) console.log(`    islands: ${n} cut out of the water`);
+  return n;
 }
 
 /* ------------------------------ Tag parsing ------------------------------ */
@@ -564,6 +590,7 @@ function processCity(city, raw) {
       const cls = roadClassOf(t);
       if (cls < 0) continue;
       if (t.access === 'no' || t.access === 'private') continue;
+      if (underground(t)) continue;
       if (t.highway === 'service' && SKIP_SERVICE.has(t.service)) continue;
       if (t.area === 'yes' && t.highway === 'pedestrian') {
         for (const ring of ringsFromElement(el, lat0, lon0)) addArea(ring, AREA.plaza, t.name, 0.5, 70);
@@ -657,6 +684,7 @@ function processCity(city, raw) {
   /* ---- Limit/select areas ---- */
   const waterAreas = areas.filter((a) => a.item.k === AREA.water);
   const landAreas = areas.filter((a) => a.item.k !== AREA.water).sort((a, b) => b.area - a.area).slice(0, 420);
+  cutIslands(waterAreas.map((a) => a.item), raw.roads.elements || [], lat0, lon0, CLIP);
   const finalAreas = landAreas.concat(waterAreas.slice(0, city.ground ? 400 : 60))
     .sort((a, b) => a.item.k - b.item.k)
     .map((a) => a.item);
@@ -1020,6 +1048,33 @@ async function fetchCity(city) {
       throw new Error('Incomplete response, keeping existing snapshot');
     const stats = { ...prev.stats, buildings: buildings.length, parts: parts.length };
     return writeOut(city, { ...prev, buildings, parts, ...street, stats, detailGenerated: raw.buildings.osm3s?.timestamp_osm_base }, t0, buildings.length);
+  }
+  if (args.includes('--tunnels')) {
+    // Drop the road tunnels an older snapshot still draws at street level.
+    const { lat, lon, radius: R } = city, path = join(OUT_DIR, city.id + '.json'), prev = JSON.parse(readFileSync(path, 'utf8'));
+    const { elements } = await overpass(`[out:json][timeout:120];way(around:${R},${lat},${lon})["highway"~"${ROAD_FILTER}"]["tunnel"];out geom;`, 'tunnels', 130000);
+    const lines = elements.filter((e) => underground(e.tags)).map((e) => e.geometry.map((g) => project(g.lat, g.lon, lat, lon)));
+    const off = (x, y, l) => { let d = Infinity; for (let i = 0; i + 1 < l.length; i++) { const [ax, ay] = l[i], dx = l[i + 1][0] - ax, dy = l[i + 1][1] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1); d = Math.min(d, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } return d; };
+    const isTunnel = (r) => lines.some((l) => { for (let i = 0; i < r.p.length; i += 2) { if (off(r.p[i], r.p[i + 1], l) > 0.6) return false; if (i && off((r.p[i] + r.p[i - 2]) / 2, (r.p[i + 1] + r.p[i - 1]) / 2, l) > 1) return false; } return true; });
+    const gone = prev.roads.filter(isTunnel);
+    console.log(`    tunnels: ${gone.length} of ${prev.roads.length} roads dropped: ${[...new Set(gone.map((r) => prev.roadNames[r.n]).filter(Boolean))].join(', ')}`);
+    if (!gone.length) return prev;
+    return writeOut(city, { ...prev, roads: prev.roads.filter((r) => !gone.includes(r)), stats: { ...prev.stats, roads: prev.roads.length - gone.length } }, t0, prev.buildings.length);
+  }
+  if (args.includes('--water')) {
+    // Redraw only the rivers, lakes and their islands in an existing snapshot.
+    const { lat, lon, radius: R } = city, path = join(OUT_DIR, city.id + '.json'), prev = JSON.parse(readFileSync(path, 'utf8'));
+    if (city.ground) throw new Error('Surveyed places take their water from the lidar pass.');
+    const { elements } = await overpass(`[out:json][timeout:120];nwr(around:${R},${lat},${lon})["natural"="water"];out geom;`, 'water', 130000);
+    const water = [];
+    for (const el of elements) for (const ring of ringsFromElement(el, lat, lon)) {
+      const p = simplifyRing(clipRing(ring, R + 230), 1);
+      if (p.length < 3 || areaOf(p) < 55) continue;
+      water.push({ p: flat(p), k: AREA.water, ...(el.tags.name ? { n: el.tags.name } : {}) });
+    }
+    if (!water.length) throw new Error('No water in the answer, keeping existing snapshot');
+    cutIslands(water, elements, lat, lon, R + 230);
+    return writeOut(city, { ...prev, areas: prev.areas.filter((a) => a.k !== AREA.water).concat(water) }, t0, prev.buildings.length);
   }
   const rawPath = join(RAW_DIR, `${city.id}.json`);
   let raw = {};

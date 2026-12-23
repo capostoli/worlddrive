@@ -10,6 +10,11 @@ export const AREA_KINDS = ['grass', 'forest', 'park', 'garden', 'pitch', 'sand',
 /** Multiplier on edge length for routing: prefer main roads slightly, penalise alleys/service lanes. */
 const CLASS_COST = [0.9, 0.9, 0.92, 0.95, 1.0, 1.05, 1.15, 1.35, 1.05, 1.0];
 const MIN_COST = 0.9;
+/** Width in metres of the pavement laid along a street of this class. */
+export function sidewalkWidthFor(cls: number): number {
+  return cls <= 2 ? 3.8 : cls <= 4 ? 3.15 : cls === 7 ? 2.0 : 2.55;
+}
+
 /** Cost multiplier for driving against a one-way street, used only when no legal route exists. */
 const WRONG_WAY_COST = 12;
 /** A stop or spawn may shift this much further away to sit on a street that can be driven to and from legally. */
@@ -1172,10 +1177,41 @@ export class CityWorld {
       if (x < w.area.minX || x > w.area.maxX || y < w.area.minY || y > w.area.maxY) continue;
       if (!pointInPoly(x, y, w.pts) || w.area.holes.some((h) => pointInPoly(x, y, h))) continue;
       if (ignoreRoads) return true;
-      // if on bridge/road, not water
-      if (!this.nearestRoad(x, y, 22).onRoad) return true;
+      // A bridge is dry across its whole width, pavements included.
+      const near = this.nearestRoad(x, y, 22);
+      if (!near.onRoad && !(near.road && near.dist < sidewalkWidthFor(near.road.cls))) return true;
     }
     return false;
+  }
+
+  /**
+   * Where streets at ground level cross open water: runs of points along the outer edge of the pavement on each side,
+   * for the parapet every real bridge has. `edge` gives the distance from kerb to parapet for a street class.
+   */
+  waterCrossings(edge: (cls: number) => number): { pts: number[]; nx: number[]; ny: number[] }[] {
+    const out: { pts: number[]; nx: number[]; ny: number[] }[] = [];
+    if (!this.waterAreas.length) return out;
+    for (const r of this.roads) {
+      if (r.lift) continue;
+      const o = r.width / 2 + edge(r.cls), P = r.pts, n = P.length / 2;
+      for (const s of [1, -1]) {
+        let run: { pts: number[]; nx: number[]; ny: number[] } | null = null;
+        const flush = () => { if (run && run.nx.length > 4) out.push(run); run = null; };
+        for (let i = 0; i + 1 < n; i++) {
+          const x0 = P[i * 2], y0 = P[i * 2 + 1], dx = P[i * 2 + 2] - x0, dy = P[i * 2 + 3] - y0, l = Math.hypot(dx, dy);
+          if (l < 0.05) continue;
+          const nx = -dy / l * s, ny = dx / l * s, steps = Math.max(1, Math.round(l / 2));
+          for (let k = i ? 1 : 0; k <= steps; k++) {
+            const cx = x0 + dx * k / steps, cy = y0 + dy * k / steps, x = cx + nx * o, y = cy + ny * o;
+            if (Math.hypot(x, y) > this.playRadius - 2 || !this.isWaterAt(cx, cy, true) || !this.isWaterAt(x + nx, y + ny, true) || this.isInsideAnyRoad(x, y, 2.6, r.idx) || this.isInsideAnyRoad(x, y, 0.6)) { flush(); continue; }
+            run ??= { pts: [], nx: [], ny: [] };
+            run.pts.push(x, y); run.nx.push(nx); run.ny.push(ny);
+          }
+        }
+        flush();
+      }
+    }
+    return out;
   }
 
   /** Height of the tallest building over a point, 0 in the open. */

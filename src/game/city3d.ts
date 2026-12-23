@@ -15,7 +15,7 @@ import { createWaterMaterial, repairPolygon, Waterfront } from './waterfront';
 import { difference } from 'polygon-clipping';
 import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
 import type { LandmarkBatch } from './landmarks/kit';
-import { buildStreetFurniture, disposeStreetFurniture, type SignalController } from './streetFurniture';
+import { buildStreetFurniture, disposeStreetFurniture, sidewalkWidthFor, type SignalController } from './streetFurniture';
 import { makeShopSignAtlas, MAX_REAL_SIGNS, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS, type ShopSignAtlas } from './shopSigns';
 import { GroundStream, getAerialGround, makeAerialMaterial, tintWater } from './aerialGround';
 import { FACADE_VERT_PARS, FACADE_VERT_MAIN, FACADE_FRAG_PARS, FACADE_FRAG_COLOR, FACADE_FRAG_NORMAL, LAMP_FRAG_PARS, lampLightChunk, hookFacadeShader } from './facadeShader';
@@ -1113,7 +1113,7 @@ export class CityScene {
   private readonly outerLandMat: THREE.MeshStandardMaterial;
   private readonly parkMat: THREE.MeshStandardMaterial;
   private readonly parkPathMat: THREE.MeshStandardMaterial;
-  private readonly extraTrees: number[] = [];
+  private extraTrees: number[] = [];
   private streetTrees: number[] = [];
   private avenueTrees = new Set<number>();
   private readonly beltTreeCount = 900;
@@ -2194,6 +2194,42 @@ export class CityScene {
         }
       }
     }
+    // Where the kerb line drops at a crossing the water would show through: carry a slab below the whole bridge.
+    for (const r of this.world.roads) {
+      if (r.lift) continue;
+      const P = r.pts, o = r.width / 2 + sidewalkWidthFor(r.cls) - 0.1;
+      for (let i = 0; i + 3 < P.length; i += 2) {
+        const dx = P[i + 2] - P[i], dz = P[i + 3] - P[i + 1], l = Math.hypot(dx, dz), steps = Math.max(1, Math.ceil(l / 8));
+        if (l < 0.05) continue;
+        for (let k = 0; k < steps; k++) {
+          const ax = P[i] + dx * k / steps, az = P[i + 1] + dz * k / steps, bx = P[i] + dx * (k + 1) / steps, bz = P[i + 1] + dz * (k + 1) / steps;
+          if (!this.world.isWaterAt((ax + bx) / 2, (az + bz) / 2, true)) continue;
+          for (const s of [1, -1]) {
+            const ux = -dz / l * s, uz = dx / l * s, i0 = r.width / 2 - 0.5;
+            quad([ax + ux * i0, 0.034, az + uz * i0], [bx + ux * i0, 0.034, bz + uz * i0], [bx + ux * o, 0.034, bz + uz * o], [ax + ux * o, 0.034, az + uz * o], [0, 1, 0]);
+          }
+        }
+      }
+    }
+    // Flat street bridges: a stone parapet with a coping behind the pavement, solid enough to stop a car.
+    for (const c of this.world.waterCrossings((cls) => sidewalkWidthFor(cls) - 0.2)) {
+      const H = 0.98, W = 0.36, m = c.nx.length;
+      const at = (i: number, d: number, y: number): V => [c.pts[i * 2] + c.nx[i] * d, y, c.pts[i * 2 + 1] + c.ny[i] * d];
+      for (let i = 0; i < m; i++) this.world.solids.add({ x: at(i, W / 2, 0)[0], y: at(i, W / 2, 0)[2], r: 0.3, h: H });
+      for (let i = 0; i + 1 < m; i++) {
+        const nx = c.nx[i], nz = c.ny[i], j = i + 1;
+        this.world.solids.add({ x: (at(i, W / 2, 0)[0] + at(j, W / 2, 0)[0]) / 2, y: (at(i, W / 2, 0)[2] + at(j, W / 2, 0)[2]) / 2, r: 0.3, h: H });
+        quad(at(i, 0, 0), at(j, 0, 0), at(j, 0, H - 0.14), at(i, 0, H - 0.14), [-nx, 0, -nz]);
+        quad(at(i, W, -1.6), at(j, W, -1.6), at(j, W, H - 0.14), at(i, W, H - 0.14), [nx, 0, nz]);
+        quad(at(i, -0.07, H - 0.14), at(j, -0.07, H - 0.14), at(j, -0.07, H), at(i, -0.07, H), [-nx, 0, -nz]);
+        quad(at(i, W + 0.07, H - 0.14), at(j, W + 0.07, H - 0.14), at(j, W + 0.07, H), at(i, W + 0.07, H), [nx, 0, nz]);
+        quad(at(i, -0.07, H), at(j, -0.07, H), at(j, W + 0.07, H), at(i, W + 0.07, H), [0, 1, 0]);
+      }
+      for (const i of [0, m - 1]) {
+        const ux = c.ny[i], uz = -c.nx[i], p = at(i, W / 2, 0);
+        box(p[0], p[2], ux, uz, 0.3, 0.3, -1.6, H + 0.22);
+      }
+    }
     if (pos.length) {
       const concrete = new THREE.MeshStandardMaterial({ map: this.curbMat.map, normalMap: this.curbMat.normalMap, roughness: 0.92, color: '#f4efe4', envMapIntensity: 0.4 });
       const mesh = new THREE.Mesh(makeColoredGeo(pos, norm, null, uv), concrete);
@@ -3153,6 +3189,9 @@ export class CityScene {
   private buildTrees(): void {
     const world = this.world;
     const realTreeCount = Math.floor(world.trees.length / 2);
+    // No planted tree grows out of a river or on the bridge across it.
+    const dry = (t: number[]) => { const out: number[] = []; for (let i = 0; i + 1 < t.length; i += 2) if (!this.world.isWaterAt(t[i], t[i + 1], true)) out.push(t[i], t[i + 1]); return out; };
+    this.streetTrees = dry(this.streetTrees); this.extraTrees = dry(this.extraTrees);
     const streetTreeCount = Math.floor(this.streetTrees.length / 2);
     const count = realTreeCount + streetTreeCount + Math.floor(this.extraTrees.length / 2);
     if (count <= 0) return;
