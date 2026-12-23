@@ -19,6 +19,7 @@ Export glTF with +Y up, so the game only has to place the file at `at`.
 
 ## Kit contract
 - A material named `kit:<name>` carries its textures only in kit.glb. In sites and town tiles it is exported WITHOUT images; the game swaps in the kit's
+- `kit:light` is the exception: it has no texture and is made in `blenderSite.ts`. Use it for lamps and the panels under fuel canopies; it glows after dark.
   material of the same name. Per-face colour comes from the colour attribute `Color` (linear, multiplies the texture). UVs are in tiles of the kit texture.
 - Names, with texture tile in metres: stucco 2, siding 2 (lap boards, 0.2 m exposure, boards run along u), battens 2, brick 2, block 2, metalroof 4 (streaks run along v = down the
   slope), shingle 3, tileroof 2 (barrel tile rows), flatroof 6, wood 1 (grain along u), concrete 4, asphalt 6, pavers 2, brickpave 2, grass 5, mulch 2,

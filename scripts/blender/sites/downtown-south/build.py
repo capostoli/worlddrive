@@ -30,7 +30,12 @@ def door(u,w=1.15,f=dark):
     return win(u,w,.1,2.23,'shopglass',f)
 def shell(x,X,y,Y,h,c,west=(),east=(),south=(),north=(),m='stucco'):
     for a,b,ops in [((x,Y),(x,y),west),((X,y),(X,Y),east),((x,y),(X,y),south),((X,Y),(x,Y),north)]:
-        k.wall(a,b,0,h,m,c,ops)
+        # kit.wall partitions horizontally, so stacked openings need separate bands.
+        if any(op[2]>=3.2 for op in ops) and any(op[2]<3.2 for op in ops):
+            k.wall(a,b,0,3.2,m,c,[op for op in ops if op[2]<3.2])
+            k.wall(a,b,3.2,h,m,c,[op for op in ops if op[2]>=3.2])
+        else:
+            k.wall(a,b,0,h,m,c,ops)
         for l,r,z,Z,kind,*_ in ops:
             if kind!='shopglass' or z>.2: continue
             _,P=k._local(a,b)
@@ -106,11 +111,11 @@ for i in range(22):
 for z in [.36,1.32]: line((64.12,199.5,z),(64.12,207.1,z),.092,cedar,'wood')
 # 30. Twin projecting shop gables and shaded patio.
 blue,pink='2F5FA0','C65A86'
-shell(88.2,100.4,94,112.5,2.95,'BCD9E6',
+shell(88.2,100.4,94,112.5,2.95,'FFFFFF',
       [op for u in [4.5,13.5] for op in (win(u-2.04,2.46,.46,1.82,'shopglass'),door(u,1.35,white),win(u+2.04,2.46,.46,1.82,'shopglass'))],
       north=[win(2),door(5),win(8),win(10.5)],m='siding')
-ridge(87.25,100.5,94,112.5,2.72,2.12,'CFD6D9')
-shell(100.4,103.7,94,101.8,2.52,'BCD9E6',m='siding')
+ridge(87.25,100.5,94,112.5,2.52,2.35,'ECEAE5')
+shell(100.4,103.7,94,101.8,2.52,'FFFFFF',m='siding')
 k.flat(100.4,103.7,94,101.8,2.56)
 def shop(i,x,y,z,w,h):
     flower=i==2
@@ -118,22 +123,31 @@ def shop(i,x,y,z,w,h):
     B(x,x+.145,y-w/2,y+w/2,z-h/2,z+h/2,blue if flower else white)
     if flower: B(x-.016,x,y-w*.485,y+w*.485,z-h*.45,z+h*.45,'F6EFCF')
     for j,t in enumerate(survey['shops'][i]['look']['text'].splitlines()):
-        words(t,x-.102,y-(0 if flower else w*.064),z+(.205-.44*j)*h,w*(.83 if j==0 else .61),h*.325,col,'georgiab' if flower else 'comicbd')
+        letter_h=min(h*.376,w*(.154 if j==0 else .193))
+        words(t,x-.033,y-(0 if flower else w*.076),z+(.204-.435*j)*h,w*((.91 if flower else .78) if j==0 else .72),letter_h,col,'georgiab' if flower else 'comicbd')
     if not flower:
         a=y+.39*w
         k.face('paint',[(x-.04,a+.138*h,z+.04*h),(x-.04,a,z-.37*h),(x-.04,a-.138*h,z+.04*h)],'F3C48B')
         k.cylinder('paint',(x-.03,a,z+.16*h),(x-.05,a,z+.16*h),.16*h,'F4A6C0',16)
 for y,i in [(108,3),(99,2)]:
-    k.gable(86.7,94,y-3.3,y+3.3,2.82,1.77,'metalroof','B7C3CB',.2)
+    # Narrow cross ridges over the wider porch fascia, with raised cheeks.
+    B(86.71,93.3,y-1.58,y+1.58,2.55,4.07,'FFFFFF','siding')
+    k.gable(86.67,93.36,y-1.58,y+1.58,4.07,.62,'metalroof','E7E6E2',.14)
+    B(86.63,86.71,y-.47,y+.47,3.87,4.29,steel)
+    for j in range(5):
+        B(86.59,86.64,y-.49,y+.49,3.9+.08*j,3.94+.08*j)
     for s in [-1,1]:
         a=y+3.1*s
         post(86.85,a,2.84,.21)
-        post(86.85,a,.78,.39,'B5D5DE')
+        post(86.85,a,.78,.39,'F2F1EC')
         lamp(88.14,y+3.61*s,2.09)
-    B(86.59,88.2,y-3.31,y+3.31,2.45,2.8)
-    shop(i,86.43,y,3.06,4.5 if i==2 else 5,1.23)
-for y in [112.1,113.9]: post(66,y,3.86,.15,'E9E6DC')
-for i,z in [(2,3.04),(3,1.55)]: shop(i,65.85,113,z,1.78,1.46)
+    B(86.59,88.2,y-3.31,y+3.31,2.37,2.58)
+    B(86.58,86.76,y-3.25,y+3.25,2.42,3.78)
+    B(86.51,86.8,y-3.29,y+3.29,3.76,3.84)
+    shop(i,86.42,y,3.09,5.72 if i==2 else 6,1.3)
+# Just south of the corner flare so both faces clear the kerb.
+for y in [109.35,111.15]: post(66,y,3.86,.15,'E9E6DC')
+for i,z in [(2,3.04),(3,1.55)]: shop(i,65.85,110.25,z,1.78,1.46)
 for j in range(4):
     x=89.3+j*2.55
     post(x,114.38,2.48,.055,steel)
@@ -218,7 +232,7 @@ B(.1,2.2,157,159.1,5.4,7.49,sand)
 k.hip(.1,2.2,157,159.1,7.51,.77,'metalroof','716F69')
 # 49. Two-storey block with wrap balcony
 shell(20.9,40.79,172.6,179.96,6.18,'F2E7BE',
-      east=[door(3.8,1.6),win(1.21),win(6),win(1.21,1.6,3.84),win(3.8,1.6,3.84),win(6,1.6,3.84)],
+      east=[door(3.8,1.6),win(1.21),win(6),win(1.21,1.6,3.84),win(3.8,1.6,3.23,2.21,'shopglass'),win(6,1.6,3.84)],
       south=[win(i,2.25,z,1.45,'glass','65544A') for z in [.82,3.88] for i in [2,6,10,14,18]],
       north=[win(i,2,z) for i in [2,6,10,14,18] for z in [.83,3.83]])
 flat(20.9,40.79,172.6,179.96,6.2,sand)
@@ -227,7 +241,19 @@ flat(12.4,20.9,172.6,181.72,3,sand)
 for z in [3.04,6.29]: B(40.75,42.32,172.23,180.25,z,z+.18)
 for y in [172.53,176.2,180]: post(42,y,6.31,.18)
 for i in range(40): post(42.1,172.55+.19*i,4.26,.04,z=3.2)
-line((42.1,172.45,4.26),(42.1,180.08,4.26),.08)
+for z in [3.04,6.29]: B(35.32,42.32,170.72,172.23,z,z+.18)
+for z in [3.04,6.29]: B(35.32,40.75,172.23,172.61,z,z+.18)
+for x in [35.52,38.77,42]:
+    post(x,170.94,6.31,.19)
+    for z in [2.85,6.1]: post(x,170.94,z+.19,.32,z=z)
+for z in [3.34,4.26]:
+    for a,b in [((35.52,172.6),(35.52,170.94)),((35.52,170.94),(42.1,170.94)),((42.1,170.94),(42.1,180.08)),((42.1,180.08),(40.79,180.08))]:
+        line((*a,z),(*b,z),.09)
+        if z==3.34 and a[1]<180:
+            n=math.ceil(math.dist(a,b)/.155)
+            for j in range(1,n):
+                v=a[1]+(b[1]-a[1])*j/n
+                if v<172.54: post(a[0]+(b[0]-a[0])*j/n,v,4.26,.047,z=3.34)
 # Other neighbours
 for x,X,y,Y,h,r,c in [(78.3,92.6,171.8,178.6,3.29,2,'DBD1BD'),(73.1,87.6,-15.7,-6.8,3.5,2.62,'DADCDA'),(-13.8,-6.5,-3.6,6.1,2.43,1,'DAD3C1'),(1.9,11.2,-.8,9.87,2.32,1,'E7E5D6'),(-19.8,-10.25,201.1,205.45,2.73,1.4,'CDC7B5')]:
     dy=(Y-y)/2
@@ -302,13 +328,15 @@ pad(-6.4,5.3,187,199,'asphalt')
 pad(14.6,40.92,135,172,z=.03)
 pad(14.4,43,181.8,187.16,'asphalt')
 pad(14.6,42,172,181.8)
-park(41,135.5,10,depth=-5)
-park(18,170.1,6,3,0,-5)
+park(40.9,135.5,5,depth=-5)
+pad(22,41.3,149.75,169,'grass',.049)
 park(18,194,8,3,0,5)
 park(18,214,8,3,0,-5)
 walk(41.3,44,142,187.16)
 brickwalk(44,46.4,146,187.16)
 bed(17,40,169,172,25,1.65)
+k.inst('shrub',35.3,168.85,.8,2.35)
+k.inst('shrub',39.6,169.6,1.7,1.35)
 k.inst('bench',42.35,160.4,math.pi/2)
 k.inst('trashcan',42.6,159)
 brickwalk(56.45,60,189,215)
@@ -381,7 +409,7 @@ pad(75,81,-6.8,15.83,'asphalt')
 def inside(x,y): return any(a<=x<=b and l<=-y<=t for a,l,b,t in boxes)
 for x,g,h in data['trees_x_z_height_negativeIsPalm']:
     if not inside(x,-g): continue
-    if (x,g)==(63.8,-105.2): x,g,h=63.33,-108.3,-6.2
+    if (x,g)==(63.8,-105.2): x,g,h=64.58,-112.15,-6.2
     name='royal_palm' if h<-9 else 'sabal_palm' if h<0 else 'oak' if h>4 else 'shrub'
     scale=abs(h)/dict(royal_palm=11,sabal_palm=7,oak=9,shrub=1)[name]
     k.inst(name,x,-g,random.random()*6.28,scale)
@@ -394,7 +422,10 @@ for x,y in [(62.42,106.42),(46.44,65.65),(45.77,178),(59.6,181)]:
     post(x-.78,y,5.36,.06,dark,z=4.9)
     k.cylinder('metal',(x-.78,y,4.84),(x-.78,y,4.96),.36,dark)
     k.cylinder('paint',(x-.78,y,4.76),(x-.78,y,4.84),.26,'FFF4D7')
-    B(x-.04,x+.04,y-.85,y-.1,2.76,4.02,'B64050')
+    B(x-.02,x+.02,y-.85,y-.1,2.76,4.02,'AE3442')
+    for z in (2.75,4.03): line((x,y,z),(x,y-.9,z),.035,dark)
+    for side in (-1,1):
+        words('BONITA',x+side*.031,y-.475,3.77,.63,.155,'FFFFFF',side=side)
 origin=(50,.2,-95)
 for s in k.S.values():
     s.p[:]=[(x-50,y-95,z) for x,y,z in s.p]

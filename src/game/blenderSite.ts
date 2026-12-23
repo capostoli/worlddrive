@@ -44,6 +44,9 @@ const loadKit = () => kit ??= loader().loadAsync(assetUrl('data/blender/kit.glb'
     }
     mesh.material = materials.get(m.name)!;
   }
+  // Lamps and the panels under fuel canopies: plain by day, lit after dark. It has no texture, so it is made here.
+  const light = new THREE.MeshStandardMaterial({ name: 'kit:light', vertexColors: true, roughness: 0.5, emissive: 0xfff0d2, emissiveIntensity: 0 });
+  materials.set(light.name, light);
   for (const node of scene.children) {
     const name = plainName(node).replace(/^proto:?/, '');
     if (!/^proto/.test(plainName(node))) continue;
@@ -109,7 +112,7 @@ export class BlenderPlace {
 
   setNight(on: number): void {
     this.night = on;
-    void kit?.then(({ materials }) => { for (const n of ['kit:glass', 'kit:shopglass']) { const m = materials.get(n) as THREE.MeshStandardMaterial | undefined; if (m) m.emissiveIntensity = this.night * (n === 'kit:glass' ? 1.1 : 1.6); } });
+    void kit?.then(({ materials }) => { for (const [n, glow] of [['kit:glass', 1.1], ['kit:shopglass', 1.6], ['kit:light', 3]] as const) { const m = materials.get(n) as THREE.MeshStandardMaterial | undefined; if (m) m.emissiveIntensity = this.night * glow; } });
   }
 
   private async load(p: Piece): Promise<void> {

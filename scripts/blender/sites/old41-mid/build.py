@@ -18,7 +18,7 @@ boxes=[(0,832,37.55,842),(0,813,38.85,832),(-7,786,38.8,813),(-7,743.5,39.3,786)
        (10,698,29,716),(49.6,768,81,793),(50,733,98,768),(50.6,699.5,96,733)]
 site=dict(id='old41-mid',at=[44,.2,-770],boxes=[[x,-Y,X,-y] for x,y,X,Y in boxes])
 (here/'site.json').write_text(json.dumps(site,indent=2)+'\n')
-white='faf7eb'; ink='25272a'; steel='919598'; cream='f5e4b7'; gold='e0a23a'; red='aa2333'
+white='faf7eb'; ink='25272a'; steel='919598'; cream='ffdf98'; gold='f6b837'; red='aa2333'
 def B(x,y,z,X,Y,Z,c,m='paint',step=50):
     k.box(m,(x,y,z),(X,Y,Z),c,step)
 def strip(x,y,X,Y,z,c,m='paint',step=50):
@@ -213,6 +213,20 @@ for y in (774.53,777.65):lamp(53.86,y,2.03,-1)
 slab(52.82,768.25,53.93,784.21,.113)
 meter(53.91,783.2,-1)
 # 993 and 954. Two facing rows of rooms
+fascia='ffebbf'
+def porch_roof(x,y,X,Y,h):
+    # Continuous folded edge with drip lip and a shaded soffit.
+    strip(x,y,X,Y,h,'dedbd0','flatroof')
+    k.box('paint',(x,y,h-.21),(X,Y,h),fascia,skip='t')
+    k.box('metal',(x-.035,y-.035,h-.035),(X+.035,Y+.035,h+.024),white,skip='b')
+
+def sconce(x,v,d):
+    q=v-.14*d
+    B(x-.095,v-.07,1.84,x+.095,v+.07,2.14,'59483a')
+    B(x-.076,q-.08,1.88,x+.076,q+.08,2.1,'fff6cf')
+    for z in (1.85,2.1):
+        B(x-.11,q-.106,z,x+.11,q+.106,z+.04,'574637')
+
 for y,Y,d in [(757.7,764.25,1),(740.5,746.55,-1)]:
     x=57.08 if d==1 else 67.31
     X=93.23
@@ -224,22 +238,28 @@ for y,Y,d in [(757.7,764.25,1),(740.5,746.55,-1)]:
     for j in range(count):
         u=pitch*j+.51
         openings.extend([(u,u+.95,.13,2.25,'door','fff3ce'),(u+1.48,u+3.39,.89,2.16,'glass',white)])
-        t=a+d*(u+.78)
-        post(t,v-.053*d,.94,1.13,.032,'957441')
-        B(t+.46*d-.08,v-.13,2.16,t+.46*d+.08,v+.13,2.35,'fff5ca')
+        sconce(a+d*(u+1.22),v,d)
         t=a+d*(u+3.98)
         B(t-.39,v-.21,.32,t+.39,v+.21,.84,steel,'metal')
         for i in range(6):B(t-.34,v-.23,.36+i*.075,t+.34,v+.23,.39+i*.075,'646564')
-    k.wall((a,v),(b,v),0,3, 'stucco',cream,openings)
-    k.wall((X,Y),(x,Y),0,3,'stucco',cream) if d==1 else k.wall((x,y),(X,y),0,3,'stucco',cream)
-    k.wall((X,y),(X,Y),0,3,'stucco',cream)
-    k.wall((x,Y),(x,y),0,3,'stucco',cream)
-    k.flat(x,X,y,Y,3.16,'flatroof','e0d9ce',.64,'f1dfac')
-    slab(x-.18,v-1.2,X+.18,v+1.2,.119)
-    for t in [x+.13,X-.15]:post(t,v-.56*d,.12,3,.047,white)
-shell(57.32,737.56,73.55,740.5,3.16,cream,-1)
-shell(57.32,740.5,67.34,747.46,3.16,cream,-1,[glass(743.32,746.75,1.01,2.43,white)])
-k.flat(57.32,73.55,737.56,747.46,3.4,'flatroof','babbb8',.59,'f1dfac')
+    h=3.16 if d==1 else 3.23
+    k.wall((a,v),(b,v),0,h-.2,'paint',cream,openings)
+    rear=Y if d==1 else y
+    k.wall((b,rear),(a,rear),0,h-.2,'paint',cream)
+    k.wall((X,y),(X,Y),0,h-.2,'paint',cream)
+    k.grid('paint',(x,Y,0),(x,y,0),(x,y,h-.2),(x,Y,h-.2),cream,1.1)
+    porch_roof(x-(.91 if d==1 else .03),y-(1.49 if d==1 else .45),
+               X+.47,Y+(.45 if d==1 else 1.49),h)
+    slab(x-.18,v-1.41,X+.18,v+1.41,.119)
+    q=v-1.22*d
+    for j in range(count+1):
+        t=x+.15+j*(X-x-.3)/count
+        B(t-.074,q-.074,.11,t+.074,q+.074,h-.21,fascia)
+        B(t-.095,q-.095,.12,t+.095,q+.095,.26,'ddcfae')
+shell(57.32,737.56,73.55,740.5,3.16,cream,-1,wall='paint')
+shell(57.32,740.5,67.34,747.46,3.16,cream,-1,[glass(743.32,746.75,1.01,2.43,white)],wall='paint')
+porch_roof(56.29,737,67.56,748.49,3.4)
+porch_roof(67.56,737,74,740.5,3.4)
 for y in (744.15,745.91):B(57.25,y-.029,1,57.35,y+.029,2.46,white)
 meter(57.32,741.1,-1)
 # 890. White box with entrance under the brown shed on its south end
@@ -305,9 +325,6 @@ B(55.78,758.46,.03,56.03,763.71,.96,cream,'stucco')
 B(55.7,758.4,.95,56.12,763.76,1.04,'fff1ce')
 B(55.78,758.46,.01,57.1,758.66,.97,cream)
 for y in (759.3,760.5,761.7,762.9):plant('shrub',56.55,y,1.12)
-for i in range(7):
-    x=57.36+i*5.1
-    B(x,757.09,.11,x+.104,757.2,3.1,'f3e7cd')
 for y in (740,741,742,743):plant('croton',56.68,y,1.24)
 for x in range(59,94,2):k.inst('hedge',x,735.83,0,(2.07,1.06,1.65))
 for x,y in [(70,735),(80,735),(95,758.5)]:plant('oak',x,y,.81)
@@ -321,6 +338,19 @@ for i in range(6):
 for x,y,X,Y in [(35.52,766.2,39.3,770.24),(35.5,802.1,38.8,805.25),(49.87,769.39,52.74,781.56),(50.15,733.3,53.74,748.32),(50.81,707.85,54.3,722.36),(49.77,790.3,52.6,793),(24.94,815.8,28.4,816.8),(26.62,757,27.87,762)]:
     strip(x,y,X,Y,.076,'c08369','brickpave')
     strip(x+.23,y+.23,X-.23,Y-.23,.085,white,'mulch')
+    if y==769.39:
+        # Interlock low mounds around the palms, tapering at the brick ends.
+        rng=random.Random(1029)
+        for j in range(16):
+            t=y+.69+j*.72
+            crown=.55+.19*math.sin(j*1.37)+rng.uniform(-.07,.07)
+            for a in (50.79,51.88):
+                k.inst('shrub',a+rng.uniform(-.2,.2),t+rng.uniform(-.24,.24),
+                       rng.uniform(0,math.tau),(rng.uniform(.94,1.39),rng.uniform(.93,1.28),
+                       crown+rng.uniform(-.07,.11)),.085)
+            if j in (1,4,5,9,13):
+                k.inst('grass_clump',50.37,t,rng.random()*6,.7,.085)
+        continue
     for i in range(int((Y-y)/.68)):
         t=y+.52+.68*i
         for a in (x+.61,X-.61):

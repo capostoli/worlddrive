@@ -20,8 +20,8 @@ def box(x,X,y,Y,z,Z,c=W,m='paint',**kw):
     k.box(m,(x,y,z),(X,Y,Z),c,**kw)
 def post(x,y,z,Z,w=.15,c=W):
     box(x-w/2,x+w/2,y-w/2,y+w/2,z,Z,c)
-def pole(x,y,z,Z,r=.05,c=D):
-    k.cylinder('metal',(x,y,z),(x,y,Z),r,c,10)
+def pole(x,y,z,Z,r=.05,c=D,m='metal'):
+    k.cylinder(m,(x,y,z),(x,y,Z),r,c,10)
 def line(a,b,w,c=W,h=None):
     k.beam('paint',a,b,w,h or w,c)
 def rect(x,X,y,Y,m='concrete',z=.025,c='ffffff',step=5):
@@ -33,13 +33,13 @@ def board(t,x,y,z,w,h,bg,fg=W,font='arialbd',side=1):
     box(x-.05,x+.05,y-w/2,y+w/2,z-h/2,z+h/2,bg)
     ts=t.splitlines()
     for j,s in enumerate(ts):
-        text(s,x+.056*side,y,z+h*.43*(len(ts)-1-2*j)/len(ts),w*.91,h*.70/len(ts),fg,font,side)
+        text(s,x+.074*side,y,z+h*.43*(len(ts)-1-2*j)/len(ts),w*.91,h*.70/len(ts),fg,font,side)
 def sign(i,x,y,z,side=1):
     a=survey['shops'][i]; l=a['look']
     board(l['text'],x,y,z,a['w'],a['h'],l['bg'],l['fg'],['arialbd','georgiab','segoescb','arialbd','arialbd',None,'impact'][i],side)
 def light(x,y,z,side=1):
     box(x-.07,x+.07,y-.09,y+.09,z-.15,z+.14,D)
-    pole(x+.12*side,y,z-.14,z+.05,.085,'fff1b6')
+    pole(x+.12*side,y,z-.14,z+.05,.085,'fff1b6','light')
     pole(x+.12*side,y,z+.05,z+.12,.135)
 def meter(x,y):
     pole(x+.08,y,0,2.55,.034,'868781')
@@ -97,7 +97,7 @@ def rail(x,y,Y,z=0,c='80382c'):
 house(6.45,23.3,639.95,653,3.88,'de7b58',[(640.7,643.4,.71,2.52),(645.15,647.5,.12,2.63),(649,652.1,.71,2.52)],sides=4)
 hip(6.45,23.3,639.95,653,3.9,1.63,'dad9d3',.55)
 porch(22.65,26.65,639.8,653.15,3.05,.96,'f4f2ec',W,1,4)
-sign(0,26.78,646.3,3.61)
+sign(0,26.85,646.3,3.92)
 for y in (644.4,648.2):light(23.3,y,2.38)
 for y in (641.9,650.6):I('bench',24.15,y,pi/2,z=.09)
 I('trashcan',25.6,643)
@@ -261,7 +261,7 @@ for x in (63.8,68,72,76,79.7):
 rail(59.86,348.6,368.12,4.32,'c6c7c1')
 for y in (348.63,368.08):
     for z in (4.49,5.34):line((59.86,y,z),(79.85,y,z),.093)
-    for i in range(90):post(60+i*.22,y,4.47,5.35,.041)
+    for i in range(75):post(60+i*.265,y,4.47,5.35,.041)
 house(65.34,79,354.5,366.73,7.95,'9aa4a3',[(355+i*2.8,357.69+i*2.8,4.43,7.56) for i in range(4)],-1)
 k.flat(65.34,79,354.5,366.73,8.05)
 box(65.02,65.36,354.11,367.1,7.8,10.17,W)
@@ -282,18 +282,32 @@ slab(0,0,0,15.35,10,.94,'d6c9af')
 slab(0,5,.9,9.7,6,4.52,'e9dbc0')
 for s in (-1,1):
     slab(s*6.25,0,.93,2.91,7.55,4.36,'f0e7cf')
-    slab(s*5,-5,.9,.44,.44,5.73,W)
+    slab(s*5,-5,.9,.44,.44,7.34,W)
     slab(s*6.31,0,5.25,3.33,8,.24,'d5cfcc')
-for i in range(16):
-    a,b=pi*i/16,pi*(i+1)/16
-    p=lambda t,v:stage(5.59*cos(t),v,6.28+3.57*sin(t))
-    k.face('metalroof',[p(a,-7.5),p(a,7.5),p(b,7.5),p(b,-7.5)],roof)
-    k.face('paint',[p(b,-7.5),p(b,7.5),p(a,7.5),p(a,-7.5)],W)
-    line(p(a,-7.5),p(b,-7.5),.22,W)
-    line(p(a,-7.5),p(a,7.5),.043,W)
-    k.face('stucco',[stage(0,7.5,6.28),p(b,7.5),p(a,7.5)],cream)
-slab(0,4.6,4.9,10.4,5.94,1.42,cream)
-for i in range(5):slab(0,-5.33+i*.31,.015,9.9,1.1,.16+i*.18,'ddd1bf')
+# Lidar sections in stage coordinates: curved lip, rising crown, low rear roof.
+slab(0,5.1,5.35,10.1,6.4,.21,'d5cfcc')
+for s in (-1,1):
+    slab(8.95*s,-9.6,0,.46,.46,6.3,W)
+    slab(8.95*s,-9.6,0,.75,.75,1.24,cream)
+    slab(6.25*s,-3.8,.94,1.34,.09,2.4,'796755')
+    slab(6.25*s,-3.9,3.35,1.58,.28,.13,W)
+def shell(u,t):
+    v=-7.65+(1-2*t)*9.62*math.sqrt(max(0,1-u*u))
+    return stage(9.94*u,v,5.33+(1-u*u)*(3.17-.126*v))
+for i in range(32):
+    a,b=[sin(pi*(j/32-.5)) for j in (i,i+1)]
+    q=[shell(a,1),shell(b,1),shell(b,0),shell(a,0)]
+    q=list(dict.fromkeys(q))
+    k.face('metalroof',q,'f2eee4')
+    k.face('paint',q[::-1],'f3e9da')
+    for t in (0,1):line(shell(a,t),shell(b,t),.18,W,.26)
+    if i:line(shell(a,1),shell(a,0),.045,W)
+for i in range(5):slab(0,-6.1+i*.31,.015,9.9,1.1,.16+i*.18,'ddd1bf')
+for j in range(32):
+    def apron(i,r):return stage(r*cos(i*pi/16),-7.5+r*sin(i*pi/16),.035)
+    k.face('concrete',[apron(j,0),apron(j,10.61),apron(j+1,10.61)],'f1e7db')
+rect(-49,-44,351,440,'concrete',.021,'e6dfcb')
+rect(-20,-10,361,434,'concrete',.021,'e5dcc6')
 # Ground
 boxes=[(a,b,-d,-c) for a,c,b,d in site['boxes']]
 for x,X,y,Y in boxes:
@@ -310,11 +324,13 @@ rect(53.14,61,425,439,'brickpave',.04)
 rect(53.7,58,401,439,z=.052)
 rect(53.87,103,346,380,step=3)
 rect(53.9,60,341.6,354,'brickpave',.042)
-for x,y in [(54.5,429.6),(55.4,355.65),(41.15,406.8),(41.15,382.8),(41.15,358.2),(36.99,641.9)]:
+for x,y in [(54.5,429.6),(55.4,355.65),(41.15,406.8),(41.15,382.8),(41.15,358.2),(36.99,640.85)]:
     I('royal_palm',x,y,scale=.91)
-    for j in (-1,0,1):I('hedge',x,y+j*1.37,0,(1.89,1.94,.81))
+plant=random.Random(34135)
 for y in (645.27,648.33):
-    for i in range(12):I('hedge',37.23,y+i*(1.36 if y>646 else -1.36),0,(1.67,1.86,1.03))
+    for i in range(24):
+        for x in (36.99,37.69):
+            I('hedge',x,y+i*(.64 if y>646 else -.64),plant.uniform(-.1,.1),(.88,.93,plant.uniform(.86,1.02)))
 rect(39.6,40.67,646.2,662.8,'mulch',.048)
 for i in range(22):I('grass_clump',40,648.86+i*.61,scale=.77)
 # Street trees from survey, omitting duplicate palms in the manually set beds.
@@ -380,9 +396,16 @@ rect(54.25,58,392.1,401,z=.046)
 rect(53.93,59.66,346.2,351,'brickpave',.055)
 for x,y in [(55.4,355.65),(54.5,429.6),(41.15,406.8),(41.15,382.8),(41.15,358.2),(41,428.33)]:
     rect(x-1.28,x+1.39,y-2.56,y+2.36,'mulch',.074)
+    # Stagger individual plants and vary crown heights across the island.
+    for row in range(4):
+        for j in range(8):
+            u=(row-1.5)*.56
+            v=(j-3.5)*.57+.14*(row%2)
+            if abs(u)>.8 and abs(v)>1.89:continue
+            h=plant.uniform(.51,.83)-.11*abs(u)
+            I('shrub',x+u+plant.uniform(-.09,.09),y+v+plant.uniform(-.09,.09),plant.random()*6.28,(.82,.82,h),.074)
     for j in range(6):
-        I('shrub',x-1.01,y-2+j*.77,scale=.78)
-        I('grass_clump',x+1.03,y-2+j*.77,scale=.71)
+        I('grass_clump',x+1.04,y-2+j*.77,j,plant.uniform(.45,.74),.074)
 for a,b in [(348.5,358.87),(362.3,367.9)]:
     rect(58.5,60.32,a,b,'mulch',.074)
     box(58.42,58.58,a,b,.04,.21,'f1e4c4','concrete')
@@ -401,12 +424,109 @@ for x,y in [(41.21,411.14),(40.55,352.01),(37.48,652.48),(40.96,378.96),(55.24,3
     pole(x,y,.04,.39,.19)
     pole(x,y,.39,.72,.131)
     pole(x,y,5.61,5.76,.29)
-    pole(x,y,5.75,6.11,.218,'fff3ce')
+    pole(x,y,5.75,6.11,.218,'fff3ce','light')
     pole(x,y,6.11,6.21,.31)
     for z in (3.03,4.67):line((x,y,z),(x,y-.84,z),.038,D)
     box(x-.021,x+.021,y-.79,y-.11,3.05,4.66,'ae3442','canvas')
     for s in (-1,1):text('BONITA',x+s*.03,y-.45,4.38,.55,.14,W,'arialbd',s)
-# LANDSCAPE
+# Original roadside artwork in a 260 x 400 design space, measured from top left.
+def gardens_panel():
+    import numpy as np
+    scale=3
+    Y,X=np.mgrid[:400*scale,:260*scale].astype('f')/scale
+    art=np.zeros((*X.shape,3),np.uint8)
+    def fill(mask,c): art[mask]=list(bytes.fromhex(c))
+    def oval(x,y,w,h,c,angle=0):
+        a,b=X-x,Y-y
+        fill(((a*cos(angle)+b*sin(angle))/w)**2+((b*cos(angle)-a*sin(angle))/h)**2<1,c)
+    def poly(c,*points):
+        mask=np.zeros(X.shape,bool)
+        for i,(x,y) in enumerate(points):
+            u,v=points[i-1]
+            if y!=v:mask^=((Y>y)!=(Y>v))&(X<x+(Y-y)*(u-x)/(v-y))
+        fill(mask,c)
+    fill(Y>=0,'103c34')
+    oval(126,292,126,103,'236656')
+    oval(156,292,82,78,'eca457')
+    oval(156,292,70,66,'ffda81')
+    rng=random.Random(72)
+    for i in range(26):
+        oval(i*11,302,18,rng.uniform(13,32),'154638')
+    fill(Y>296,'277b80')
+    fill(Y>339,'185462')
+    for i in range(46):
+        oval(rng.uniform(0,260),rng.uniform(297,400),rng.uniform(4,23),rng.uniform(.6,1.8),rng.choice(['83ceb6','439b98','f8cd85']))
+    # Fan leaves
+    for x,y,s in [(0,59,1),(260,61,-1),(0,278,1),(260,283,-1),(0,402,1),(260,406,-1)]:
+        for j in range(9):
+            a=-1.45+j*.35
+            r=rng.uniform(47,93)
+            def pt(t,d):return (x+s*(r*t*cos(a)-d*sin(a)),y+r*t*sin(a)+d*cos(a))
+            poly(['88a64a','36744a','549541'][j%3],pt(0,0),pt(.46,7),pt(1,0),pt(.54,-3))
+    # Wading flamingo with bent leg
+    pink='fc7775'
+    poly(pink,(87,280),(91,280),(90,344),(86,344))
+    poly(pink,(97,281),(102,281),(120,310),(90,331),(88,328),(114,309))
+    oval(90,272,34,19,pink,-.12)
+    poly('d84255',(78,263),(39,286),(94,279))
+    oval(81,271,24,10,'ffaf92',-.18)
+    for t in np.linspace(0,1,90):
+        oval(111+11*sin(t*6),270-57*t,5,5,pink)
+    oval(114,213,12,9,'ff9a87')
+    oval(118,211,2,2,'192537')
+    poly('fff0bc',(123,211),(137,216),(136,226),(122,218))
+    poly('162432',(131,214),(138,217),(136,229),(130,222))
+    # Alligator swimming left
+    oval(201,353,45,13,'7eaa49')
+    poly('9cb654',(122,352),(182,340),(205,358),(137,365),(123,360))
+    for i in range(5):
+        u=185+i*11
+        poly('779043',(u,344),(u+6,334),(u+12,345))
+    oval(171,343,10,9,'a8c754')
+    oval(170,341,5,4,'fadb7b')
+    oval(169,341,2,4,'102632')
+    oval(130,353,3,2,'223831')
+    poly('133332',(123,358),(166,356),(179,351),(168,359))
+    for u in range(136,166,9):poly('fff4ba',(u,357),(u+5,357),(u+3,362))
+    # Rasterize font triangles before arching and outlining the words.
+    def title(word,y,w,h,bow,c,outline,font):
+        previous=k.S.pop('letters',None)
+        k.sign_text(word,'C:/Windows/Fonts/'+font+'.ttf',h,0,W,(130,0,y),width=w)
+        glyph=k.S.pop('letters')
+        if previous:k.S['letters']=previous
+        mask=np.zeros(X.shape,bool)
+        for i in range(0,len(glyph.p),3):
+            q=np.array([(x,2*y-z) for x,_,z in glyph.p[i:i+3]])
+            l,t=np.floor(q.min(0)*scale).astype(int)
+            r,b=np.ceil(q.max(0)*scale).astype(int)
+            sl=np.s_[t:b+1,l:r+1]
+            edges=[(X[sl]-x)*(q[j-1,1]-v)-(Y[sl]-v)*(q[j-1,0]-x) for j,(x,v) in enumerate(q)]
+            mask[sl]|=np.all(np.array(edges)>=-1e-4,0)|np.all(np.array(edges)<=1e-4,0)
+        mask=np.take_along_axis(mask,np.clip(np.rint((Y-bow*((X-130)/115)**2)*scale).astype(int),0,len(X)-1),0)
+        def expand(a,d):
+            for axis in (0,1):a=np.logical_or.reduce([np.roll(a,i,axis) for i in range(-d,d+1)])
+            return a
+        if outline:fill(expand(mask,10),outline)
+        fill(expand(mask,2),c)
+    for j in range(3):
+        fill((Y>=20*j)&(Y<20*j+19),['bc8957','d29c63','b7814c'][j])
+    title('EVERGLADES',30,237,32,0,'382215',None,'georgiab')
+    title('WONDER',95,222,43,24,'ff9077','0b203c','georgiab')
+    title('GARDENS',148,239,40,22,'ff9077','0b203c','georgiab')
+    mat=k.atlas('Everglades',art)
+    x,y=27.32,638.05
+    box(x-.1,x+.1,y-1.3,y+1.3,.71,4.71,'533823')
+    k.decal(mat,[(x+.116,y+a,z) for a,z in [(-1.3,.71),(1.3,.71),(1.3,4.71),(-1.3,4.71)]])
+    for v in (y-1.37,y+1.37):
+        pole(x,v,0,5.03,.102,'d7ad61')
+        for j in range(12):
+            z=.25+j*.417
+            pole(x,v,z,z+.036,.116,'956739')
+    for z in (.68,4.73):line((x,y-1.44,z),(x,y+1.44,z),.11,'815127')
+    rect(26.48,28.12,y-1.69,y+1.69,'mulch',.05)
+    for j in range(6):I('croton',27.72,y-1.36+.54*j,2*j,.75)
+gardens_panel()
+
 # Translate all northings to the common site origin once.
 dx,_,dz=site['at']
 for batch in k.S.values():batch.p=[(x-dx,y+dz,z) for x,y,z in batch.p]
@@ -423,5 +543,7 @@ if '--' in sys.argv:
     views=json.loads((ref/'views.json').read_text())
     cams=[(v['name'],v['gx']-dx,dz-v['gz'],v['eye']-.2,v['heading'],v['hfov']) for v in views if v['name'] in args]
     k.preview(glb,work/args[0],cams)
+
+
 
 
