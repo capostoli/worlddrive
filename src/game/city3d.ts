@@ -1699,6 +1699,7 @@ export class CityScene {
     const cobblePos: number[] = [], cobbleNormals: number[] = [], cobbleUv: number[] = [];
     const mark: MarkSink = { pos: [], norm: [], uv: [] };
     const markYellow: MarkSink = { pos: [], norm: [], uv: [] };
+    const markBlack: MarkSink = { pos: [], norm: [], uv: [] };
     const gutter: MarkSink = { pos: [], norm: [], uv: [] };
 
     const cobbleCities = new Set(['paris', 'rome', 'london', 'cape-town', 'reykjavik']);
@@ -1932,7 +1933,7 @@ export class CityScene {
     const entrySeen = new WeakSet<CorridorEntry>();
 
 
-    const lifted = [roadPos, cobblePos, mark.pos, markYellow.pos, gutter.pos, sidewalkPos, curbPos];
+    const lifted = [roadPos, cobblePos, mark.pos, markYellow.pos, markBlack.pos, gutter.pos, sidewalkPos, curbPos];
     for (const r of world.roads) {
       const marksAt = r.lift ? lifted.map((a) => a.length) : null;
       const y = roadY(r.cls);
@@ -1999,6 +2000,10 @@ export class CityScene {
           const centre = !r.oneway && lane * 2 === count;
           if (centre && yellowCentre) {
             for (const shift of [-.13, .13]) addPaintRibbon(r.pts, x + shift, .12, 1e6, 1, markYellow, y + 0.010, 0, crossers);
+          } else if (aerial && !centre) {
+            // Ten feet of white, thirty of gap; on the highways a black dash follows so the white shows on pale tarmac.
+            addPaintRibbon(r.pts, x, 0.14, 3.05, 9.15, mark, y + 0.010, 0.9, crossers);
+            if (r.cls <= 2) addPaintRibbon(r.pts, x, 0.14, 3.05, 9.15, markBlack, y + 0.010, 0.9 - 3.05, crossers);
           } else if (!centre || usable >= 8) {
             addPaintRibbon(r.pts, x, centre ? .11 : .095, centre ? 3 : 2.4, centre ? 4 : 5.2, mark, y + 0.010, .9, crossers);
           }
@@ -2301,6 +2306,16 @@ export class CityScene {
       yMesh.receiveShadow = true;
       yMesh.renderOrder = 2;
       this.group.add(yMesh);
+    }
+    if (markBlack.pos.length) {
+      const bm = this.markingMat.clone();
+      weatherPaint(bm);
+      bm.color.set('#1b1b1c');
+      const mesh = new THREE.Mesh(makeColoredGeo(markBlack.pos, markBlack.norm, null, markBlack.uv), bm);
+      mesh.name = 'road-markings-black';
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 2;
+      this.group.add(mesh);
     }
 
     /* ------------------------------ Buildings ------------------------------ */

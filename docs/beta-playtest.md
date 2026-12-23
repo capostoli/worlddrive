@@ -58,6 +58,7 @@ Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this wo
 - **Coconut Point and Gulf Coast Town Center.** Their main streets were drawn as apartment blocks and blank boxes. They are now rows of stucco shopfronts with arches, awnings and tile cornices: terracotta and mustard at Coconut Point, cream at Gulf Coast. Bell Tower is white.
 - **Brick streets.** The survey marks streets that the aerial photographs show in red brick, such as Gulf Coast Main Street and Patio De Leon.
 - **Side streets.** Lee County driveways have mailboxes at the kerb, and streetlights hang on the timber power poles as they do there. Power poles are solid.
+- **Lane markings.** Lee County lanes use Florida's 10 ft dash and 30 ft gap, with the black contrast dash on highways. Palms no longer stand in the middle of footpaths.
 - **Stutter.** Textures are sent to the graphics card while a city loads. Before, two arriving together could hold one frame for 40 ms mid-drive.
 - **Stops on bridges.** Deliveries no longer end on a raised deck, where the next leg began with a turn between railings.
 - **Alico Road route.** The cinema stop was pinned to I-75, which sent players six kilometres round and turned the interstate two-way. Stops can no longer be on a motorway, and mall access roads count as streets.

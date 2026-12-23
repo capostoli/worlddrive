@@ -651,6 +651,23 @@ export class CityWorld {
   /** Canopies overhang a street, so some crowns were located over the tarmac. No trunk stands in a lane. */
   private clearRoadTrees(raw: RawCityData) {
     const t = raw.trees ?? [], keep: number[] = [];
+    // The survey finds a crown's middle, which can be a step away from the trunk: move those off the footpath.
+    const near = new PointGrid(12), legs: number[][] = [];
+    for (const w of raw.walks ?? []) for (let i = 0; i + 3 < w.p.length; i += 2) {
+      const [ax, ay, bx, by] = w.p.slice(i, i + 4), l = Math.hypot(bx - ax, by - ay);
+      if (l < 0.1) continue;
+      legs.push([ax, ay, (bx - ax) / l, (by - ay) / l, l, w.w / 2 + 0.55]);
+      for (let s = 0; s <= l + 5; s += 6) near.add(ax + (bx - ax) * Math.min(1, s / l), ay + (by - ay) * Math.min(1, s / l));
+    }
+    if (legs.length) for (let i = 0; i + 1 < t.length; i += 2) {
+      if (!near.some(t[i], t[i + 1], 5)) continue;
+      for (const [ax, ay, ux, uy, l, clear] of legs) {
+        const dx = t[i] - ax, dy = t[i + 1] - ay, s = dx * ux + dy * uy, d = dy * ux - dx * uy;
+        if (s < 0 || s > l || Math.abs(d) >= clear) continue;
+        const push = (d < 0 ? -clear : clear) - d;
+        t[i] -= uy * push; t[i + 1] += ux * push;
+      }
+    }
     for (let i = 0; i + 1 < t.length; i += 2) if (!this.isInsideAnyRoad(t[i], t[i + 1], 0.3)) keep.push(i / 2);
     if (keep.length === t.length >> 1) return;
     if (raw.treeH) raw.treeH = keep.map((i) => raw.treeH![i]);
