@@ -1461,8 +1461,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "pine-island-road",
@@ -1612,8 +1611,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "dunbar",
@@ -1663,8 +1661,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "bayshore",
@@ -1924,8 +1921,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "captiva",
@@ -1975,8 +1971,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "lehigh-acres",
@@ -2128,8 +2123,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "six-mile",
@@ -2229,8 +2223,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "lee-boulevard",
@@ -2281,8 +2274,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "del-prado",
