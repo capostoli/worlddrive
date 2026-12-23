@@ -785,6 +785,8 @@ export interface PlannedInter {
   poles: PlannedPole[];
   cycle: number; offset: number;
   gA: number; gB: number; amber: number; allRed: number;
+  /** Crossings of one junction (a divided road makes two or four) share a number and a cycle. */
+  group: number;
 }
 
 /* ------------------------------ Signal hardware per city ------------------------------ */
@@ -797,6 +799,8 @@ export interface SignalStyle {
   /** Vertical spacing between lens centres (horizontal heads: lateral spacing). */
   section: number;
   horizontal: boolean;
+  /** Arms span the whole approach with a head over every lane and the cross street's name beside the pole. */
+  perLane: boolean;
   armY: number; armMin: number; armMax: number;
   /** Chance of an extra repeater head on the pole. */
   poleHead: number;
@@ -809,7 +813,7 @@ const SIGNAL_STYLES: Record<string, Partial<SignalStyle>> = {
   // US: 300 mm lenses, 3-section heads with black backplates; yellow housings on a good share of approaches.
   'new-york': { housing: '#1b1f21', housingAlt: '#d3a01f', altChance: 0.42, backplate: '#0c0e0f', lensR: 0.15, headW: 0.38, headH: 1.12, headD: 0.26, section: 0.36, armY: 5.0, armMax: 7.2, poleHead: 0.4, pedWalk: '#f2f6ff', pedStop: '#ff5a1e', pedW: 0.38, pedH: 0.42, pedY: 2.4, pedLensR: 0.115, amber: 3.6 },
   // Florida DOT: long galvanised mast arms, black heads, backplates with a yellow reflective border.
-  florida: { housing: '#17191a', backplate: '#0c0e0f', backplateBorder: '#d8b521', lensR: 0.15, headW: 0.38, headH: 1.12, headD: 0.26, section: 0.36, armY: 5.6, armMax: 11.5, armMin: 4, poleHead: 0, pedWalk: '#f2f6ff', pedStop: '#ff5a1e', pedW: 0.42, pedH: 0.46, pedY: 2.5, pedLensR: 0.12, amber: 4 },
+  florida: { housing: '#17191a', backplate: '#0c0e0f', backplateBorder: '#d8b521', lensR: 0.15, headW: 0.38, headH: 1.12, headD: 0.26, section: 0.36, armY: 6.1, armMax: 17, armMin: 4, perLane: true, poleHead: 0, pedWalk: '#f2f6ff', pedStop: '#ff5a1e', pedW: 0.42, pedH: 0.46, pedY: 2.5, pedLensR: 0.12, amber: 4 },
   paris: { housing: '#23282b', housingAlt: '#2c3a33', altChance: 0.3, backplate: '', lensR: 0.1, headW: 0.28, headH: 0.9, headD: 0.22, section: 0.29, armY: 4.6, armMax: 5.4, armMin: 2.6, poleHead: 0.8, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
   london: { housing: '#141618', backplate: '#0f1113', backplateBorder: '#e8e8e2', lensR: 0.1, headW: 0.3, headH: 0.92, headD: 0.22, section: 0.3, armY: 4.7, armMax: 5.8, armMin: 2.8, poleHead: 0.7, pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.3, pedH: 0.56, pedY: 2.2, pedLensR: 0.1, amber: 3.0 },
   // Japan: horizontal 3-lamp heads on long arms; "green" is a blue-green.
@@ -824,7 +828,7 @@ const SIGNAL_STYLES: Record<string, Partial<SignalStyle>> = {
 
 const SIGNAL_STYLE_DEFAULT: SignalStyle = {
   housing: '#1b1f21', housingAlt: '#d3a01f', altChance: 0, backplate: '#0c0e0f', backplateBorder: '',
-  lensR: 0.12, headW: 0.33, headH: 1.0, headD: 0.24, section: 0.33, horizontal: false,
+  lensR: 0.12, headW: 0.33, headH: 1.0, headD: 0.24, section: 0.33, horizontal: false, perLane: false,
   armY: 4.8, armMin: 3.0, armMax: 6.6, poleHead: 0.5,
   pedWalk: '#22e86b', pedStop: '#ff2b1c', pedW: 0.32, pedH: 0.5, pedY: 2.25, pedLensR: 0.1,
   amber: 3.2, allRed: 1.6,
@@ -839,7 +843,9 @@ export function normName(s: string): string {
 }
 
 /** Arm length so the hanging head ends up over the carriageway of the road it spans. */
-function armLenFor(roadW: number, sb: number, st: SignalStyle): number {
+function armLenFor(roadW: number, sb: number, st: SignalStyle, oneway: boolean): number {
+  // The tip hangs over the middle of the farthest lane that is being signalled.
+  if (st.perLane) return clamp((oneway ? roadW : roadW * 0.5) + sb - 1.7, st.armMin, st.armMax);
   const r = clamp(roadW * 0.28, 1.0, 4.6);
   return clamp(roadW * 0.5 + sb - r, st.armMin, st.armMax);
 }
@@ -945,7 +951,7 @@ export function findCrossCandidates(world: CityWorld): CrossCand[] {
   return cands;
 }
 
-function tryCorner(world: CityWorld, cand: CrossCand, sideA: 1 | -1, sideB: 1 | -1, sb: number, occ: Occupancy, st: SignalStyle): CornerPlan | null {
+function tryCorner(world: CityWorld, cand: CrossCand, sideA: 1 | -1, sideB: 1 | -1, sb: number, occ: Occupancy, st: SignalStyle, spans?: 'A' | 'B'): CornerPlan | null {
   const { x: ox, z: oz, ax, az, nx, nz, sinT, cosT, wA, wB } = cand;
   const yOff = sideA * (wA * 0.5 + sb);
   const xOff = (yOff * cosT - sideB * (wB * 0.5 + sb)) / sinT;
@@ -958,16 +964,16 @@ function tryCorner(world: CityWorld, cand: CrossCand, sideA: 1 | -1, sideB: 1 | 
   if (world.isWaterAt(px, pz)) return null;
 
   const sideU = xOff >= 0 ? 1 : -1;
-  const axis: 'A' | 'B' = sideA === sideB ? 'A' : 'B';
+  const axis: 'A' | 'B' = spans ?? (sideA === sideB ? 'A' : 'B');
   let armDx: number, armDz: number, armLen: number, headNx: number, headNz: number;
   if (axis === 'A') {
     armDx = -sideA * nx; armDz = -sideA * nz;
-    armLen = armLenFor(wA, sb, st);
+    armLen = armLenFor(wA, sb, st, world.roads[cand.roadA].oneway);
     headNx = -sideU * ax; headNz = -sideU * az;
   } else {
     const mx = -sinT * ax + cosT * nx, mz = -sinT * az + cosT * nz; // normal to road B pointing to +sideB
     armDx = -sideB * mx; armDz = -sideB * mz;
-    armLen = armLenFor(wB, sb, st);
+    armLen = armLenFor(wB, sb, st, world.roads[cand.roadB].oneway);
     const bx = cosT * ax + sinT * nx, bz = cosT * az + sinT * nz;
     headNx = -sideB * bx; headNz = -sideB * bz;
   }
@@ -990,7 +996,7 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
   // Where the map records traffic signals, only signalise the junctions that really have them.
   const real = world.raw.props?.signals ?? [];
   const isSignalised = (x: number, z: number): boolean => {
-    if (real.length < 40) return true;
+    if (real.length < 40 && !st.perLane) return true;
     for (let i = 0; i + 1 < real.length; i += 2) if (Math.hypot(real[i] - x, real[i + 1] - z) < 24) return true;
     return false;
   };
@@ -999,25 +1005,32 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
     if (polesUsed >= maxPoles) break;
     // Spacing keeps dense grids from turning into a forest of poles and dedupes multi-road junctions.
     let tooClose = false;
+    let main: PlannedInter | null = null;
     const minSep = cand.tier === 0 ? 46 : 36;
     for (const s of selected) {
       const d = Math.hypot(s.cand.x - cand.x, s.cand.z - cand.z);
-      if (d < (s.cand.tier === 0 ? Math.max(minSep, 46) : minSep)) { tooClose = true; break; }
+      if (d < (s.cand.tier === 0 ? Math.max(minSep, 46) : minSep)) {
+        // The other carriageway of a divided road belongs to the same junction, with arms of its own.
+        if (st.perLane && d > 7 && sameJunction(s.cand, cand)) { main ??= s; continue; }
+        tooClose = true; break;
+      }
     }
     if (tooClose || !isSignalised(cand.x, cand.z)) continue;
 
     // Corner order alternates parity (A, B, A, B) so a 2-pole set covers one approach on each road.
     const plans: CornerPlan[] = [];
     const order: [1 | -1, 1 | -1][] = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
-    for (const [sa, sb] of order) {
+    if (st.perLane) plans.push(...farSideArms(world, cand, order, occ, st));
+    else for (const [sa, sb] of order) {
       let plan: CornerPlan | null = null;
       for (const off of [1.75, 2.2, 1.4, 2.65]) { plan = tryCorner(world, cand, sa, sb, off, occ, st); if (plan) break; }
       if (plan) plans.push(plan);
     }
-    if (plans.length < 2) continue;
+    if (plans.length < (st.perLane ? 1 : 2)) continue;
 
     let take: CornerPlan[];
-    if (cand.tier === 0 && plans.length >= 3 && fourUsed + plans.length <= fourCap) {
+    if (st.perLane) take = plans;
+    else if (cand.tier === 0 && plans.length >= 3 && fourUsed + plans.length <= fourCap) {
       take = plans;
       fourUsed += plans.length;
     } else {
@@ -1051,11 +1064,64 @@ function planSignals(world: CityWorld, atlas: Atlas, cityId: string, maxPoles: n
       bladeA: cellA, bladeB: cellB,
       ax: cand.ax, az: cand.az, bx, bz,
     }));
-    selected.push({ cand, poles, cycle: total, offset: rnd() * total, gA, gB, amber, allRed });
+    const plan: PlannedInter = { cand, poles, cycle: total, offset: rnd() * total, gA, gB, amber, allRed, group: selected.length };
+    if (main) {
+      // Same clock as the first crossing; when the roads swap roles, so do the greens.
+      const swapped = Math.abs(cand.ax * main.cand.ax + cand.az * main.cand.az) < 0.7;
+      plan.group = main.group; plan.cycle = main.cycle;
+      plan.gA = swapped ? main.gB : main.gA; plan.gB = swapped ? main.gA : main.gB;
+      plan.offset = swapped ? main.offset - (main.gA + main.amber + main.allRed) : main.offset;
+    }
+    selected.push(plan);
     polesUsed += poles.length;
     for (const p of poles) occ.add(p.x, p.z, 0.45);
   }
+  if (!st.perLane) return selected;
+  // Drivers look at the far side: where one approach meets two crossings in a row, only the last keeps its arm.
+  for (const s of selected) {
+    s.poles = s.poles.filter((p) => !selected.some((o) => {
+      if (o === s || o.group !== s.group) return false;
+      const dx = o.cand.x - s.cand.x, dz = o.cand.z - s.cand.z;
+      const ahead = -(dx * p.headNx + dz * p.headNz), side = Math.abs(dx * p.headNz - dz * p.headNx);
+      return ahead > 6 && side < 6 && o.poles.some((q) => q.headNx * p.headNx + q.headNz * p.headNz > 0.8);
+    }));
+  }
   return selected;
+}
+
+/** One arm per approach, on whichever far corner has room, the driver's right-hand side first. */
+function farSideArms(world: CityWorld, cand: CrossCand, corners: [1 | -1, 1 | -1][], occ: Occupancy, st: SignalStyle): CornerPlan[] {
+  const out: CornerPlan[] = [];
+  for (const spans of ['A', 'B'] as const) {
+    const found: CornerPlan[] = [];
+    for (const off of [1.75, 2.4, 3.4, 4.6, 6]) for (const [sa, sb] of corners) {
+      const p = tryCorner(world, cand, sa, sb, off, occ, st, spans);
+      if (p && hasApproach(world, cand, p)) found.push(p);
+    }
+    // Facing the driver, their right is the head's left.
+    const right = (p: CornerPlan) => (p.x - cand.x) * p.headNz - (p.z - cand.z) * p.headNx;
+    for (const dir of [1, -1]) {
+      const same = found.filter((p) => (p.headNx * found[0].headNx + p.headNz * found[0].headNz) * dir > 0);
+      const pick = same.find((p) => right(p) > 0 && !out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1.2))
+        ?? same.find((p) => !out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1.2));
+      if (pick) out.push(pick);
+    }
+  }
+  return out;
+}
+
+/** Two crossings are one junction when they share a street name. */
+function sameJunction(a: CrossCand, b: CrossCand): boolean {
+  const names = [a.nameA, a.nameB].filter(Boolean).map(normName);
+  return [b.nameA, b.nameB].some((n) => n !== '' && names.includes(normName(n)));
+}
+
+/** Whether anyone drives towards the face of this head: one-way roads are only seen from one end. */
+function hasApproach(world: CityWorld, c: CrossCand, p: CornerPlan): boolean {
+  if (!world.roads[p.axis === 'A' ? c.roadA : c.roadB].oneway) return true;
+  const dx = p.axis === 'A' ? c.ax : c.cosT * c.ax + c.sinT * c.nx;
+  const dz = p.axis === 'A' ? c.az : c.cosT * c.az + c.sinT * c.nz;
+  return dx * p.headNx + dz * p.headNz < 0;
 }
 
 /* ------------------------------ Dynamic lenses ------------------------------ */
@@ -1082,7 +1148,7 @@ interface PedRef { stop: number; walk: number; axis: 0 | 1; }
 export interface SigInter {
   x: number; z: number;
   ax: number; az: number; bx: number; bz: number;
-  hwA: number; hwB: number;
+  hwA: number; hwB: number; group: number;
   cycle: number; offset: number;
   /** Phase boundaries: [0, gA, +amber, +allRed, +gB, +amber, +allRed] (last entry = cycle). */
   cum: number[];
@@ -1162,7 +1228,7 @@ function emitSignalIntersection(g: Geo, inter: PlannedInter, st: SignalStyle, po
   const cum = [0, inter.gA, inter.gA + inter.amber, inter.gA + inter.amber + inter.allRed];
   cum.push(cum[3] + inter.gB, cum[4] + inter.amber, cum[5] + inter.allRed);
   const si: SigInter = {
-    x: c.x, z: c.z, ax: c.ax, az: c.az, bx: inter.poles[0].bx, bz: inter.poles[0].bz,
+    x: c.x, z: c.z, ax: c.ax, az: c.az, bx: c.cosT * c.ax + c.sinT * c.nx, bz: c.cosT * c.az + c.sinT * c.nz, group: inter.group,
     hwA: c.wA / 2, hwB: c.wB / 2, cycle: inter.cycle, offset: inter.offset, cum,
     heads: [], peds: [],
     pedOn: [C(st.pedStop, 1.9), C(st.pedWalk, 1.7)],
@@ -1183,7 +1249,9 @@ function emitSignalIntersection(g: Geo, inter: PlannedInter, st: SignalStyle, po
     const armRot = Math.atan2(p.armDx, p.armDz);
     const acx = p.x + p.armDx * p.armLen * 0.5, acz = p.z + p.armDz * p.armLen * 0.5;
     g.world();
-    metal.box(poleCol, acx, armY - 0.045, acz, 0.09, 0.09, p.armLen, armRot);
+    const thick = st.perLane ? 0.17 : 0.09;
+    metal.box(poleCol, acx, armY - thick / 2, acz, thick, thick, p.armLen, armRot);
+    if (st.perLane) metal.cyl(poleCol, p.x, p.z, 0.2, 0.15, SIDEWALK_Y + 0.2, armY - SIDEWALK_Y + 0.1, 8);
     // small gusset where the arm meets the pole
     const gx = p.x + p.armDx * 0.32, gz = p.z + p.armDz * 0.32;
     metal.box(poleCol, gx, armY + 0.045, gz, 0.06, 0.06, 0.62, armRot);
@@ -1193,6 +1261,24 @@ function emitSignalIntersection(g: Geo, inter: PlannedInter, st: SignalStyle, po
 
     /* ---- signal head hanging from the arm ---- */
     emitSignalHead(g, L, si, axis, p.headX, p.headZ, Math.atan2(p.headNx, p.headNz), headY, st, housing);
+
+    if (st.perLane) {
+      const face = Math.atan2(p.headNx, p.headNz);
+      for (let back = 3.5; p.armLen - back > 2.6; back += 3.5) {
+        const hx = p.headX - p.armDx * back, hz = p.headZ - p.armDz * back;
+        g.world();
+        metal.box(poleCol, hx, headY + st.headH / 2, hz, 0.075, hangerH, 0.075, face);
+        emitSignalHead(g, L, si, axis, hx, hz, face, headY, st, housing);
+      }
+      // The name of the street being crossed hangs from the arm next to the pole.
+      const cell = p.axis === 'A' ? p.bladeB : p.bladeA, sw = Math.min(2.5, p.armLen - 1.2);
+      if (cell >= 0 && sw > 1.6) {
+        const at = 0.45 + sw / 2, bx = p.x + p.armDx * at, bz = p.z + p.armDz * at, y = armY - 0.5;
+        g.world();
+        metal.box(poleCol, bx, y - 0.26, bz, sw + 0.06, 0.52, 0.05, Math.atan2(p.headNx, p.headNz));
+        g.signWorld(cell, false, bx + p.headNx * 0.03, y, bz + p.headNz * 0.03, sw, 0.47, p.headNx, p.headNz, false);
+      }
+    }
 
     /* ---- optional repeater head on the pole itself ---- */
     if (p.poleHead) {
@@ -1362,6 +1448,12 @@ class SignalControllerImpl implements SignalController {
       for (const it of this.inters) consider(it);
     }
     if (!best) return null;
+    // Between two crossings of one junction: keep going and clear it.
+    for (const it of this.inters) {
+      if (it === best || it.group !== (best as SigInter).group) continue;
+      const dx = it.x - x, dz = it.z - z;
+      if (dx * hx + dz * hz < 0 && Math.hypot(dx, dz) < 46 && Math.abs(dx * hz - dz * hx) < Math.max(it.hwA, it.hwB) + 2.2) return null;
+    }
     return bestAxis === 0 ? (best as SigInter).stA : (best as SigInter).stB;
   }
 }

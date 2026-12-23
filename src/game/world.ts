@@ -796,6 +796,32 @@ export class CityWorld {
     return false;
   }
 
+  /** Carriageways that cut across one stretch of road at the same level, as [x, y, dirX, dirY, length, half width] each. */
+  crossingRoads(road: Road, x1: number, y1: number, x2: number, y2: number): number[][] {
+    const len = Math.hypot(x2 - x1, y2 - y1), out: number[][] = [];
+    if (len < 0.05) return out;
+    const ux = (x2 - x1) / len, uy = (y2 - y1) / len, seen = new Set<number>();
+    for (let cx = Math.floor(Math.min(x1, x2) / CELL) - 1; cx <= Math.floor(Math.max(x1, x2) / CELL) + 1; cx++) {
+      for (let cy = Math.floor(Math.min(y1, y2) / CELL) - 1; cy <= Math.floor(Math.max(y1, y2) / CELL) + 1; cy++) {
+        for (const i of this.roadGrid.get(ckey(cx, cy)) ?? []) {
+          if (seen.has(i)) continue;
+          seen.add(i);
+          const s = this.segs[i], o = this.roads[s.roadIdx];
+          if (s.roadIdx === road.idx || o.cls > 5 || !!o.lift !== !!road.lift) continue;
+          const dx = s.x2 - s.x1, dy = s.y2 - s.y1, l = Math.hypot(dx, dy);
+          if (l < 0.5 || Math.abs(dx * uy - dy * ux) < 0.5 * l) continue;
+          const reach = s.halfW + road.width / 2 + 1;
+          // Side of this road's line on which either end of the other one lies, and where along it.
+          const a1 = (s.x1 - x1) * ux + (s.y1 - y1) * uy, a2 = (s.x2 - x1) * ux + (s.y2 - y1) * uy;
+          const b1 = (s.x1 - x1) * uy - (s.y1 - y1) * ux, b2 = (s.x2 - x1) * uy - (s.y2 - y1) * ux;
+          if (Math.max(a1, a2) < -reach || Math.min(a1, a2) > len + reach || Math.min(b1, b2) > reach || Math.max(b1, b2) < -reach) continue;
+          out.push([s.x1, s.y1, dx / l, dy / l, l, s.halfW]);
+        }
+      }
+    }
+    return out;
+  }
+
   /** True when (x,y) lies inside any road corridor (used to trim raised sidewalks at junctions). */
   isInsideAnyRoad(x: number, y: number, margin = 0, ignoreRoadIdx = -1): boolean {
     const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);

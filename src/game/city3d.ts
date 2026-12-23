@@ -331,12 +331,19 @@ interface MarkSink {
 }
 
 /** Thin worn paint ribbon used for lane dashes and edge lines (faces up). */
-function addPaintRibbon(pts: number[], lateral: number, width: number, dash: number, gap: number, sink: MarkSink, y: number, phase = 0): void {
+function addPaintRibbon(pts: number[], lateral: number, width: number, dash: number, gap: number, sink: MarkSink, y: number, phase = 0, crossers?: number[][][]): void {
   const n = pts.length / 2;
   if (n < 2) return;
   const period = dash + gap;
   let phaseOff = ((phase % period) + period) % period;
+  // Stretches of the current segment that lie inside a crossing carriageway stay unpainted.
+  let holes: [number, number][] = [];
   const emitRun = (x1: number, z1: number, ux: number, uz: number, px: number, pz: number, ox: number, oz: number, d0: number, d1: number) => {
+    for (const [h0, h1] of holes) {
+      if (h1 <= d0 || h0 >= d1) continue;
+      emitRun(x1, z1, ux, uz, px, pz, ox, oz, d0, h0);
+      d0 = h1;
+    }
     if (d1 - d0 < 0.04) return;
     const ax = x1 + ux * d0 + ox, az = z1 + uz * d0 + oz;
     const bx = x1 + ux * d1 + ox, bz = z1 + uz * d1 + oz;
@@ -362,6 +369,26 @@ function addPaintRibbon(pts: number[], lateral: number, width: number, dash: num
     const ux = dx / len, uz = dz / len;
     const px = -uz, pz = ux;
     const ox = px * lateral, oz = pz * lateral;
+    holes = [];
+    for (const [rx, rz, vx, vz, l, hw] of crossers?.[i] ?? []) {
+      // Clip this line against the other road's rectangle, first along it and then across.
+      const sx = x1 + ox - rx, sz = z1 + oz - rz;
+      let h0 = 0, h1 = len;
+      for (const [at, rate, lo, hi] of [[sx * vx + sz * vz, ux * vx + uz * vz, 0, l], [sx * vz - sz * vx, ux * vz - uz * vx, -hw, hw]]) {
+        if (Math.abs(rate) < 1e-6) { if (at < lo || at > hi) h1 = -1; continue; }
+        const a = (lo - at) / rate, b = (hi - at) / rate;
+        h0 = Math.max(h0, Math.min(a, b)); h1 = Math.min(h1, Math.max(a, b));
+      }
+      if (h1 > h0) holes.push([h0, h1]);
+    }
+    if (holes.length > 1) {
+      holes.sort((a, b) => a[0] - b[0]);
+      holes = holes.reduce<[number, number][]>((m, h) => {
+        const last = m[m.length - 1];
+        if (last && h[0] <= last[1]) last[1] = Math.max(last[1], h[1]); else m.push(h);
+        return m;
+      }, []);
+    }
     // Walk the segment in dash/gap runs while carrying the phase across polyline vertices, so dashed lines
     // stay periodic around bends and solid lines (dash >= 1e6) are continuous across every way segment.
     let d = 0;
@@ -1813,22 +1840,24 @@ export class CityScene {
 
       // Lane paint: centre line + lane dividers on wider avenues.
       if ((!cob || aerial) && r.cls <= (aerial ? 4 : 5) && r.length > 14 && r.width >= 6.4) {
+        const crossers: number[][][] = [];
+        for (let i = 0; i + 3 < r.pts.length; i += 2) crossers.push(world.crossingRoads(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]));
         const yellowCentre = !r.oneway && (aerial !== null || ['new-york', 'cape-town', 'rio', 'tokyo'].includes(world.raw.id) && usable >= 10.5);
         for (let lane = 1; lane < count && usable >= 6.3; lane++) {
           const x = start + lane * lanes.width;
           const centre = !r.oneway && lane * 2 === count;
           if (centre && yellowCentre) {
-            for (const shift of [-.13, .13]) addPaintRibbon(r.pts, x + shift, .12, 1e6, 1, markYellow, y + .010);
+            for (const shift of [-.13, .13]) addPaintRibbon(r.pts, x + shift, .12, 1e6, 1, markYellow, y + 0.010, 0, crossers);
           } else if (!centre || usable >= 8) {
-            addPaintRibbon(r.pts, x, centre ? .11 : .095, centre ? 3 : 2.4, centre ? 4 : 5.2, mark, y + .010, .9);
+            addPaintRibbon(r.pts, x, centre ? .11 : .095, centre ? 3 : 2.4, centre ? 4 : 5.2, mark, y + 0.010, .9, crossers);
           }
         }
         // Parking-lane line where cars are parked along the kerb; otherwise a kerb-side edge line on major roads.
         for (const side of [1, -1] as const) {
           const parked = side === 1 ? r.parkR : r.parkL;
-          if (parked) addPaintRibbon(r.pts, side * (r.width * 0.5 - 2.3), 0.09, 1e6, 1, mark, y + 0.010, 0);
-          else if (aerial && (r.oneway || !(r.kerbs ?? 0))) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.3), 0.12, 1e6, 1, r.oneway && side === -1 && r.cls <= 3 ? markYellow : mark, y + 0.010, 0);
-          else if (r.cls <= 3 && r.width >= 10.5) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.45), 0.1, 1e6, 1, mark, y + 0.010, 0);
+          if (parked) addPaintRibbon(r.pts, side * (r.width * 0.5 - 2.3), 0.09, 1e6, 1, mark, y + 0.010, 0, crossers);
+          else if (aerial && (r.oneway || !(r.kerbs ?? 0))) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.3), 0.12, 1e6, 1, r.oneway && side === -1 && r.cls <= 3 ? markYellow : mark, y + 0.010, 0, crossers);
+          else if (r.cls <= 3 && r.width >= 10.5) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.45), 0.1, 1e6, 1, mark, y + 0.010, 0, crossers);
         }
       }
       if (marksAt) lifted.forEach((a, k) => { for (let i = marksAt[k]; i < a.length; i += 3) a[i + 1] += liftAt(r, a[i], a[i + 2]); });
