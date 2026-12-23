@@ -1411,8 +1411,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "iona",
@@ -1768,8 +1767,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "alva",
@@ -2336,8 +2334,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "santa-barbara",
