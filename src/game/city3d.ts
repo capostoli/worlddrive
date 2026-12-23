@@ -1997,7 +1997,7 @@ export class CityScene {
         if (r.cls <= 4) for (const e of pavedEdges(world, r, side, 2.7, -0.4)) {
           if (e.pts.length < 8) continue;
           const cut: number[][][] = [];
-          for (let i = 0; i + 3 < e.pts.length; i += 2) cut.push(world.crossingRoads(r, e.pts[i], e.pts[i + 1], e.pts[i + 2], e.pts[i + 3]));
+          for (let i = 0; i + 3 < e.pts.length; i += 2) cut.push(world.crossingRoads(r, e.pts[i], e.pts[i + 1], e.pts[i + 2], e.pts[i + 3], true));
           addPaintRibbon(e.pts, 0, 0.12, 1e6, 1, r.oneway && side === -1 ? markYellow : mark, y + 0.010, 0, cut);
           paintTurnArrows(world, r, side, e, mark, y + 0.011);
         }
@@ -2011,8 +2011,11 @@ export class CityScene {
 
       // Lane paint: centre line + lane dividers on wider avenues.
       if ((!cob || aerial) && r.cls <= (aerial ? 4 : 5) && r.length > 14 && r.width >= (aerial && r.oneway ? 4.6 : 6.4)) {
-        const crossers: number[][][] = [];
-        for (let i = 0; i + 3 < r.pts.length; i += 2) crossers.push(world.crossingRoads(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]));
+        const crossers: number[][][] = [], merging: number[][][] = [];
+        for (let i = 0; i + 3 < r.pts.length; i += 2) {
+          crossers.push(world.crossingRoads(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]));
+          if (aerial) merging.push(world.crossingRoads(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3], true));
+        }
         const yellowCentre = !r.oneway && (aerial !== null || ['new-york', 'cape-town', 'rio', 'tokyo'].includes(world.raw.id) && usable >= 10.5);
         for (let lane = 1; lane < count && usable >= 6.3; lane++) {
           const x = start + lane * lanes.width;
@@ -2031,7 +2034,7 @@ export class CityScene {
         for (const side of [1, -1] as const) {
           const parked = side === 1 ? r.parkR : r.parkL;
           if (parked) addPaintRibbon(r.pts, side * (r.width * 0.5 - 2.3), 0.09, 1e6, 1, mark, y + 0.010, 0, crossers);
-          else if (aerial && (r.oneway || !(r.kerbs ?? 0))) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.3), 0.12, 1e6, 1, r.oneway && side === -1 ? markYellow : mark, y + 0.010, 0, crossers);
+          else if (aerial && (r.oneway || !(r.kerbs ?? 0))) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.3), 0.12, 1e6, 1, r.oneway && side === -1 ? markYellow : mark, y + 0.010, 0, merging);
           else if (r.cls <= 3 && r.width >= 10.5) addPaintRibbon(r.pts, side * (r.width * 0.5 - 0.45), 0.1, 1e6, 1, mark, y + 0.010, 0, crossers);
         }
       }

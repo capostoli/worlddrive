@@ -423,6 +423,8 @@ export class CityWorld {
     };
     if (raw.bays) this.parkInBays(raw.bays, rnd);
     for (const r of this.roads) {
+      // Nobody parks on a Lee County highway or its bridges, or where the survey found no pavement.
+      if (raw.ground && (r.cls <= 3 || !r.kerbs)) continue;
       if (r.cls < 2 || r.cls > 7 || r.width < 7.2 || r.length < 24) continue;
       const dens = density * (r.cls === 7 ? 0.3 : r.cls === 6 ? 0.62 : 1);
       const pts = r.pts;
@@ -902,8 +904,11 @@ export class CityWorld {
     return w[i] + ((w[i + 1] ?? w[i]) - w[i]) * (k - i);
   }
 
-  /** Carriageways that cut across one stretch of road at the same level, as [x, y, dirX, dirY, length, extent right, extent left] each. */
-  crossingRoads(road: Road, x1: number, y1: number, x2: number, y2: number): number[][] {
+  /**
+   * Carriageways that cut across one stretch of road at the same level, as [x, y, dirX, dirY, length, extent right, extent left] each.
+   * With `merging`, also those that slide in at a shallow angle, a little narrower so a shared edge survives.
+   */
+  crossingRoads(road: Road, x1: number, y1: number, x2: number, y2: number, merging = false): number[][] {
     const len = Math.hypot(x2 - x1, y2 - y1), out: number[][] = [];
     if (len < 0.05) return out;
     const ux = (x2 - x1) / len, uy = (y2 - y1) / len, seen = new Set<number>();
@@ -915,14 +920,15 @@ export class CityWorld {
           const s = this.segs[i], o = this.roads[s.roadIdx];
           if (s.roadIdx === road.idx || o.cls > 5 || !!o.lift !== !!road.lift) continue;
           const dx = s.x2 - s.x1, dy = s.y2 - s.y1, l = Math.hypot(dx, dy);
-          if (l < 0.5 || Math.abs(dx * uy - dy * ux) < 0.5 * l) continue;
+          const turn = Math.abs(dx * uy - dy * ux) / l, inset = turn < 0.5 ? 0.7 : 0;
+          if (l < 0.5 || turn < (merging ? 0.07 : 0.5)) continue;
           const reach = s.halfW + road.width / 2 + 1;
           // Side of this road's line on which either end of the other one lies, and where along it.
           const a1 = (s.x1 - x1) * ux + (s.y1 - y1) * uy, a2 = (s.x2 - x1) * ux + (s.y2 - y1) * uy;
           const b1 = (s.x1 - x1) * uy - (s.y1 - y1) * ux, b2 = (s.x2 - x1) * uy - (s.y2 - y1) * ux;
           if (Math.max(a1, a2) < -reach || Math.min(a1, a2) > len + reach || Math.min(b1, b2) > reach || Math.max(b1, b2) < -reach) continue;
           const at = s.from + l * (Math.abs(b1 - b2) > 1e-6 ? clamp(b1 / (b1 - b2), 0, 1) : 0);
-          out.push([s.x1, s.y1, dx / l, dy / l, l, s.halfW + this.paveWidth(o, at, 1), s.halfW + this.paveWidth(o, at, -1)]);
+          out.push([s.x1, s.y1, dx / l, dy / l, l, s.halfW + this.paveWidth(o, at, 1) - inset, s.halfW + this.paveWidth(o, at, -1) - inset]);
         }
       }
     }
