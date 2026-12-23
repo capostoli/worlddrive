@@ -164,6 +164,8 @@ export interface RawCityData {
   hedges?: number[];
   /** Surveyed wild undergrowth: x, y, height of each clump in metres. */
   scrub?: number[];
+  /** Screened pool enclosures seen by the lidar: x, y, heading in degrees, width, depth and height of each. */
+  cages?: number[];
   /** Detached footpaths (surveyed), centre lines with a width. */
   walks?: RawWaterway[];
   /** Parking bays: x, y and heading in degrees of a car driven in nose first. */

@@ -2258,6 +2258,7 @@ export class CityScene {
       if (this.waterfront.isSeaward(this.extraTrees[i], this.extraTrees[i + 1], 30)) this.extraTrees.splice(i, 2);
     }
     this.buildTrees();
+    this.buildPoolCages();
 
     /* ------------------------------ Street lamps ------------------------------ */
     this.buildLamps();
@@ -3335,6 +3336,51 @@ export class CityScene {
         this.registerTrees(mesh, thin ? sparse : far ? near : 0, thin ? Infinity : far ? sparse : near);
         this.group.add(mesh);
       }
+    }
+  }
+
+  /** Screened pool enclosures behind the houses: an aluminium frame with a sloping shoulder and a flat top, see-through. */
+  private buildPoolCages(): void {
+    type V = [number, number, number];
+    const cages = this.world.raw.cages;
+    if (!cages?.length) return;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    const ctx = cv.getContext('2d')!;
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = 'rgba(128,132,130,0.34)'; ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 4); ctx.fillRect(0, 124, 128, 4); ctx.fillRect(0, 0, 4, 128); ctx.fillRect(124, 0, 4, 128);
+    const map = new THREE.CanvasTexture(cv);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+    const BLOCK = 420, blocks = new Map<string, { pos: number[]; norm: number[]; uv: number[]; col: number[] }>();
+    const bronze = new THREE.Color('#4a4038'), pale = new THREE.Color('#dfe2df');
+    for (let i = 0; i + 5 < cages.length; i += 6) {
+      const [x, z, deg, w, d, h] = cages.slice(i, i + 6);
+      const key = `${Math.floor(x / BLOCK)},${Math.floor(z / BLOCK)}`;
+      let b = blocks.get(key);
+      if (!b) { b = { pos: [], norm: [], uv: [], col: [] }; blocks.set(key, b); }
+      const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), col = rand(i * 7 + 5) < 0.7 ? bronze : pale;
+      const eave = Math.max(2.2, h - 0.9), inset = Math.min(1.2, Math.min(w, d) * 0.22);
+      const at = (px: number, py: number, pz: number): V => [x + px * c - pz * s, py, z + px * s + pz * c];
+      const sheet = (q: V[], n: V, across: number, up: number) => {
+        const u = Math.max(1, Math.round(across / 2.1)), v = Math.max(1, Math.round(up / 2.1)), uv = [[0, 0], [u, 0], [u, v], [0, v]];
+        for (const k of [0, 1, 2, 0, 2, 3]) { b!.pos.push(...q[k]); b!.norm.push(n[0] * c - n[2] * s, n[1], n[0] * s + n[2] * c); b!.uv.push(uv[k][0], uv[k][1]); b!.col.push(col.r, col.g, col.b); }
+      };
+      const W = w / 2, D = d / 2, wi = W - inset, di = D - inset;
+      for (const [ax, az, bx, bz, nx, nz] of [[-W, -D, W, -D, 0, -1], [W, -D, W, D, 1, 0], [W, D, -W, D, 0, 1], [-W, D, -W, -D, -1, 0]]) {
+        const len = Math.hypot(bx - ax, bz - az), ix = (v: number) => clamp(v, -wi, wi), iz = (v: number) => clamp(v, -di, di);
+        sheet([at(ax, 0, az), at(bx, 0, bz), at(bx, eave, bz), at(ax, eave, az)], [nx, 0, nz], len, eave);
+        sheet([at(ax, eave, az), at(bx, eave, bz), at(ix(bx), h, iz(bz)), at(ix(ax), h, iz(az))], [nx * 0.6, 0.8, nz * 0.6], len, 1.5);
+      }
+      sheet([at(-wi, h, -di), at(wi, h, -di), at(wi, h, di), at(-wi, h, di)], [0, 1, 0], wi * 2, di * 2);
+    }
+    const mat = new THREE.MeshStandardMaterial({ map, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.2 });
+    for (const b of blocks.values()) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = 'pool-cages'; mesh.receiveShadow = true;
+      this.group.add(mesh);
     }
   }
 

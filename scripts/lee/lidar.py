@@ -661,6 +661,67 @@ def hedges(raw, half, H, ndvi):
     print(f"  {len(xx)} hedge bushes of {len(d)}", flush=True)
 
 
+def pool_cages(city, raw, half, H):
+    """Screened pool enclosures: a bright blue pool behind a house whose frame the lidar saw overhead."""
+    z = np.load(os.path.join(WORK, city['id'] + '.npz'))
+    a, ph = z['rgbn'], float(z['half'])
+    N = a.shape[0]; res = 2 * ph / N
+    r, g, b, ir = (a[..., i].astype(np.int16) for i in range(4))
+    m = ((b - r > 30) & (g - r > 22) & (ir < r + 12) & (g > 105)).astype(np.uint8)
+    house = np.zeros((N, N), np.uint8); wet = np.zeros((N, N), np.uint8); owner = np.zeros(H.shape, np.int32)
+    for q in raw['areas']:
+        if q['k'] == 8: cv2.fillPoly(wet, [((np.array(q['p'], float).reshape(-1, 2) + ph) / res).astype(np.int32)], 1)
+    for i, q in enumerate(raw['buildings']):
+        pts = np.array(q['p'], float).reshape(-1, 2)
+        cv2.fillPoly(house, [((pts + ph) / res).astype(np.int32)], 1); cv2.fillPoly(owner, [((pts + half) / RES).astype(np.int32)], i + 1)
+    m[(cv2.dilate(wet, np.ones((9, 9))) > 0) | (house > 0)] = 0
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3)))
+    k, _, st, ce = cv2.connectedComponentsWithStats(m)
+    out, pools = [], 0
+    for i in range(1, k):
+        area = st[i, 4] * res * res
+        if not 9 < area < 120 or st[i, 4] < 0.42 * st[i, 2] * st[i, 3]: continue
+        c = ce[i] * res - ph
+        u = ((c + half) / RES).astype(int); R = int(11 / RES)
+        if (u < R).any() or (u >= H.shape[0] - R).any(): continue
+        near = owner[u[1] - R:u[1] + R + 1, u[0] - R:u[0] + R + 1]; h = H[u[1] - R:u[1] + R + 1, u[0] - R:u[0] + R + 1]
+        gy, gx = np.mgrid[-R:R + 1, -R:R + 1] * RES
+        ids = near[(near > 0)]
+        if not len(ids): continue
+        pools += 1
+        b0 = raw['buildings'][np.bincount(ids).argmax() - 1]
+        pts = np.array(b0['p'], float).reshape(-1, 2); e = np.roll(pts, -1, 0) - pts; e = e[np.argmax(np.hypot(e[:, 0], e[:, 1]))]
+        t = math.atan2(e[1], e[0]); ca, sa = math.cos(t), math.sin(t)
+        frame = ((h > 2.1) & (h < 6.5) & (near == 0) & (np.hypot(gx, gy) < 10)).astype(np.uint8)
+        frame = cv2.morphologyEx(frame, cv2.MORPH_CLOSE, np.ones((5, 5)))
+        kk, lab = cv2.connectedComponents(frame)
+        core = lab[np.hypot(gx, gy) < 2.2]; core = core[core > 0]
+        if len(core) < 0.35 * (np.hypot(gx, gy) < 2.2).sum(): continue
+        sel = lab == np.bincount(core).argmax()
+        x, y = gx[sel], gy[sel]; p, q = x * ca + y * sa, -x * sa + y * ca
+        p0, p1 = np.percentile(p, [4, 96]); q0, q1 = np.percentile(q, [4, 96])
+        w, d = p1 - p0 + 0.4, q1 - q0 + 0.4
+        # Trees over a pool make ragged shapes; a cage fills its rectangle.
+        if not (4 < w < 19 and 4 < d < 19) or sel.sum() * RES * RES < 0.62 * w * d: continue
+        mp, mq = (p0 + p1) / 2, (q0 + q1) / 2
+        out += [round(float(c[0] + mp * ca - mq * sa), 1), round(float(c[1] + mp * sa + mq * ca), 1), round(math.degrees(t) % 180), round(float(w), 1), round(float(d), 1), round(float(np.clip(np.percentile(h[sel], 75), 2.5, 5.2)), 1)]
+    raw['cages'] = out
+    # Returns off the frame had been taken for tree crowns and hedges.
+    lost = 0
+    for name, step in (('trees', 2), ('hedges', 3), ('scrub', 3)):
+        t = np.array(raw.get(name) or [], float).reshape(-1, step)
+        if not len(t) or not out: continue
+        inside = np.zeros(len(t), bool)
+        for x, y, deg, w, d, _ in np.array(out).reshape(-1, 6):
+            c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg)); dx, dy = t[:, 0] - x, t[:, 1] - y
+            inside |= (np.abs(dx * c + dy * s) < w / 2 + 0.3) & (np.abs(-dx * s + dy * c) < d / 2 + 0.3)
+        raw[name] = [round(float(v), 1) for v in t[~inside].ravel()]
+        if name == 'trees': raw['treeH'] = [h for h, i in zip(raw['treeH'], inside) if not i]
+        lost += int(inside.sum())
+    print(f"  {lost} plants inside them dropped", flush=True)
+    print(f"  {pools} pools behind houses, {len(out) // 6} with a screen cage", flush=True)
+
+
 def scrub(raw, half, H, ndvi):
     """Wild undergrowth beside the streets: palmetto and brush, both in the open and under the edge of the woods."""
     n = H.shape[0]
@@ -716,6 +777,7 @@ def build(city, folder):
     parking(raw, half, taken, ndvi)
     trees(raw, half, H, soft, img, ndvi, taken)
     hedges(raw, half, H, ndvi)
+    pool_cages(city, raw, half, H)
     scrub(raw, half, H, ndvi)
     raw['stats']['buildings'] = len(raw['buildings'])
     raw['ground'] = {'near': city['radius'] + 330, 'far': 7400, 'tiles': tiles(city, raw)}
