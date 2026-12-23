@@ -38,6 +38,7 @@ varying vec3 vTanV;
 varying vec2 vAux;
 uniform float uNight;
 uniform float uSnow;
+uniform float uLate; // 0 = shops open, 1 = the small hours
 uniform float uWinGlow;
 uniform float uBump;
 uniform vec3 uShopA;
@@ -495,7 +496,7 @@ if (wdWall > 0.5) {
 
   // Shopfront security grille (one bay in ten has the shutter down).
   float shopShut = 0.0;
-  if (isShop > 0.5 && wdShopStyle < 0.5) shopShut = step(0.9, wdHash21(vec2(cellX * 1.9 + wdSeed * 13.0, 4.1)));
+  if (isShop > 0.5 && wdShopStyle < 0.5) shopShut = step(mix(0.9, 0.38, uLate), wdHash21(vec2(cellX * 1.9 + wdSeed * 13.0, 4.1)));
 
   // Interior seen through the glass: dim daylight by day, lamps by night.
   vec3 glassTint = mix(vec3(0.84, 0.92, 0.90), vec3(0.72, 0.84, 0.93), wdCurtain);
@@ -504,14 +505,14 @@ if (wdWall > 0.5) {
   float lampOn;
   vec3 lampCol;
   if (isShop > 0.5) {
-    lampOn = step(0.16, hv) * (1.0 - shopShut * 0.95);
+    lampOn = step(0.16, hv) * (1.0 - shopShut * 0.95) * mix(1.0, step(0.72, hv) * 0.45, uLate);
     lampCol = mix(vec3(1.0, 0.86, 0.66), vec3(0.86, 0.93, 1.0), step(0.62, hv2));
   } else if (wdCurtain > 0.5 || wdPier > 0.5) {
     float grp = wdHash21(vec2(cellY * 0.71 + wdSeed * 5.0, floor(wdU / 9.0) + wdSeed * 3.0));
     lampOn = step(0.7, grp) * step(0.3, hv);
     lampCol = mix(vec3(0.82, 0.9, 1.0), vec3(1.0, 0.82, 0.6), step(0.55, hv));
   } else {
-    lampOn = step(0.5, wdHash21(vec2(cellX * 1.37 + wdSeed * 19.0, cellY * 2.11 + wdSeed * 7.0)));
+    lampOn = step(mix(0.5, 0.88, uLate), wdHash21(vec2(cellX * 1.37 + wdSeed * 19.0, cellY * 2.11 + wdSeed * 7.0)));
     lampCol = mix(vec3(1.0, 0.74, 0.46), vec3(1.0, 0.88, 0.7), hv2);
   }
   // By day lamps barely register against daylight, except office ceiling panels that are always on.

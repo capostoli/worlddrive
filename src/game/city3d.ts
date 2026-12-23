@@ -25,6 +25,8 @@ export interface CityLook {
   condition: Condition;
   /** Street lamps, glowing windows and neon-friendly lighting. */
   lampsOn: boolean;
+  /** 0 through the day and evening, 1 in the small hours, when shops are shut and streets empty. */
+  late?: number;
   /** Slightly stronger lamp glows in heavy weather. */
   storm?: boolean;
 }
@@ -1173,6 +1175,7 @@ export class CityScene {
 
   private readonly buildingUniforms = {
     uNight: { value: 0 },
+    uLate: { value: 0 },
     uFresh: { value: 0 },
     uSnow: { value: 0 },
     uWinGlow: { value: 1 },
@@ -3712,6 +3715,8 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     // Facade uniforms.
     this.treeSnowUniform.value = snow ? 1 : 0;
     this.buildingUniforms.uNight.value = day ? 0 : 1;
+    this.buildingUniforms.uLate.value = look.late ?? 0;
+    this.pedestrians?.setBusy(1 - 0.88 * (look.late ?? 0));
     this.landmarkBatch?.setGlow(day ? 0.22 : 1);
     this.buildingUniforms.uSnow.value = snow ? 1 : 0;
     this.buildingUniforms.uWinGlow.value = day ? 1.0 : condition === 'thunder' ? 0.95 : 0.82;

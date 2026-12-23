@@ -102,6 +102,8 @@ interface CrowdSite {
 
 class Person {
   mode = MODE_DEAD;
+  /** Indoors for the night. */
+  home = false;
   x = 0; z = 0; y = 0;
   heading = 0;
   tx = 1; tz = 0;
@@ -1012,6 +1014,10 @@ export class PedestrianSystem {
 
   /* ================================================================ per-frame ================================================================ */
 
+  /** Share of the people who are out: late at night most have gone home. */
+  private out = 1;
+  setBusy(share: number): void { this.out = share; }
+
   update(dt: number, focus: { x: number; y: number }): void {
     if (dt <= 0) return;
     if (!this.ready) this.prepare(focus);
@@ -1032,6 +1038,13 @@ export class PedestrianSystem {
     const people = this.people;
     for (let i = 0; i < people.length; i++) {
       const p = people[i];
+      // A fixed shuffle decides who stays out, so nobody pops in and out as the hour changes by a minute.
+      const home = ((i * 73 + 29) % 101) / 101 >= this.out;
+      if (home !== p.home) {
+        p.home = home; p.wq = 0;
+        if (home) { const y = p.y; p.y = -60; this.writePose(p, p.x, p.z, 0, 0, 0, false); p.y = y; }
+      }
+      if (home) continue;
       if (p.mode === MODE_DEAD) {
         // A walker whose spawn failed tries again a little later.
         if (i < this.walkerCount) {

@@ -37,7 +37,7 @@ Done alongside the Customize panel:
 
 Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this work: in Paris, a car waiting behind stopped traffic near Rue Coquillière can end up in a standoff with oncoming cars that never clears.
 
-## Update: five more fixed (23 December 2026)
+## Update: the rest fixed (23 December 2026)
 
 - **7. Landmark payoff.** The clock stops, the camera finds the best clear view of the landmark and the picture goes on the finish card.
 - **8. After the first run.** Gold, silver and bronze times, errands to real businesses, and 15 seconds off for each bonus landmark found.
@@ -45,7 +45,12 @@ Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this wo
 - **13. Street furniture.** Trees are solid; lamp posts snap above about 16 km/h.
 - **14. Crashes.** Every recovery costs 5 seconds, so `R` is no longer free.
 
-Still open: 12 (low quality is not low), 18 (copy-pasted streets, night crowds) and 20 (Rome's opening shot).
+- **12. Low quality.** Trees beyond 65 m are drawn with a quarter of the leaf cards: 3.4M triangles became 2.1M in New York, 3.0M became 1.7M in Fort Myers.
+- **18. Night crowds.** Shops shut and most people go home between ten at night and six in the morning, local time.
+- **20. Rome's opening shot** has a clear view now.
+- **Paris standoff.** Cars waiting for each other in a ring now give one of them the right of way. In a fast-forward test of 12 street corners per city, cars that stood still for a minute (some at a long red light) fell from 30 to 2 in Rome and from 2 to 0 in Paris.
+
+Still open: the street fronts in 18 still repeat within a city.
 
 Everything below is the original report.
 

@@ -1662,7 +1662,10 @@ export class Renderer {
     const cond = this.game.weather.condition;
     const phase = this.game.sky();
     const { intensity } = this.game.weather;
-    const key = `${phase}|${cond}|${intensity.toFixed(2)}`;
+    // Shops close and people go home from about ten at night until six.
+    const hour = Number(/T(\d\d)/.exec(this.game.weather.localTime)?.[1] ?? 20);
+    const late = phase !== 'night' ? 0 : hour < 5 ? 1 : hour < 6 ? 0.7 : hour >= 23 ? 0.7 : hour >= 22 ? 0.35 : 0;
+    const key = `${phase}|${cond}|${intensity.toFixed(2)}|${late}`;
     if (!force && key === this.themeKey) return;
     this.themeKey = key;
     const cfg = buildTheme(phase, cond, intensity);
@@ -1674,7 +1677,7 @@ export class Renderer {
     this.isStorm = cond === 'thunder';
     this.lampsOn = cfg.lampsOn;
 
-    this.city.applyLook({ day, condition: cond, lampsOn: cfg.lampsOn, storm: this.isStorm || cond === 'rain' });
+    this.city.applyLook({ day, condition: cond, lampsOn: cfg.lampsOn, late, storm: this.isStorm || cond === 'rain' });
 
     const u = this.skyMat.uniforms;
     u.uZenith.value.copy(cfg.zenith); u.uMid.value.copy(cfg.mid); u.uHorizon.value.copy(cfg.horizon);
