@@ -1327,6 +1327,8 @@ function filler(c: Ctx, stations: Station[]): void {
     for (const it of menu) { r -= it.w; if (r <= 0) { item = it; break; } }
     const n = counts.get(item.kind) || 0;
     if (n >= item.max) continue;
+    // Lee County's highways have signs and hydrants in the verge, not street furniture.
+    if (c.cityId === 'florida' && st.road.cls <= 3 && !['sign', 'hydrant', 'cabinet', 'busstop'].includes(item.kind)) continue;
     if (item.near && d > item.near) continue;
     const prev = lastPos.get(item.kind);
     if (prev) {

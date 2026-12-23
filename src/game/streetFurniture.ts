@@ -1571,9 +1571,11 @@ export function collectStations(world: CityWorld, rnd: () => number, o: StationO
     if (out.length >= maxCount) break;
     const sw = sidewalkWidthFor(r.cls);
     const pts = r.pts;
+    let end = 0;
     for (let i = 0; i + 3 < pts.length && out.length < maxCount; i += 2) {
       const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
-      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), from = end;
+      end += len;
       if (len < 6) continue;
       const ux = dx / len, uz = dz / len;
       const lx = -uz, lz = ux; // left normal
@@ -1582,9 +1584,11 @@ export function collectStations(world: CityWorld, rnd: () => number, o: StationO
       let step = stepNear;
       for (; along < len - 2.5; along += step * (0.7 + rnd() * 0.6)) {
         const px = x1 + ux * along, pz = z1 + uz * along;
-        const kx = px + lx * side * r.width * 0.5, kz = pz + lz * side * r.width * 0.5;
+        // The kerb lies beyond any surveyed shoulder or turn lane.
+        const half = r.width * 0.5 + world.paveWidth(r, from + along, side);
+        const kx = px + lx * side * half, kz = pz + lz * side * half;
         // Reference point a little way into the pavement: must be pavement, not road or building.
-        const rx = px + lx * side * (r.width * 0.5 + 0.55), rz = pz + lz * side * (r.width * 0.5 + 0.55);
+        const rx = px + lx * side * (half + 0.55), rz = pz + lz * side * (half + 0.55);
         const dist = Math.hypot(rx - fx, rz - fz);
         step = dist < farAt ? stepNear : stepFar;
         if (dist > maxR) { side = side === 1 ? -1 : 1; continue; }
@@ -2697,7 +2701,9 @@ function buildCityProps(g: Geo, world: CityWorld, cityId: string, occ: Occupancy
   const P: PropCtx = {
     occ, rnd, focus, counts, sites,
     place(label, o) {
-      const spots = placeSpots(world, occ, rnd, o);
+      // Lee County has bins and benches along its few walkable main streets, and no bollards.
+      if (cityId === 'florida' && label === 'generic-2') return [];
+      const spots = placeSpots(world, occ, rnd, cityId === 'florida' ? { ...o, require: (r) => r.cls >= 4 && r.kerbs === 3 } : o);
       counts[label] = spots.length;
       sites[label] = spots.map((s) => ({ x: +s.x.toFixed(1), z: +s.z.toFixed(1), yaw: +s.yaw.toFixed(3), road: s.road.name || '(unnamed)' }));
       return spots;

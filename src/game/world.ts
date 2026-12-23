@@ -619,7 +619,7 @@ export class CityWorld {
       const hash = hashString(`${r.p[0]},${r.p[1]},${r.c},${r.n}`);
       return {
         idx, cls: r.c, width: r.w, nameIdx: r.n, name, oneway: r.o === 1, pts: r.p,
-        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0, kerbs: r.k, bridge: r.br === 1, limit: r.v ?? [55, 45, 45, 45, 35, 25, 25, 15][r.c] ?? 15,
+        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0, kerbs: r.k && r.c === 9 ? 0 : r.k, bridge: r.br === 1, limit: r.v ?? [55, 45, 45, 45, 35, 25, 25, 15][r.c] ?? 15,
         pave: r.pv ? [Array.from(r.pv[0], (c) => parseInt(c, 36) / 2), Array.from(r.pv[1], (c) => parseInt(c, 36) / 2)] : null,
         lift: r.z && r.z.length === r.p.length / 2 ? Float32Array.from(r.z, (v) => v / 10) : null,
         path: makeLinePath(r.p), ...bb, length: polyLength(r.p), hash, parkL: false, parkR: false,

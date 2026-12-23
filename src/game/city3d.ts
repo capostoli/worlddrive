@@ -1955,7 +1955,15 @@ export class CityScene {
       const sw = r.cls <= 2 ? 3.8 : r.cls <= 4 ? 3.15 : r.cls === 7 ? 2.0 : 2.55;
       // Poured concrete kerb and gutter along main roads and wherever there is a pavement.
       if (aerial && (cob || ((r.cls <= 4 || r.kerbs) && r.cls !== 7))) for (const side of [1, -1]) if (cob || r.cls <= 3 || (r.kerbs! & (side === 1 ? 2 : 1))) {
-        if (r.pave?.[side === 1 ? 1 : 0].length) { for (const e of pavedEdges(world, r, side as 1 | -1, 0, 0.16)) addPaintRibbon(e.pts, 0, 0.56, 1e6, 1, gutter, 0.037); }
+        if (r.pave?.[side === 1 ? 1 : 0].length) { for (const e of pavedEdges(world, r, side as 1 | -1, 0, 0.16)) {
+          // A slip road running alongside shares the tarmac, with no gutter between the two.
+          let run: number[] = [];
+          for (let i = 0; i <= e.w.length; i++) {
+            if (i < e.w.length && !world.isInsideAnyRoad(e.pts[i * 2] + e.nx[i] * 2, e.pts[i * 2 + 1] + e.nz[i] * 2, 0, r.idx)) { run.push(e.pts[i * 2], e.pts[i * 2 + 1]); continue; }
+            if (run.length >= 4) addPaintRibbon(run, 0, 0.56, 1e6, 1, gutter, 0.037);
+            run = [];
+          }
+        } }
         else addPaintRibbon(r.pts, side * (r.width / 2 + 0.16), 0.56, 1e6, 1, gutter, 0.037);
       }
       // Shoulders and turn lanes the survey found beyond the mapped carriageway.
@@ -1991,7 +1999,7 @@ export class CityScene {
       }
 
       // Lane paint: centre line + lane dividers on wider avenues.
-      if ((!cob || aerial) && r.cls <= (aerial ? 4 : 5) && r.length > 14 && r.width >= 6.4) {
+      if ((!cob || aerial) && r.cls <= (aerial ? 4 : 5) && r.length > 14 && r.width >= (aerial && r.oneway ? 4.6 : 6.4)) {
         const crossers: number[][][] = [];
         for (let i = 0; i + 3 < r.pts.length; i += 2) crossers.push(world.crossingRoads(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]));
         const yellowCentre = !r.oneway && (aerial !== null || ['new-york', 'cape-town', 'rio', 'tokyo'].includes(world.raw.id) && usable >= 10.5);

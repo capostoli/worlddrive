@@ -60,6 +60,7 @@ Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this wo
 - **Side streets.** Lee County driveways have mailboxes at the kerb, and streetlights hang on the timber power poles as they do there. Power poles are solid.
 - **Lane markings.** Lee County lanes use Florida's 10 ft dash and 30 ft gap, with the black contrast dash on highways. Palms no longer stand in the middle of footpaths.
 - **Kerbs and stop lines.** Kerbs had a black, streaky face in every city; they are pale concrete now. In Lee County a driveway no longer paints a stop line across the main road.
+- **Bins on the highway.** Lee County's highways no longer have litter bins, benches or bollards beside (or on) the lanes, and narrow divided roads such as Coconut Road have their yellow and white edge lines.
 - **Stutter.** Textures are sent to the graphics card while a city loads. Before, two arriving together could hold one frame for 40 ms mid-drive.
 - **Stops on bridges.** Deliveries no longer end on a raised deck, where the next leg began with a turn between railings.
 - **Alico Road route.** The cinema stop was pinned to I-75, which sent players six kilometres round and turned the interstate two-way. Stops can no longer be on a motorway, and mall access roads count as streets.
