@@ -1,6 +1,6 @@
 # WorldDrive
 
-**Drive the real world — now in full 3D.** A browser road-trip game played on actual OpenStreetMap streets, rendered as a living third-person 3D city under each city's live sky from Open-Meteo. Pick one of ten hand-picked cities or type almost any town on Earth; WorldDrive fetches its real streets, buildings, parks, water and landmarks, raises them into a drivable 3D miniature with **50 hand-modelled landmarks**, fills the lanes with ambient traffic and gives you three real landmarks to deliver postcards to.
+**Drive the real world — now in full 3D.** A browser road-trip game played on actual OpenStreetMap streets, rendered as a living third-person 3D city under each city's live sky from Open-Meteo. Pick one of ten hand-picked cities, six surveyed places in Lee County, Florida, or type almost any town on Earth; WorldDrive fetches its real streets, buildings, parks, water and landmarks, raises them into a drivable 3D miniature with **50 hand-modelled landmarks**, fills the lanes with ambient traffic and gives you three real landmarks to deliver postcards to.
 
 No API keys. No install. No fake maps.
 
@@ -22,6 +22,35 @@ No API keys. No install. No fake maps.
 ## Vehicle references
 
 The player cars use reference lengths and wheelbases from the [Mazda CX-30 manual](https://www.mazdausa.com/static/manuals/2025/cx-30/contents/70070100.html), [Volkswagen Golf brochure](https://www.volkswagen.com.au/idhub/content/dam/onehub_pkw/importers/au/pdfs/showroom-brochures-live/my23-5/my23.5-golf-full-brochure.pdf#page=30), [BMW 330i specifications](https://www.press.bmwgroup.com/spain/article/attachment/T0285540ES/415954#page=1), [Porsche Cayenne technical data](https://pnr-prd2-pub1.newsroom.porsche.com/dam/jcr%3Abb376133-788c-4e9c-8e92-9630383cc062/pag-cayenne-td-en.pdf#page=3), [Ford Ranger brochure](https://www.ford.co.uk/content/dam/guxeu/uk/documents/brochures/commercial-vehicles/BRO-Ranger.pdf#page=35) and [Transit Custom L2 data](https://www.ford.co.uk/content/dam/guxeu/uk/documents/price-list/commercial-vehicles/PL-New_Transit_Custom-20_January_2023.pdf#page=26). Body contours, trim, colours and performance are approximate. Run `node scripts/validate-garage.mjs` with Node 22.18+ to check dimensions, axle positions and mesh integrity.
+
+## Lee County, Florida
+
+Fort Myers, Cape Coral, Fort Myers Beach, Sanibel, Bell Tower and Matlacha are built from survey data instead of a city style:
+
+| First Street, Fort Myers | Over the Matanzas Pass Bridge |
+| --- | --- |
+| ![First Street](docs/lee/fm-first-street.jpg) | ![Fort Myers Beach](docs/lee/fmb-chase.jpg) |
+| ![McGregor Boulevard](docs/lee/fm-mcgregor.jpg) | ![Sanibel Lighthouse](docs/lee/sanibel-lighthouse.jpg) |
+| ![Matlacha](docs/lee/matlacha-air.jpg) | ![Bell Tower](docs/lee/belltower-air.jpg) |
+
+| Layer | Source | Used for |
+| --- | --- | --- |
+| Streets, shops, pavements, parking aisles, coastline | OpenStreetMap (ODbL) | roads, names, sea and canals, islands |
+| 30 cm aerial photographs, April 2025 | USDA NAIP via Microsoft Planetary Computer (public domain) | the ground itself, roof colours, water tint, lots left empty by Hurricane Ian |
+| 2018 lidar, about 18 points per m² | USGS 3DEP (public domain) | building heights, every roof wing, individual trees and palms with their height, bridge decks |
+
+Street View was only looked at, to check the result; no Google or Bing imagery is stored or used. Facades, windows, garage doors and house colours are still generated, because no open source records them.
+
+To rebuild a place (Python needs `numpy scipy pillow opencv-python rasterio laspy[lazrs] pyproj`):
+
+```bash
+node scripts/fetch-cities.mjs --only sanibel      # OpenStreetMap
+python scripts/lee/aerial.py sanibel              # photographs
+python scripts/lee/lidar.py <folder of .laz tiles> sanibel
+npm run validate:data
+```
+
+The lidar tiles (FL_Southwest_2018_D18) come from the [USGS National Map](https://apps.nationalmap.gov/downloader/). They are about 45 MB each and are not kept in the repository.
 
 ## What's in the game
 
@@ -59,7 +88,7 @@ npm run build      # type-check + production build in dist/
 npm run preview    # serve the production build locally
 ```
 
-The ten prefetched cities live in `public/data/cities/`, so they work offline after the page assets load. Live weather needs internet access to `api.open-meteo.com`; if it's unreachable WorldDrive falls back to a clearly-labelled offline estimate derived from latitude, season and a rough local clock. Typing an arbitrary city needs internet access to Nominatim and Overpass.
+The sixteen prefetched places live in `public/data/cities/`, so they work offline after the page assets load. Live weather needs internet access to `api.open-meteo.com`; if it's unreachable WorldDrive falls back to a clearly-labelled offline estimate derived from latitude, season and a rough local clock. Typing an arbitrary city needs internet access to Nominatim and Overpass.
 
 The 3D view needs **WebGL 2** (any current Chrome, Edge, Firefox or Safari with hardware acceleration). On weak integrated GPUs, use `?quality=medium` or `?quality=low`, or let the automatic quality tracker do it for you.
 
@@ -67,7 +96,7 @@ The 3D view needs **WebGL 2** (any current Chrome, Edge, Firefox or Safari with 
 
 The live site is served from GitHub Pages at **https://capostoli.github.io/worlddrive/**.
 
-Every push to `main` triggers `.github/workflows/deploy.yml`, which installs dependencies with `npm ci`, validates all ten city snapshots, builds the production bundle and deploys `dist/` with the official GitHub Pages actions (`configure-pages`, `upload-pages-artifact`, `deploy-pages`). Vite's `base: './'` plus `import.meta.env.BASE_URL` keeps every asset, font and city snapshot relative, so the same build works at a username root, a project sub-path like `/worlddrive/`, or any static host. To deploy your own fork, enable **Settings → Pages → Build and deployment → Source: GitHub Actions** and push to `main`.
+Every push to `main` triggers `.github/workflows/deploy.yml`, which installs dependencies with `npm ci`, validates every city snapshot, builds the production bundle and deploys `dist/` with the official GitHub Pages actions (`configure-pages`, `upload-pages-artifact`, `deploy-pages`). Vite's `base: './'` plus `import.meta.env.BASE_URL` keeps every asset, font and city snapshot relative, so the same build works at a username root, a project sub-path like `/worlddrive/`, or any static host. To deploy your own fork, enable **Settings → Pages → Build and deployment → Source: GitHub Actions** and push to `main`.
 
 ### Controls
 

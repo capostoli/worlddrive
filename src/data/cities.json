@@ -391,5 +391,366 @@
         "aka": ["Gardens by the Bay", "Supertree Grove", "Gardens by the Bay - Supertree Grove", "Supertrees"]
       }
     ]
+  },
+  {
+    "id": "fort-myers",
+    "name": "Fort Myers",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "FMY",
+    "downtown": true,
+    "brick": [["McGregor Boulevard", 26.6343, -81.8799, 320]],
+    "lat": 26.64,
+    "lon": -81.8735,
+    "radius": 1350,
+    "blurb": "The City of Palms. Brick-lined First Street, the Caloosahatchee yacht basin and McGregor's royal palms, all the way to Edison's winter home.",
+    "spawn": {
+      "lat": 26.6437,
+      "lon": -81.8712,
+      "to": [
+        26.64,
+        -81.879
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "edison-ford",
+        "name": "Edison and Ford Winter Estates",
+        "kind": "museum",
+        "blurb": "Thomas Edison's riverside winter home and lab, next door to Henry Ford's.",
+        "aka": [
+          "Edison and Ford Winter Estates"
+        ]
+      },
+      {
+        "id": "arcade-theatre",
+        "name": "Arcade Theatre",
+        "kind": "theatre",
+        "blurb": "A 1915 vaudeville house on Bay Street, home of the Florida Repertory Theatre.",
+        "aka": [
+          "Arcade Theatre",
+          "Florida Repertory Theatre"
+        ]
+      },
+      {
+        "id": "burroughs-home",
+        "name": "Burroughs Home and Gardens",
+        "kind": "historic site",
+        "blurb": "A 1901 Georgian Revival mansion on the river, the grandest house of old Fort Myers.",
+        "aka": [
+          "Burroughs Home and Gardens",
+          "Burroughs Home"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 12,
+      "dy": 0,
+      "anchor": "start",
+      "mx": 52,
+      "my": -18
+    }
+  },
+  {
+    "id": "cape-coral",
+    "name": "Cape Coral",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "CCO",
+    "lat": 26.5605,
+    "lon": -81.95,
+    "radius": 1350,
+    "blurb": "Four hundred miles of canals, more than any other city on Earth. Cruise Cape Coral Parkway through South Cape and out past the basins.",
+    "spawn": {
+      "lat": 26.5625,
+      "lon": -81.956,
+      "to": [
+        26.5625,
+        -81.948
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "four-freedoms",
+        "name": "Four Freedoms Park",
+        "kind": "park",
+        "blurb": "A pocket beach on Bimini Basin in the middle of town.",
+        "aka": [
+          "Four Freedoms Park"
+        ]
+      },
+      {
+        "id": "rubicond-park",
+        "name": "Rubicond Park",
+        "kind": "park",
+        "blurb": "Waterside green on the Rubicon Canal, by the arts studio.",
+        "aka": [
+          "Rubicond Park",
+          "Cape Coral Arts Studio"
+        ]
+      },
+      {
+        "id": "dolphin-key",
+        "name": "Dolphin Key Resort",
+        "kind": "hotel",
+        "blurb": "The Del Prado resort on the way to the Cape Coral Bridge.",
+        "aka": [
+          "Dolphin Key Resort",
+          "Dolphin Key Resort Restaurant"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 12,
+      "dy": 0,
+      "anchor": "start",
+      "mx": 52,
+      "my": 6
+    }
+  },
+  {
+    "id": "fort-myers-beach",
+    "name": "Fort Myers Beach",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "FMB",
+    "lat": 26.4535,
+    "lon": -81.954,
+    "radius": 1300,
+    "blurb": "Over the Matanzas Pass bridge to Estero Island: Times Square, sugar sand and the Gulf at the end of every side street.",
+    "spawn": {
+      "lat": 26.4575,
+      "lon": -81.954,
+      "to": [
+        26.453,
+        -81.956
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "lynn-hall",
+        "name": "Lynn Hall Memorial Park",
+        "kind": "park",
+        "blurb": "The beachfront park beside the pier at Times Square.",
+        "aka": [
+          "Lynn Hall Memorial Park"
+        ]
+      },
+      {
+        "id": "key-west-express",
+        "name": "Key West Express",
+        "kind": "ferry",
+        "blurb": "The dock where the fast ferry leaves for Key West.",
+        "aka": [
+          "Key West Express"
+        ]
+      },
+      {
+        "id": "lani-kai",
+        "name": "Lani Kai Island Resort",
+        "kind": "hotel",
+        "blurb": "The loudest beach hotel on Estero Island.",
+        "aka": [
+          "Lani Kai Island Resort"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 12,
+      "dy": 0,
+      "anchor": "start",
+      "mx": 52,
+      "my": 30
+    }
+  },
+  {
+    "id": "sanibel",
+    "name": "Sanibel",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "SAN",
+    "lat": 26.4475,
+    "lon": -82.026,
+    "radius": 1400,
+    "blurb": "No traffic lights, no towers, just Periwinkle Way under the trees, shells on the beach and the 1884 lighthouse at the point.",
+    "spawn": {
+      "lat": 26.453,
+      "lon": -82.0215,
+      "to": [
+        26.45,
+        -82.016
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "sanibel-lighthouse",
+        "name": "Sanibel Lighthouse",
+        "kind": "lighthouse",
+        "blurb": "The iron skeleton light that has marked San Carlos Bay since 1884.",
+        "aka": [
+          "Sanibel Lighthouse",
+          "Sanibel Island Light"
+        ]
+      },
+      {
+        "id": "sanibel-church",
+        "name": "Sanibel Community Church",
+        "kind": "church",
+        "blurb": "The island church on Periwinkle Way.",
+        "aka": [
+          "Sanibel Community Church"
+        ]
+      },
+      {
+        "id": "sanibel-moorings",
+        "name": "Sanibel Moorings",
+        "kind": "hotel",
+        "blurb": "Low condos between the canal and the Gulf on East Gulf Drive.",
+        "aka": [
+          "Sanibel Moorings"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 12,
+      "dy": 0,
+      "anchor": "start",
+      "mx": 52,
+      "my": 54
+    }
+  },
+  {
+    "id": "bell-tower",
+    "name": "Bell Tower",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "BTW",
+    "lat": 26.5475,
+    "lon": -81.8715,
+    "radius": 1300,
+    "blurb": "Everyday Fort Myers: US 41 at Daniels Parkway, eight lanes wide, with plazas, palms and parking lots on every corner.",
+    "spawn": {
+      "lat": 26.5475,
+      "lon": -81.8715,
+      "to": [
+        26.552,
+        -81.8715
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "bell-tower-shops",
+        "name": "Bell Tower Shops",
+        "kind": "mall",
+        "blurb": "The open-air mall with the campanile, at US 41 and Daniels.",
+        "aka": [
+          "Bell Tower Shops"
+        ]
+      },
+      {
+        "id": "costco",
+        "name": "Costco",
+        "kind": "store",
+        "blurb": "The warehouse behind Daniels Parkway.",
+        "aka": [
+          "Costco"
+        ]
+      },
+      {
+          "id": "target-daniels",
+          "name": "Target",
+          "kind": "store",
+          "blurb": "The big red bullseye off US 41, in a sea of parking.",
+          "aka": [
+            "Target"
+          ]
+        }
+    ],
+    "map": {
+      "dx": 12,
+      "dy": 0,
+      "anchor": "start",
+      "mx": 52,
+      "my": 78
+    }
+  },
+  {
+    "id": "matlacha",
+    "name": "Matlacha",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "MAT",
+    "lat": 26.6325,
+    "lon": -82.0706,
+    "radius": 1200,
+    "blurb": "The fishing village painted every colour at once, strung along Pine Island Road across Matlacha Pass.",
+    "spawn": {
+      "lat": 26.6291,
+      "lon": -82.0709,
+      "to": [
+        26.6265,
+        -82.0745
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "matlacha-bridge",
+        "name": "Matlacha Bridge",
+        "kind": "bridge",
+        "blurb": "The drawbridge locals call the world's fishingest.",
+        "aka": [
+          "Matlacha Bridge"
+        ]
+      },
+      {
+        "id": "matlacha-park",
+        "name": "Matlacha Community Park",
+        "kind": "park",
+        "blurb": "The village park and boat ramp on the pass.",
+        "aka": [
+          "Matlacha Community Park"
+        ]
+      },
+      {
+        "id": "berts-gallery",
+        "name": "Bert's Gallery & Gifts",
+        "kind": "gallery",
+        "blurb": "One of the painted cottages on Pine Island Road.",
+        "aka": [
+          "Bert's Gallery & Gifts"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 12,
+      "dy": 0,
+      "anchor": "start",
+      "mx": 52,
+      "my": 102
+    }
   }
 ]
