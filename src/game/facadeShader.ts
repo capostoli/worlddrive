@@ -351,7 +351,7 @@ if (wdWall > 0.5) {
       panesX = hw > 0.72 ? 3.0 : 2.0; panesY = 1.0; frameW = 0.03;
       float half1 = (hw > 0.72 ? 1.05 : 0.62) / cellW;
       xmin = 0.5 - half1; xmax = 0.5 + half1; ymin = hw > 0.72 ? 0.03 : 0.31; ymax = 0.76;
-      if (hw < 0.36) { xmin = -9.0; xmax = -9.0; }
+      if (hw < 0.4 && mod(cellX, 2.0) > 0.5) { xmin = -9.0; xmax = -9.0; }
     }
   }
 
@@ -409,6 +409,12 @@ if (wdWall > 0.5) {
       if (vAux.y > 0.001) { ymin = 0.17; ymax = min(0.96, 0.17 + vAux.y); }
     }
     winMask = wdRect(fx, xmin, xmax, aaX) * wdRect(fy, ymin, ymax, aaY);
+  }
+  // Raised stucco band around the windows of houses.
+  if (uFresh > 0.5 && vBldg.w > 1.5 && vBldg.w < 2.5 && xmin > 0.0) {
+    vec2 wdBand = vec2(0.13 / cellW, 0.13 / floorH);
+    float wdBm = wdRect(fx, xmin - wdBand.x, xmax + wdBand.x, aaX) * wdRect(fy, max(0.0, ymin - wdBand.y), ymax + wdBand.y, aaY) * (1.0 - winMask);
+    wallCol = mix(wallCol, mix(wallCol, vec3(0.84, 0.82, 0.77), 0.75), wdBm * detailFade);
   }
   // PIERS style: dark metal spandrel panels between the floors, flush with the piers' window width.
   if (wdStyle > 7.5) {
@@ -615,7 +621,7 @@ if (wdWall > 0.5) {
   colMix = mix(colMix, signTex * (0.9 + grain * 0.12), signMask);
 
   // Panelled entry, transom, brass handle and a shallow stone hood on the main bay.
-  if (gH == 0. && vBldg.w < 2.5 && vAux.x < -3.2 && cellY < .5 && cellX == floor(-vAux.x / cellW * .5)) {
+  if (gH == 0. && vBldg.w < 1.5 && vAux.x < -3.2 && cellY < .5 && cellX == floor(-vAux.x / cellW * .5 + .02)) {
     float x = (fx - .5) * cellW;
     float y = wdV;
     float aa = aaX * cellW, ay = aaY * fH;

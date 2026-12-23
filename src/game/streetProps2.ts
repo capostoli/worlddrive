@@ -1184,7 +1184,8 @@ function cityMenu(c: Ctx): MenuItem[] {
 
   add({ kind: 'bin', w: 12, max: 190, gap: 24, halfW: 0.34, halfD: 0.34, band: 'kerb', build: (cc) => bin(cc, bk, bc, bl, bb) });
   add({ kind: 'hydrant', w: 5, max: 92, gap: 34, halfW: 0.28, halfD: 0.26, band: 'kerb', build: (cc) => lightHydrant(cc, hyC, hyCap) });
-  add({ kind: 'bollards', w: 9, max: 72, gap: 26, run: (cc, st) => bollardRun(cc, st, 3 + Math.floor(cc.rnd() * 4), bolC, bolCap, bolBand, bolR, bolH) });
+  // Lee County kerbs have no bollards.
+  if (id !== 'florida') add({ kind: 'bollards', w: 9, max: 72, gap: 26, run: (cc, st) => bollardRun(cc, st, 3 + Math.floor(cc.rnd() * 4), bolC, bolCap, bolBand, bolR, bolH) });
   add({ kind: 'cabinet', w: 10, max: 112, gap: 30, halfW: 0.42, halfD: 0.26, band: 'kerb', build: (cc) => cabinet(cc, cabC, 0.7 + cc.rnd() * 0.5, 1.15 + cc.rnd() * 0.35, 0.36, Math.floor(cc.rnd() * 6)) });
   add({ kind: 'sign', w: 15, max: 240, gap: 18, run: (cc, st) => {
     const off = 0.5 + cc.rnd() * 0.25;

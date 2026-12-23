@@ -2396,17 +2396,38 @@ export class CityScene {
   }
 
   /** Garage door and front door on the side of a house that looks at the street. */
-  private addHouseFront(w: BGeo, edges: WallEdge[], eave: number, seed: number): void {
-    let front: WallEdge | null = null, best = 42;
+  private addHouseFront(w: BGeo, edges: WallEdge[], eave: number, seed: number, wall: THREE.Color, roof: THREE.Color, drives: Map<string, number[]>): void {
+    let front: WallEdge | null = null, best = 42, drive: number[] | null = null, along = 0;
     for (const e of edges) {
+      for (let i = Math.floor(Math.min(e.ox, e.ox + e.tx * e.len)) - 1; !drive && i <= Math.max(e.ox, e.ox + e.tx * e.len) + 1; i++)
+        for (let j = Math.floor(Math.min(e.oz, e.oz + e.tz * e.len)) - 1; j <= Math.max(e.oz, e.oz + e.tz * e.len) + 1; j++) {
+          const d = drives.get(`${i},${j}`);
+          if (!d) continue;
+          const dx = d[0] - e.ox, dz = d[1] - e.oz, s = dx * e.tx + dz * e.tz, r = d[2] * Math.PI / 180;
+          if (s < 0 || s > e.len || Math.abs(dx * e.nx + dz * e.nz) > 0.6 || Math.cos(r) * e.nx + Math.sin(r) * e.nz < 0.9) continue;
+          drive = d; front = e; along = s;
+        }
+    }
+    if (!drive) for (const e of edges) {
       if (e.len < 5.6) continue;
       const x = e.ox + e.tx * e.len / 2, z = e.oz + e.tz * e.len / 2;
       for (let d = 3; d < best; d += 2.5) if (this.world.isInsideAnyRoad(x + e.nx * d, z + e.nz * d, 0.4)) { best = d - Math.min(4, e.len * 0.2); front = e; break; }
     }
     if (!front) return;
-    const e = front, wide = e.len > 9 ? 4.9 : 2.7, high = Math.min(2.2, eave - 0.25);
-    const right = rand(seed * 3.7) < 0.5, g0 = right ? e.len - wide - 0.7 : 0.7;
-    const trim = detailCtx(C('#efece5'), seed, 4), dark = detailCtx(C('#3d3f41'), seed, 4);
+    const e: WallEdge = front, high = Math.min(2.2, eave - 0.25);
+    const wide = drive ? (drive[3] > 3.9 && e.len > 5.6 ? 4.9 : 2.7) : e.len > 9 ? 4.9 : 2.7;
+    const g0 = drive ? clamp(along - wide / 2, 0.4, Math.max(0.4, e.len - wide - 0.4)) : rand(seed * 3.7) < 0.5 ? e.len - wide - 0.7 : 0.7;
+    const right = g0 + wide / 2 > e.len / 2;
+    if (drive) {
+      // Poured in slabs about three metres long, each weathered a little differently.
+      const w0 = clamp(drive[3], 3, 9), s0 = along - w0 / 2, n = Math.max(1, Math.round(drive[4] / 3.2)), step = drive[4] / n;
+      for (let k = 0; k < n; k++) for (const h of w0 > 4.2 ? [0, 1] : [0]) {
+        const half = w0 > 4.2 ? w0 / 2 : w0, tone = detailCtx(new THREE.Color(drive[5]).lerp(C('#b9b5ab'), 0.35).multiplyScalar(0.93 + rand(seed + k * 3.3 + h * 9.1) * 0.1), seed, 4);
+        const a = s0 + h * half + 0.012, b = s0 + (h + 1) * half - 0.012, d0 = k * step + 0.012, d1 = (k + 1) * step - 0.012, y = 0.045;
+        w.quad(wallPoint(e, a, y, d1), wallPoint(e, b, y, d1), wallPoint(e, b, y, d0), wallPoint(e, a, y, d0), 0, 1, 0, tone);
+      }
+    }
+    const trim = detailCtx(C('#efece5'), seed, 4), dark = detailCtx(C('#8d8a83'), seed, 4);
     addWallBox(w, e, g0 - 0.12, g0 + wide + 0.12, 0, high + 0.12, 0, 0.05, trim);
     const door = detailCtx(C(['#f0eee8', '#e4dccd', '#d8d2c6', '#c4b7a4'][Math.floor(rand(seed * 5.1) * 4)]), seed, 4);
     for (let k = 0; k < 4; k++) addWallBox(w, e, g0, g0 + wide, 0.03 + k * high / 4, (k + 1) * high / 4 - 0.012, 0.04, 0.085, door);
@@ -2415,7 +2436,21 @@ export class CityScene {
     const d0 = right ? g0 - 2.4 : g0 + wide + 1.4;
     addWallBox(w, e, d0 - 0.1, d0 + 1.08, 0, 2.2, 0, 0.05, trim);
     addWallBox(w, e, d0, d0 + 0.98, 0.04, 2.1, 0.04, 0.08, detailCtx(C(['#7a3b2e', '#2f5560', '#4b3a2c', '#f0eee8', '#35506b'][Math.floor(rand(seed * 7.9) * 5)]), seed, 4));
-    addWallBox(w, e, d0 - 0.5, d0 + 1.5, 0, 0.09, 0.02, 1.5, detailCtx(C('#c9c5bb'), seed, 4));
+    const slab = detailCtx(C('#c9c5bb'), seed, 4), kind = rand(seed * 2.3), out = 1.9, s0 = d0 - 0.95, s1 = d0 + 1.93;
+    const x = e.ox + e.tx * d0 + e.nx * (out + 1), z = e.oz + e.tz * d0 + e.nz * (out + 1);
+    // Entry porch: two stucco columns under a beam, most with a small gable run back into the main roof.
+    if (kind > 0.72 || eave < 2.5 || eave > 5 || s0 < 0.1 || s1 > e.len - 0.1 || this.world.isInsideAnyRoad(x, z, 0.5)) { addWallBox(w, e, d0 - 0.5, d0 + 1.5, 0, 0.09, 0.02, 1.5, slab); return; }
+    const stucco = detailCtx(wall.clone(), seed, 4);
+    addWallBox(w, e, s0 - 0.1, s1 + 0.1, 0, 0.09, 0.02, out + 0.15, slab);
+    for (const s of [s0, s1 - 0.36]) { addWallBox(w, e, s, s + 0.36, 0.09, eave - 0.3, out - 0.36, out, stucco); addWallBox(w, e, s - 0.05, s + 0.41, 0.09, 0.4, out - 0.41, out + 0.05, trim); }
+    addWallBox(w, e, s0 - 0.04, s1 + 0.04, eave - 0.34, eave + 0.04, -0.3, out + 0.04, stucco, trim);
+    const mid = (s0 + s1) / 2, half = (s1 - s0) / 2 + 0.3, rise = kind < 0.45 ? half * 0.5 : 0.32, y = eave + 0.02, tiles = roofCtx(roof, seed, roofingFor(roof)), l = Math.hypot(half, rise), back = -Math.min(3.2, rise * 2.6 + 0.7);
+    for (const s of [-1, 1]) {
+      const nx = e.tx * s * rise / l, nz = e.tz * s * rise / l;
+      w.quad(wallPoint(e, mid + s * half, y, out + 0.3), wallPoint(e, mid + s * half, y, back), wallPoint(e, mid, y + rise, back), wallPoint(e, mid, y + rise, out + 0.3), nx, half / l, nz, tiles);
+      w.quad(wallPoint(e, mid + s * half, y - 0.16, out + 0.3), wallPoint(e, mid, y + rise - 0.16, out + 0.3), wallPoint(e, mid, y + rise, out + 0.3), wallPoint(e, mid + s * half, y, out + 0.3), e.nx, 0, e.nz, trim);
+    }
+    w.tri(wallPoint(e, mid - half + 0.1, y, out + 0.02), wallPoint(e, mid + half - 0.1, y, out + 0.02), wallPoint(e, mid, y + rise - 0.05, out + 0.02), e.nx, 0, e.nz, stucco);
   }
 
   private buildBuildings(): void {
@@ -2437,6 +2472,8 @@ export class CityScene {
     for (const p of parts) if (p.b != null) (siblings.get(p.b) ?? siblings.set(p.b, []).get(p.b)!).push(p);
     for (const p of parts) if (p.b != null) partTop.set(p.b, Math.max(partTop.get(p.b) ?? 0, p.h));
     const hidden = new Set<number>();
+    const drives = new Map<string, number[]>(), surveyedDrives = world.raw.drives ?? [];
+    for (let i = 0; i + 5 < surveyedDrives.length; i += 6) drives.set(`${Math.floor(surveyedDrives[i])},${Math.floor(surveyedDrives[i + 1])}`, surveyedDrives.slice(i, i + 6));
     const looks = new Map<number, FacadeLook>();
     const businesses = new PointGrid(24, world.raw.shops, 3);
     const shopWalls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[] = [];
@@ -2621,6 +2658,7 @@ export class CityScene {
       if (use === 'office' && arch.id === 'tokyo' && styleH > 60) style = r2 < .6 ? FACADE_STYLES.GLASS : FACADE_STYLES.RIBBON;
       const material = MATERIAL_STYLES[WALL_MATERIALS[b.look.mt ?? -1]];
       if (condo) style = FACADE_STYLES.STUCCO;
+      else if (material == null && this.surveyed && b.look.w && b.area < 620 && (use === 'home' || !use)) style = FACADE_STYLES.STUCCO;
       else if (material != null) style = material === FACADE_STYLES.RIBBON && styleH < 20 ? FACADE_STYLES.STUCCO : material;
 
       // Wall / roof colours: mapped where known, otherwise from the city palette.
@@ -2647,7 +2685,8 @@ export class CityScene {
       const publicFront = use === 'retail' || use === 'hotel' || use === 'office' ||
         (use !== 'civic' && (businesses.some((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2,
           Math.hypot(bw, bd) / 2, (x, z) => pointInPoly(x, z, b.pts)) ||
-          (!use && (style === FACADE_STYLES.GLASS || r3 < .25))));
+          // In the surveyed suburbs an untagged small building is a house.
+          (!use && !(this.surveyed && b.area < 620 && h < 9) && (style === FACADE_STYLES.GLASS || r3 < .25))));
       const gH = !condo && publicFront ? (h < 7.2 ? Math.max(2.6, h * 0.5) : 3.9 + r2 * .55) : 0;
       const upper = lv ? lv - Number(gH > 0) : 0;
       const measured = upper > 0 ? (h - gH) / upper : 0;
@@ -2724,7 +2763,7 @@ export class CityScene {
         baseEdges = house
           ? addWallTier(w, corners, 0, eave, wallCol, seed, FACADE_STYLES.STUCCO, 0, eave / Math.max(1, Math.round(eave / 3)), 3.9, 2)
           : addWallTier(w, corners, 0, eave, wallCol, seed, style, gH, fH, bay, lobby);
-        if (house && b.area > 85 && this.detail !== 'low') this.addHouseFront(dw, baseEdges, eave, seed);
+        if (house && b.area > 85 && this.detail !== 'low') this.addHouseFront(dw, baseEdges, eave, seed, wallCol, roof, drives);
         addWingRoof(w, wingRoof, eave, roofShape !== 'gabled', roof, roofingFor(roof), seed, wallCtx(wallCol, seed, style, 0, fH, bay), detailCtx(C('#e9e6de'), seed, 4));
         tierTopY = h;
       } else if (mappedRoof) {

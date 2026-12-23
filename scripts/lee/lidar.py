@@ -234,6 +234,30 @@ def buildings(raw, half, H, soft, seen, img, ndvi):
     return taken
 
 
+def low_roofs(raw, half, H):
+    """Block houses and manufactured homes carry roofs too shallow for the pitch test; nobody here builds parapets on a house."""
+    done = 0
+    for b in raw['buildings']:
+        if b.get('w') or b.get('k') or b.get('i') or b.get('r') not in (0, None) or b.get('use') not in (None, 'home') or b['h'] > 7: continue
+        p = np.array(b['p'], float).reshape(-1, 2); q = np.roll(p, -1, 0)
+        if not 60 < abs(np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1])) / 2 < 620: continue
+        k = ring_px(b['p'], half); x0, y0 = k.min(0) // 8 - 1; x1, y1 = k.max(0) // 8 + 2
+        if x0 < 0 or y0 < 0 or x1 > H.shape[1] or y1 > H.shape[0]: continue
+        m = np.zeros((y1 - y0, x1 - x0), np.uint8); cv2.fillPoly(m, [k - [x0 * 8, y0 * 8]], 1, shift=3)
+        d = cv2.distanceTransform(m, cv2.DIST_L2, 3) * RES; h = H[y0:y1, x0:x1]
+        roof = (d > 0.8) & (h > 2.1) & (h < 8)
+        if b.get('r') is None or roof.sum() < 20: eave, at = 3.0, lambda q: np.full(len(q), 4.9)
+        else:
+            rim = h[roof & (d < 2.2)]
+            eave = float(np.clip(np.percentile(rim if len(rim) > 8 else h[roof], 35), 2.3, 6))
+            at = lambda q: ndi.map_coordinates(H, [(q[:, 1] + half) / RES - 0.5, (q[:, 0] + half) / RES - 0.5], order=1, mode='nearest')
+        w = wings(b['p'], at, eave)
+        if not w: continue
+        b['w'], b['r'], b['rh'] = w, 1 if len(b['p']) <= 8 else 2, round(max(w[5::5]), 1)
+        b['h'] = round(eave + b['rh'], 1); done += 1
+    print(f"  {done} shallow house roofs", flush=True)
+
+
 def shoreline(city, raw, taken, half):
     """Water as it lies today, read from the infrared photograph; the map only fills in what covers it.
 
@@ -722,6 +746,60 @@ def pool_cages(city, raw, half, H):
     print(f"  {pools} pools behind houses, {len(out) // 6} with a screen cage", flush=True)
 
 
+def driveways(city, raw):
+    """Driveways as photographed: the run of paving that reaches from a house wall to the street, so garages go where they really are."""
+    z = np.load(os.path.join(WORK, city['id'] + '.npz'))
+    a, half = z['rgbn'], float(z['half'])
+    N = a.shape[0]; res = 2 * half / N; m = int(4 * half)
+    px = lambda p: ((np.array(p, float).reshape(-1, 2) + half) * 2).astype(np.int32)
+    road, owner = np.zeros((m, m), np.uint8), np.zeros((m, m), np.int32)
+    for r in raw['roads']:
+        if r['c'] <= 6 and not r.get('br'): cv2.polylines(road, [px(r['p'])], False, 1, max(1, round(r['w'] * 2)))
+    for i, b in enumerate(raw['buildings']): cv2.fillPoly(owner, [px(b['p'])], i + 1)
+    f = a.astype(np.float32); nd = (f[..., 3] - f[..., 0]) / (f[..., 3] + f[..., 0] + 1); lum = f[..., :3].mean(-1)
+    on = cv2.resize(road, (N, N), interpolation=cv2.INTER_NEAREST) > 0
+    bare = np.median(nd[on])
+    ok = ((nd < bare + 0.07) & (lum > 95)).astype(np.uint8)
+
+    def at(img, q, scale):
+        k = np.clip(((q + half) * scale).astype(int), 0, img.shape[0] - 1)
+        return img[k[..., 1], k[..., 0]]
+    out, houses = [], 0
+    d = np.arange(0.8, 34, 0.4)
+    for i, b in enumerate(raw['buildings']):
+        p = np.array(b['p'], float).reshape(-1, 2); q = np.roll(p, -1, 0)
+        area = np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]) / 2
+        if not 85 < abs(area) < 620 or b['h'] > 10 or b.get('use') not in (None, 'home'): continue
+        best = None; houses += 1
+        for s, e in zip(p, q):
+            t = e - s; l = np.hypot(*t)
+            if l < 4: continue
+            t = t / l; n = np.array([t[1], -t[0]]) * (1 if area > 0 else -1)
+            u = np.arange(0.3, l - 0.2, 0.4)
+            g = s + u[:, None, None] * t + d[None, :, None] * n
+            hit = at(road, g, 2.0) > 0; wall = at(owner, g, 2.0) > 0
+            reach = np.where(hit.any(1), hit.argmax(1), 999); block = np.where(wall.any(1), wall.argmax(1), 999)
+            paved = at(ok, g, 1 / res); c = np.cumsum(paved, axis=1)
+            good = (reach < block) & (reach >= 5)
+            good &= c[np.arange(len(u)), np.minimum(reach, len(d) - 1)] > 0.86 * np.minimum(reach, len(d) - 1)
+            good = cv2.morphologyEx(good.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 1), np.uint8)).ravel()
+            edge = np.flatnonzero(np.diff(np.r_[0, good, 0]))
+            for x0, x1 in zip(edge[::2], edge[1::2]):
+                w = (x1 - x0) * 0.4
+                if not 2.4 <= w <= 13: continue
+                mid = u[x0] + w / 2 - 0.2; gap = float(d[int(np.median(reach[x0:x1]))])
+                # The widest short run wins: a path to the door is narrower, a side yard longer.
+                score = min(w, 7) - gap * 0.08
+                if best is None or score > best[0]: best = (score, s + t * mid, math.degrees(math.atan2(n[1], n[0])) % 360, w, gap, (u[x0:x1], s, t, n))
+        if best:
+            u, s, t, n = best[5]
+            g = s + u[:, None, None] * t + d[d < best[4]][None, :, None] * n
+            best = (*best[:5], int(surface_hex(np.median(at(a, g, 1 / res)[at(ok, g, 1 / res) > 0][:, :3], 0)), 16))
+            out += [round(float(best[1][0]), 1), round(float(best[1][1]), 1), round(best[2]), round(float(best[3]), 1), round(best[4], 1), best[5]]
+    raw['drives'] = out
+    print(f"  {len(out) // 6} driveways found for {houses} houses", flush=True)
+
+
 def scrub(raw, half, H, ndvi):
     """Wild undergrowth beside the streets: palmetto and brush, both in the open and under the edge of the woods."""
     n = H.shape[0]
@@ -770,6 +848,7 @@ def build(city, folder):
     if raw.get('treeH'):
         sys.exit(f"{city['id']} is already patched: run fetch-cities.mjs --cached --only {city['id']} first")
     taken = buildings(raw, half, H, soft, seen, img, ndvi)
+    low_roofs(raw, half, H)
     shoreline(city, raw, taken, half)
     decks(raw, half, H, G)
     streets(city, raw, half, taken)
@@ -778,6 +857,7 @@ def build(city, folder):
     trees(raw, half, H, soft, img, ndvi, taken)
     hedges(raw, half, H, ndvi)
     pool_cages(city, raw, half, H)
+    driveways(city, raw)
     scrub(raw, half, H, ndvi)
     raw['stats']['buildings'] = len(raw['buildings'])
     raw['ground'] = {'near': city['radius'] + 330, 'far': 7400, 'tiles': tiles(city, raw)}

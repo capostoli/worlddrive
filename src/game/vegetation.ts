@@ -119,9 +119,9 @@ vAo = aAo;
       .replace('#include <map_fragment>', `#include <map_fragment>\n${SEE_THROUGH}\n${COVERAGE}\ndiffuseColor.rgb *= mix(0.42, 1.0, vAo);${SNOW}`)
       // Shading normals describe the crown, not the card, so back faces must not be flipped.
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${TRANSLUCENCY}\nreflectedLight.indirectDiffuse *= mix(0.45, 1.0, vAo);\nreflectedLight.indirectSpecular *= vAo * vAo;`);
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${TRANSLUCENCY}\nreflectedLight.indirectDiffuse *= mix(0.45, 1.0, vAo);\nreflectedLight.indirectSpecular *= 0.35 * vAo * vAo;\n// Crown normals meet the eye edge-on far more often than real leaves do, which frosted the treetops.\nreflectedLight.directSpecular *= 0.3;`);
   };
-  mat.customProgramCacheKey = () => `worlddrive-leaf-v4-${lod ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `worlddrive-leaf-v5-${lod ? 1 : 0}`;
   return mat;
 }
 

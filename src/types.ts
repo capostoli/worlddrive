@@ -166,6 +166,8 @@ export interface RawCityData {
   scrub?: number[];
   /** Screened pool enclosures seen by the lidar: x, y, heading in degrees, width, depth and height of each. */
   cages?: number[];
+  /** Photographed driveways: x and y where each meets its house, heading towards the street in degrees, width, length, colour. */
+  drives?: number[];
   /** Detached footpaths (surveyed), centre lines with a width. */
   walks?: RawWaterway[];
   /** Parking bays: x, y and heading in degrees of a car driven in nose first. */
