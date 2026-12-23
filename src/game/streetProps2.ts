@@ -1515,9 +1515,11 @@ function decals(c: Ctx): void {
     if (r.kerbs != null && r.kerbs !== 3 && (r.cls > 4 || r.hash % 4)) continue;
     const pts = r.pts;
     const y = kit.roadSurfaceY(r.cls) + 0.016;
+    let end = 0;
     for (let i = 0; i + 3 < pts.length; i += 2) {
       const x1 = pts[i], z1 = pts[i + 1], x2 = pts[i + 2], z2 = pts[i + 3];
-      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz), from = end;
+      end += len;
       if (len < 8) continue;
       const ux = dx / len, uz = dz / len;
       const yaw = Math.atan2(ux, uz);
@@ -1531,7 +1533,7 @@ function decals(c: Ctx): void {
       }
       for (let along = 5 + rnd() * 18; along < len - 4; along += 22 + rnd() * 22) {
         const side = rnd() < 0.5 ? 1 : -1;
-        const lat = side * (r.width * 0.5 - 0.3);
+        const lat = side * (r.width * 0.5 - 0.3 + world.paveWidth(r, from + along, side));
         const px = x1 + ux * along - uz * lat, pz = z1 + uz * along + ux * lat;
         if (px * px + pz * pz > (world.contentRadius - 12) ** 2) continue;
         if (world.isInsideAnyRoad(px, pz, -0.1, r.idx)) continue;

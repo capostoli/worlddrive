@@ -1850,8 +1850,8 @@ export class CityScene {
           const crossY = (p1.y - p0.y) * (p2.x - p0.x) - (p1.x - p0.x) * (p2.y - p0.y);
           const tri = crossY >= 0 ? [p0, p1, p2] : [p0, p2, p1];
           for (const p of tri) {
-            curbPos.push(p.x, yTop, p.y); curbCol.push(1, 1, 1); curbNormals.push(0, 1, 0);
-            curbUv.push((p.x + p.y) / 3.4, 0.16);
+            curbPos.push(p.x, yTop + 0.004, p.y); curbCol.push(1, 1, 1); curbNormals.push(0, 1, 0);
+            curbUv.push(p.x / 3.4, p.y / 3.4);
           }
         }
         // Vertical face along the road-facing boundary (the edge farthest along the road-side normal).
@@ -2039,6 +2039,7 @@ export class CityScene {
       };
       // Close junction nodes would paint several crossings on top of one another at different angles.
       const painted = new PointGrid(8), mappedStops = new PointGrid(24);
+      const lights = new PointGrid(24, world.raw.props?.signals);
       // Mapped crossings first, painted exactly where they are; junctions the map leaves blank get the usual layout.
       const mapped = world.raw.props?.crossings ?? [];
       for (let i = 0; i + 2 < mapped.length; i += 3) {
@@ -2068,10 +2069,14 @@ export class CityScene {
         const adj = world.adj[u];
         if (!adj || adj.length < 3) continue;
         const surveyed = mappedStops.some(world.nodeX[u], world.nodeY[u], 24);
+        // Without lights only the lesser road stops: a driveway does not hold up the avenue it joins.
+        const major = aerial && !lights.some(world.nodeX[u], world.nodeY[u], 32) ? Math.min(...adj.map((a) => a.cls)) : -1;
+        const mixed = major >= 0 && adj.some((a) => a.cls > major);
         for (const e of adj) {
           // Paint this junction's end only. A bend at the other end may
           // have a lower node ID and will never visit this branch.
           if (e.cls > 5 || e.w < 6 || e.len < 10) continue;
+          if (mixed && e.cls === major) continue;
           const ux = world.nodeX[u], uz = world.nodeY[u];
           const vx = world.nodeX[e.to], vz = world.nodeY[e.to];
           const L = Math.hypot(vx - ux, vz - uz);
@@ -4088,6 +4093,9 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
       fillAll(this.sidewalkMesh.geometry.getAttribute('color') as THREE.BufferAttribute, colors.sidewalkTint);
       if (this.cobbleMesh) this.cobbleMat.color.copy(colors.cobble);
       this.curbMat.color.copy(colors.curb);
+      // Ambient occlusion takes the foot of the kerb for a deep crease; give the pale concrete back some of its light.
+      this.curbMat.emissive.copy(colors.curb);
+      this.curbMat.emissiveIntensity = day ? 0.34 : 0.03;
       this.outerLandMat.color.copy(colors.outerLand);
       this.markingMat.color.copy(colors.marking);
       this.markingMat.opacity = colors.markingOpacity;
@@ -4143,7 +4151,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     this.sidewalkMat.metalness = wet && !snow ? 0.08 : 0;
     this.sidewalkMat.envMapIntensity = wet ? 0.8 : 0.32;
     this.curbMat.roughness = wet && !snow ? 0.55 : 0.9;
-    this.curbMat.envMapIntensity = wet ? 0.6 : 0.3;
+    this.curbMat.envMapIntensity = wet ? 1.1 : 1;
     this.areaMat.roughness = 0.95; this.areaMat.metalness = 0;
     this.markingMat.roughness = wet && !snow ? 0.35 : 0.72;
     this.markingMat.envMapIntensity = wet ? 0.8 : 0.3;
