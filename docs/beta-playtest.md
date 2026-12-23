@@ -37,8 +37,6 @@ Done alongside the Customize panel:
 
 Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this work: in Paris, a car waiting behind stopped traffic near Rue Coquillière can end up in a standoff with oncoming cars that never clears.
 
-Everything below is the original report.
-
 ## Update: five more fixed (23 December 2026)
 
 - **7. Landmark payoff.** The clock stops, the camera finds the best clear view of the landmark and the picture goes on the finish card.
@@ -48,6 +46,8 @@ Everything below is the original report.
 - **14. Crashes.** Every recovery costs 5 seconds, so `R` is no longer free.
 
 Still open: 12 (low quality is not low), 18 (copy-pasted streets, night crowds) and 20 (Rome's opening shot).
+
+Everything below is the original report.
 
 ## How it was tested
 

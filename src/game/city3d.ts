@@ -9,7 +9,7 @@ import {
   FACADE_STYLES, dominantRoadHeading, getCityArch, pickFacadeStyle, styleWallPalette, type CityArchStyle,
 } from './cityStyle';
 import { getFoliage, getSurface, type FoliageAssets, type TreeKind } from './surfaceAssets';
-import { makeBarkMaterial, makeLeafMaterial } from './vegetation';
+import { makeBarkMaterial, makeLeafMaterial, plainTrunk, thinOut } from './vegetation';
 import { PedestrianSystem } from './streetLife';
 import { createWaterMaterial, repairPolygon, Waterfront } from './waterfront';
 import { difference } from 'polygon-clipping';
@@ -3086,18 +3086,20 @@ export class CityScene {
     }
     for (const [kind, list] of byKind) {
       const isPalm = kind === 'palmA' || kind === 'palmB';
-      for (const part of ['bark', 'leaf', 'barkFar', 'leafFar'] as const) {
+      // Below high quality, trees out of close view are only a few big leaf cards on a plain trunk.
+      const sparse = near >= 80 ? 0 : near ? 150 : 65;
+      for (const [part, thin] of [['bark', 0], ['leaf', 0], ['barkFar', 0], ['leafFar', 0], ['barkFar', 1], ['leafFar', 1]] as const) {
         const far = part.endsWith('Far');
-        if (!far && !near) continue;
+        if ((!far && !near) || (thin && !sparse)) continue;
         const leafy = part.startsWith('leaf');
         // Whole blocks would flood the shadow map, so tiers whose distant trees cast shadows keep the culled list.
         const fixed = far && near >= 80;
         // Geometry lives in the shared asset store; clone the handle so disposing a city never frees another city's buffers.
-        const mesh = new THREE.InstancedMesh(foliage.trees[kind][part].clone(), leafy ? (fixed ? farLeaf : leafMat) : fixed ? (isPalm ? farPalmBark : farBark) : isPalm ? palmBark : bark, list.length);
+        const mesh = new THREE.InstancedMesh(!thin ? foliage.trees[kind][part].clone() : leafy ? thinOut(foliage.trees[kind][part], isPalm ? 2 : 4, isPalm ? 1.2 : 1.9) : plainTrunk(foliage.trees[kind][part], isPalm ? 7.5 : 4.6), leafy ? (fixed ? farLeaf : leafMat) : fixed ? (isPalm ? farPalmBark : farBark) : isPalm ? palmBark : bark, list.length);
         mesh.name = `trees-${kind}-${part}`;
         mesh.frustumCulled = false; mesh.receiveShadow = true;
         // The sun's shadow box ends 74 m from the car, so distant trees only need to cast when there is no near level.
-        mesh.castShadow = !far || near < 80;
+        mesh.castShadow = !thin && (!far || near < 80);
         list.forEach((i, k) => {
           const own = i < 0 ? planted[-1 - i] : null;
           const [x, z] = own ?? treeXZ(i);
@@ -3115,7 +3117,7 @@ export class CityScene {
           if (leafy) mesh.setColorAt(k, white);
         });
         if (fixed) { this.addTreeBlocks(mesh, !leafy); continue; }
-        this.registerTrees(mesh, far ? near : 0, far ? Infinity : near);
+        this.registerTrees(mesh, thin ? sparse : far ? near : 0, thin ? Infinity : far ? sparse : near);
         this.group.add(mesh);
       }
     }
