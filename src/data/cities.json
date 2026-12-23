@@ -2021,6 +2021,158 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
+    }
+  },
+  {
+    "id": "westminster",
+    "name": "Westminster",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33973",
+    "code": "WMR",
+    "lat": 26.606,
+    "lon": -81.742,
+    "radius": 1300,
+    "blurb": "The western edge of Lehigh Acres, between State Road 82 and Lee Boulevard.",
+    "landmarks": [
+      {
+        "id": "fire-107",
+        "name": "Lehigh Acres Fire Station 107",
+        "kind": "fire station",
+        "blurb": "The crew for the west side of Lehigh.",
+        "aka": [
+          "Lehigh Acres Fire Station 107"
+        ]
+      },
+      {
+        "id": "hodges",
+        "name": "Hodges Funeral Home",
+        "kind": "chapel",
+        "blurb": "The chapel and gardens at Lee Memorial Park.",
+        "aka": [
+          "Hodges Funeral Home"
+        ]
+      },
+      {
+        "id": "westminster-club",
+        "name": "The Club at Westminster",
+        "kind": "golf course",
+        "blurb": "A golf club wrapped in lakes and houses.",
+        "aka": [
+          "The Club at Westminster"
+        ]
+      }
+    ],
+    "map": {
+      "dx": -8,
+      "dy": 0,
+      "anchor": "end"
+    },
+    "pending": true
+  },
+  {
+    "id": "mirror-lakes",
+    "name": "Mirror Lakes",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33974",
+    "code": "MLK",
+    "lat": 26.5633,
+    "lon": -81.6105,
+    "radius": 1300,
+    "blurb": "Southeast Lehigh: long straight streets, two schools and a golf course.",
+    "landmarks": [
+      {
+        "id": "mirror-golf",
+        "name": "Mirror Lakes Golf Club",
+        "kind": "golf course",
+        "blurb": "The fairways that gave the neighbourhood its name.",
+        "aka": [
+          "Mirror Lakes Golf Club"
+        ]
+      },
+      {
+        "id": "mirror-school",
+        "name": "Mirror Lakes Elementary School",
+        "kind": "school",
+        "blurb": "The primary school north of the golf course.",
+        "aka": [
+          "Mirror Lakes Elementary School"
+        ]
+      },
+      {
+        "id": "east-lee",
+        "name": "East Lee County High School",
+        "kind": "school",
+        "blurb": "The high school for this side of Lehigh.",
+        "aka": [
+          "East Lee County High School"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "sunshine-south",
+    "name": "Sunshine Boulevard South",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33976",
+    "code": "SUN",
+    "lat": 26.5695,
+    "lon": -81.685,
+    "radius": 1300,
+    "blurb": "Southwest Lehigh, on the edge of a Second World War gunnery school.",
+    "landmarks": [
+      {
+        "id": "sun-711",
+        "name": "7-Eleven",
+        "kind": "store",
+        "blurb": "The corner stop on the way out of Lehigh.",
+        "aka": [
+          "7-Eleven"
+        ]
+      },
+      {
+        "id": "munitions",
+        "name": "WW II Munitions Building",
+        "kind": "historic site",
+        "blurb": "A store from the wartime gunnery school.",
+        "aka": [
+          "WW II Munitions Building"
+        ]
+      },
+      {
+        "id": "turrets",
+        "name": "WW II Gun Turrets",
+        "kind": "historic site",
+        "blurb": "Where air gunners once learned to shoot.",
+        "aka": [
+          "WW II Gun Turrets"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 0,
+      "dy": 12,
+      "anchor": "middle"
     },
     "pending": true
   },
