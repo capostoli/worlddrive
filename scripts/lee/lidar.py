@@ -13,6 +13,8 @@ from PIL import Image
 from pyproj import Transformer
 from scipy import ndimage as ndi
 
+from medians import medians
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 WORK = os.path.join(ROOT, 'scripts', 'out', 'lee')
 RES = 0.5
@@ -350,11 +352,12 @@ def low_roofs(raw, half, H):
     print(f"  {done} shallow house roofs", flush=True)
 
 
-def shoreline(city, raw, taken, half):
+def shoreline(city, raw, taken, half, G, seen):
     """Water as it lies today, read from the infrared photograph; the map only fills in what covers it.
 
     Water is dark in the infrared. Bridges, docks, boats and overhanging trees are not, so gaps the map calls water are
     filled when they are thin or small, while a wide dry gap is new land (the beaches were rebuilt after 2022).
+    Dark tarmac looks the same, but it lies above the canal beside it and sends the laser back, which water mostly swallows.
     """
     out = []
     for name, res in (('', 1.0), ('-far', 7.4)):
@@ -363,6 +366,7 @@ def shoreline(city, raw, taken, half):
         n = int(round(2 * h / res))
         a = cv2.resize(a, (n, n), interpolation=cv2.INTER_AREA).astype(np.float32)
         nir, green = a[..., 3], a[..., 1]
+        blue = cv2.blur((green - nir) / (green + nir + 1), (5, 5))
         wet = cv2.medianBlur((((green - nir) / (green + nir + 1) > 0.12) | (nir < 40)).astype(np.uint8), 5)
         px = lambda p: np.round((np.array(p, np.float32).reshape(-1, 2) + h) / res * 8).astype(np.int32)
         told = np.zeros((n, n), np.uint8)
@@ -391,12 +395,47 @@ def shoreline(city, raw, taken, half):
         land = np.isin(lab, [i for i in range(1, c) if stat[i, 4] * res * res > 420 and (deep[i] > 12 or stat[i, 4] * res * res < 2500)])
         sure = ((told > 0) & ~land).astype(np.uint8)
         # Extra water must be sizeable and touch water the map knows; dark roofs and shade do neither.
-        more = cv2.morphologyEx(((wet > 0) & (told == 0)).astype(np.uint8), cv2.MORPH_OPEN, k3)
+        more = ((wet > 0) & (told == 0)).astype(np.uint8)
+        if not name:
+            at = (np.arange(n) + 0.5) * res - h
+            i = np.clip(((at + half) / (2 * half) * G.shape[0]).astype(int), 0, G.shape[0] - 1)
+            ground = G[np.ix_(i, i)].astype(np.float32)
+            # The photograph reaches further than the laser survey: beyond it nothing is known about height.
+            inside = np.abs(at) < half - 4
+            inside = inside[:, None] & inside[None, :]
+            # Level of the known water around every spot, averaged over a couple of hundred metres.
+            box = lambda m: cv2.blur(m.astype(np.float32), (201, 201))
+            known = (sure > 0) & np.isfinite(ground) & inside
+            floor = float(np.median(ground[known])) if known.any() else 0.0
+            level = np.where(box(known) > 0.002, box(np.where(known, ground, 0)) / np.maximum(box(known), 1e-6), floor)
+            usual = float(np.percentile(ground[known], 75)) if known.any() else 0.0
+            j = np.clip(((at + half) / (2 * half) * seen.shape[0]).astype(int), 0, seen.shape[0] - 1)
+            solid_share = cv2.blur(seen[np.ix_(j, j)].astype(np.float32), (11, 11))
+            high = (ground > np.maximum(level, usual) + 0.35) & (solid_share > 0.65) & (blue < 0.35) & inside
+            print(f"  {int((more[high] > 0).sum())} m2 of dark tarmac and shade above the water left dry", flush=True)
+            more[high] = 0
+        more = cv2.morphologyEx(more, cv2.MORPH_OPEN, k3)
         if not name:
             for r in raw['roads']: cv2.polylines(more, [px(r['p'])], False, 0, max(1, int(round((r['w'] + 5) / res))), shift=3)
         c, lab, stat, _ = cv2.connectedComponentsWithStats(more, connectivity=8)
         rim = np.unique(lab[(cv2.dilate(sure, np.ones((5, 5), np.uint8)) > 0) & (more > 0)])
-        extra = np.isin(lab, [i for i in rim if i and stat[i, 4] * res * res > 120])
+        keep = [i for i in rim if i and stat[i, 4] * res * res > 120]
+        if not name:
+            # Canals and lakes the map has missed altogether: large, and blue or low with few laser returns.
+            count = 0
+            big = [i for i in range(1, c) if stat[i, 4] * res * res > 1500 and i not in set(keep)]
+            for i, lie, back_ in zip(big, ndi.median(ground, lab, big) if big else [], ndi.mean(solid_share, lab, big) if big else []):
+                x0, y0, w0, h0 = stat[i, :4]
+                box_ = np.s_[max(0, y0 - 16):y0 + h0 + 16, max(0, x0 - 16):x0 + w0 + 16]
+                me = (lab[box_] == i).astype(np.uint8)
+                rim_ = (cv2.dilate(me, np.ones((25, 25), np.uint8)) > 0) & (cv2.dilate(me, np.ones((7, 7), np.uint8)) == 0) & (solid_share[box_] > 0.5)
+                bank = float(np.median(ground[box_][rim_])) if rim_.sum() > 40 else -99
+                # Lakes are far bluer than tarmac in the infrared (0.4 and up against 0.2), wherever the laser went.
+                lake = float(np.median(blue[box_][me > 0])) > 0.35 and (back_ < 0.75 or inside[box_][me > 0].mean() < 0.5)
+                if lake or back_ < 0.5 and inside[box_][me > 0].mean() > 0.8 and (lie < usual + 0.2 or lie < bank - 0.35):
+                    keep.append(i); count += 1
+            print(f"  {count} lakes and canals added that the map lacks", flush=True)
+        extra = np.isin(lab, keep)
         water = cv2.morphologyEx((sure.astype(bool) | extra).astype(np.uint8), cv2.MORPH_CLOSE, k3)
         water = cv2.morphologyEx(water, cv2.MORPH_OPEN, k3)
         if name:
@@ -488,6 +527,19 @@ def decks(raw, half, H, G):
 
 def streets(city, raw, half, taken):
     """Pavements where buildings front straight onto the street."""
+    # Streets with a paver turn lane down the middle: name, latitude, longitude, reach, full width. Cut where the lane ends.
+    for name, lat, lon, reach, width in city.get('centre', []):
+        c = np.array([(lon - city['lon']) * 111320 * math.cos(math.radians(city['lat'])), (city['lat'] - lat) * 110540])
+        for r in list(raw['roads']):
+            if r['n'] < 0 or raw['roadNames'][r['n']] != name or r['o'] or r.get('z'): continue
+            q = np.array(r['p']).reshape(-1, 2)
+            near_ = np.hypot(*(q - c).T) < reach
+            if near_.sum() < 2: continue
+            i, j = np.flatnonzero(near_)[[0, -1]]
+            for part in (r['p'][:2 * i + 2], r['p'][2 * j:]):
+                if len(part) >= 4: raw['roads'].append({**r, 'p': part})
+            r['p'] = r['p'][2 * i:2 * j + 2]
+            r.update(w=width, l=3, k=3, ct=1)
     n = taken.shape[0]
     near = cv2.distanceTransform(1 - taken, cv2.DIST_L2, 3) * RES
     fronted = 0
@@ -953,7 +1005,7 @@ def build(city, folder):
     clear_lanes(raw)
     brick_streets(city, raw)
     low_roofs(raw, half, H)
-    shoreline(city, raw, taken, half)
+    shoreline(city, raw, taken, half, G, seen)
     decks(raw, half, H, G)
     streets(city, raw, half, taken)
     pavement(city, raw)
@@ -964,6 +1016,7 @@ def build(city, folder):
     pool_cages(city, raw, half, H)
     driveways(city, raw)
     scrub(raw, half, H, ndvi)
+    medians(city, raw)
     raw['stats']['buildings'] = len(raw['buildings'])
     raw['ground'] = {'near': city['radius'] + 330, 'far': 7400, 'tiles': tiles(city, raw)}
     vegetation(city, raw)

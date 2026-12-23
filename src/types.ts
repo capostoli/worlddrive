@@ -26,6 +26,8 @@ export interface LandmarkMeta {
   kind: string;
   blurb: string;
   aka: string[];
+  /** Latitude and longitude of the entrance to deliver to, where the nearest street is not the way in. */
+  stop?: [number, number];
 }
 
 export interface CityMeta {
@@ -54,6 +56,8 @@ export interface CityMeta {
   downtown?: boolean;
   /** Streets paved in brick: name, latitude, longitude, reach in metres. */
   brick?: [string, number, number, number][];
+  /** Two-way streets with a paver turn lane down the middle: name, latitude, longitude, reach and full width in metres. */
+  centre?: [string, number, number, number, number][];
   /** Divided streets with one lane each way: name, latitude, longitude, reach and lane width in metres. */
   narrow?: [string, number, number, number, number][];
 }
@@ -67,6 +71,9 @@ export interface RawRoad {
   p: number[]; // flat [x0,y0,x1,y1,...]
   s?: 0 | 1; // mapped surface: 1 = cobbles, setts or paving stones, 0 = asphalt / concrete
   l?: number; // mapped lane count
+  /** Filling of the median on the left, one letter every 8 m: c concrete, m mulch, p planted, g grass, - none seen. */
+  md?: string;
+  ct?: 1; // centre turn lane in brick pavers
   /** Surveyed kerbside pavement: bit 1 = left of the point order, bit 2 = right. Absent = lay it by street class. */
   k?: 0 | 1 | 2 | 3;
   /** Tarmac beyond the mapped carriageway, left and right of the point order: one base-36 digit of half metres every 8 m. */
@@ -145,6 +152,8 @@ export interface RawLandmark {
   y: number;
   b: string; // blurb
   reach?: boolean;
+  /** Street entrance to deliver to, when it is not simply the nearest road. */
+  s?: [number, number];
 }
 
 export interface RawCityData {

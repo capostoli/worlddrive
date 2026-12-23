@@ -1,6 +1,7 @@
 import { styleId } from './cityStyle';
 import type { CityMeta } from '../types';
 import type { CityWorld } from './world';
+import { PointGrid } from './pointGrid';
 import { clamp } from '../utils';
 import { TRAFFIC_VARIANT_COUNT, TRAFFIC_VARIANT_INFO } from './carModel';
 
@@ -82,6 +83,9 @@ interface TEdge {
   /** Lane centre (metres to the right of a→b) for each legal direction; null when traffic may not go that way. */
   laneFwd: number | null;
   laneBack: number | null;
+  /** A pedestrian crossing lies right at the a / b end. */
+  zebraA: boolean;
+  zebraB: boolean;
 }
 
 export interface NearMiss { car: TrafficCar; gap: number; closing: number }
@@ -222,6 +226,7 @@ export class TrafficSystem {
     const nodeCount = world.nodeX.length;
     this.nodeEdges = Array.from({ length: nodeCount }, () => []);
     // Streets with room for one lane carry traffic one way; along the mission route, make that the player's way.
+    const zebras = new PointGrid(8, world.raw.props?.crossings ?? [], 3);
     const missionWay = new Set<number>();
     let from = world.spawnNode;
     for (const stop of world.missions) {
@@ -246,9 +251,15 @@ export class TrafficSystem {
           parkL: e.fwd ? road.parkL : road.parkR,
           parkR: e.fwd ? road.parkR : road.parkL,
           laneFwd: null, laneBack: null,
+          zebraA: zebras.some(ax, ay, 1.2), zebraB: zebras.some(bx, by, 1.2),
         });
         const along = missionWay.has(u * nodeCount + e.to), against = missionWay.has(e.to * nodeCount + u);
         this.assignLanes(this.edges[idx], along === against ? e.fwd : along);
+        if (road.centreLane) {
+          // Keep out of the turn lane in the middle.
+          this.edges[idx].laneFwd = e.w / 3 * (this.leftHanded ? -1 : 1);
+          this.edges[idx].laneBack = -e.w / 3 * (this.leftHanded ? -1 : 1);
+        }
         this.nodeEdges[u].push(idx);
         this.nodeEdges[e.to].push(idx);
       }
@@ -717,7 +728,9 @@ export class TrafficSystem {
       else c.waitsFor = null;
       let holdForLight = false;
       // Traffic signals: stop before the junction arc unless already committed to it.
-      const stopS = e.len - dOut - hl - 0.4;
+      // With a crossing at the end of this stretch, wait behind its stop line.
+      let stopS = e.len - dOut - hl - 0.4;
+      if ((c.dir === 1 ? e.zebraB : e.zebraA) && e.len - hl - 3.6 > 2) stopS = Math.min(stopS, e.len - hl - 3.6);
       const committed = c.s > stopS + 0.8;
       if (this.signalQuery && out && !committed) {
         const probe = this.pointOnEdge(e, c.dir, Math.max(0, Math.min(c.s + 6, e.len)));

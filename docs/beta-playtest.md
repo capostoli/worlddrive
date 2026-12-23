@@ -64,6 +64,18 @@ Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this wo
 - **Downtown Fort Myers.** First Street and its neighbours have shopfronts on both sides, brick from wall to wall, white benches, potted palms and café tables, following Street View.
 - **Parked cars on highways.** The Edison Bridge had a row of parked cars in its right lane, which stopped deliveries. Lee County's main roads have none now. Edge lines no longer cross the lanes where divided roads merge.
 - **Downtown Bonita.** Old 41 has one lane each way with a brick median, and a brick roundabout. Roundabouts are one-way everywhere in Lee County now. Sidewalks are pale poured concrete.
+- **Flooded car parks (fixed).** Dark tarmac and shade near Lee County's canals were read as water, so a car could sink in a
+  Cape Coral car park. The shoreline step now also checks height and laser returns, and picks up canals and ponds the map lacks (43 in Estero alone).
+- **Half of every crossing was missing (fixed).** Crossings that share a point with a signal were imported as signals only.
+  They are back in eight cities. In Lee County lane lines now end at the crossing, with a stop line behind it, turn arrows
+  behind that and yellow tactile pads at the kerbs. Traffic waits behind the line.
+- **Routes through back streets (fixed for Lee County).** Navigation keeps to the main road instead of cutting through a
+  mobile-home park, and landmarks can name their real entrance (Koreshan, Burroughs Home).
+- **Medians.** Divided roads in Lee County have raised kerbs with rounded noses, and beds of mulch, shrubs, grass or concrete
+  as the photographs and laser survey show them (`scripts/lee/medians.py`).
+- **Kerbs do something.** Wheels climb pavements and medians one axle at a time; the body tilts, thumps and loses a little speed.
+  Before, the car sank into them.
+- **Estero Boulevard.** Has its grey-paver turn lane down the middle, between yellow lines.
 - **Stutter.** Textures are sent to the graphics card while a city loads. Before, two arriving together could hold one frame for 40 ms mid-drive.
 - **Stops on bridges.** Deliveries no longer end on a raised deck, where the next leg began with a turn between railings.
 - **Alico Road route.** The cinema stop was pinned to I-75, which sent players six kilometres round and turned the interstate two-way. Stops can no longer be on a motorway, and mall access roads count as streets.

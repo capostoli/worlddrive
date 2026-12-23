@@ -681,6 +681,10 @@
         "aka": [
           "Burroughs Home and Gardens",
           "Burroughs Home"
+        ],
+        "stop": [
+          26.6467,
+          -81.86565
         ]
       }
     ],
@@ -804,7 +808,16 @@
       "dx": -42,
       "dy": 20,
       "anchor": "start"
-    }
+    },
+    "centre": [
+      [
+        "Estero Boulevard",
+        26.451,
+        -81.94948,
+        515,
+        10.2
+      ]
+    ]
   },
   {
     "id": "sanibel",
@@ -1067,6 +1080,10 @@
         "aka": [
           "Koreshan State Historic Site",
           "Koreshan State Park"
+        ],
+        "stop": [
+          26.43116,
+          -81.81476
         ]
       },
       {

@@ -172,6 +172,11 @@ export class Game {
   /** Height of the road under the car above the surrounding land, and its gradient along the car. */
   lift = 0;
   slope = 0;
+  /** How far kerbs raise the body, and how they tilt it nose-up and right-side-up, in metres and radians. */
+  ride = 0; ridePitch = 0; rideRoll = 0;
+  private wheelH = [0, 0, 0, 0];
+  private axleH = [0, 0];
+  private kerbT = 0;
   styleScore = 0;
   styleMult = 1;
   flowChain = 0;
@@ -757,6 +762,7 @@ export class Game {
     }
     car.x = nx; car.y = ny;
     this.lift = this.world.deckAt(car.x, car.y, this.lift);
+    this.rideKerbs(dt);
 
     // Traffic collisions (the traffic system also yields/slows near us, so most bumps are gentle)
     const trafficHits = this.traffic.collidePlayer(car);
@@ -877,6 +883,29 @@ export class Game {
     for (let i = this.popups.length - 1; i >= 0; i--) {
       this.popups[i].life -= dt;
       if (this.popups[i].life <= 0) this.popups.splice(i, 1);
+    }
+  }
+
+  /** Wheels climb kerbs one axle at a time: the body tilts, thumps and loses a little speed. */
+  private rideKerbs(dt: number): void {
+    const car = this.car, c = Math.cos(car.heading), s = Math.sin(car.heading), speed = Math.hypot(car.vx, car.vy);
+    const target = [[1.32, -0.74], [1.32, 0.74], [-1.3, -0.74], [-1.3, 0.74]].map(([f, r]) =>
+      this.lift > 0.05 ? 0 : this.world.kerbHeight(car.x + c * f - s * r, car.y + s * f + c * r));
+    const k = Math.min(1, dt * 24), h = this.wheelH;
+    for (let i = 0; i < 4; i++) h[i] += (target[i] - h[i]) * k;
+    this.ride = (h[0] + h[1] + h[2] + h[3]) / 4;
+    this.ridePitch = (h[0] + h[1] - h[2] - h[3]) / 2 / 2.62;
+    this.rideRoll = (h[1] + h[3] - h[0] - h[2]) / 2 / 1.48;
+    this.kerbT -= dt;
+    for (const axle of [0, 1]) {
+      const now = Math.max(target[axle * 2], target[axle * 2 + 1]), step = now - this.axleH[axle];
+      this.axleH[axle] = now;
+      if (Math.abs(step) < 0.05 || speed < 1.5 || this.kerbT > 0) continue;
+      this.kerbT = 0.06;
+      const up = step > 0 ? 1 : 0.45;
+      this.shake = Math.min(13, this.shake + Math.min(4.5, speed * 0.24) * up);
+      this.audio.crash(clamp(speed / 60, 0.08, 0.38) * up);
+      if (step > 0) { const keep = 1 - Math.min(0.1, speed * 0.006); car.vx *= keep; car.vy *= keep; }
     }
   }
 
@@ -1082,7 +1111,17 @@ export class Game {
     // The last dry spot may be half on the pavement and aimed at the water: line up in the lane instead.
     const f = this.world.roadFrame(this.car.x, this.car.y);
     if (f) {
-      const along = Math.cos(this.car.heading) * f.dx + Math.sin(this.car.heading) * f.dy < 0 ? -1 : 1;
+      let along = Math.cos(this.car.heading) * f.dx + Math.sin(this.car.heading) * f.dy < 0 ? -1 : 1;
+      // Overshot a stop at the end of a canal street? Then face the way the route goes, not the water again.
+      this.recalcRoute();
+      const ahead = this.route?.pts ?? [];
+      for (let i = 0; i + 1 < ahead.length; i += 2) {
+        const rx = ahead[i] - f.x, ry = ahead[i + 1] - f.y;
+        if (Math.hypot(rx, ry) < 9) continue;
+        const way = (rx * f.dx + ry * f.dy) / Math.hypot(rx, ry);
+        if (Math.abs(way) > 0.5 && !f.road.oneway) along = way < 0 ? -1 : 1;
+        break;
+      }
       const off = f.road.oneway ? 0 : Math.min(1.8, f.road.width / 4) * (this.traffic.leftHanded ? -1 : 1) * along;
       this.car.x = f.x - f.dy * off;
       this.car.y = f.y + f.dx * off;

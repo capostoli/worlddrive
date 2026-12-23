@@ -1954,7 +1954,7 @@ export class Renderer {
     const speedF = smoothstep(4, 34, Math.abs(car.vf));
     const sh = game.shake;
 
-    this.camLift += (game.lift - this.camLift) * (this.camInit ? damp(mode === 'hood' || mode === 'street' ? 30 : 9, step) : 1);
+    this.camLift += (game.lift + game.ride - this.camLift) * (this.camInit ? damp(mode === 'hood' || mode === 'street' ? 30 : 9, step) : 1);
     // Cinematic intro sweep during the countdown.
     if (game.phase === 'countdown') {
       const p = clamp((2.6 - game.countdownT) / 2.1, 0, 1);
@@ -2562,12 +2562,13 @@ export class Renderer {
       model.root.position.y = 0.045 - sink;
       model.shadow.visible = sink < 0.22;
     } else {
-      model.root.position.y = 0.045 + game.lift;
+      model.root.position.y = 0.045 + game.lift + game.ride;
       model.shadow.visible = true;
     }
     {
       model.root.rotation.order = 'YXZ';
-      model.root.rotation.z = Math.atan(game.slope);
+      model.root.rotation.z = Math.atan(game.slope) + game.ridePitch;
+      model.root.rotation.x = -game.rideRoll;
     }
   }
 

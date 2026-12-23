@@ -553,7 +553,7 @@ function resolveLandmarks(city, data) {
     const t = best.el.tags || {};
     const kind = t.tourism ? `tourism=${t.tourism}` : t.historic ? `historic=${t.historic}` : t.amenity ? `amenity=${t.amenity}` : t.leisure ? `leisure=${t.leisure}` : t.man_made ? `man_made=${t.man_made}` : t.natural ? `natural=${t.natural}` : t.railway ? `railway=${t.railway}` : t.bridge ? 'bridge' : t.place ? `place=${t.place}` : 'feature';
     console.log(`    ★ ${lm.name} → "${t.name}" [${kind}] (${best.x}, ${best.y}) score=${best.score} alt=${candidates.length - 1}`);
-    out.push({ id: lm.id, n: lm.name, l: lm.local, k: lm.kind || kind.replace(/^\w+=/, ''), d: lm.blurb, x: best.x, y: best.y, b: lm.blurb });
+    out.push({ id: lm.id, n: lm.name, l: lm.local, k: lm.kind || kind.replace(/^\w+=/, ''), d: lm.blurb, x: best.x, y: best.y, b: lm.blurb, ...(lm.stop ? { s: project(...lm.stop, city.lat, city.lon).map(round1) } : {}) });
   }
   return out;
 }
@@ -851,7 +851,7 @@ function processCity(city, raw) {
   };
   const spawnNear = nearestInComp(spX, spY);
   for (const lm of landmarks) {
-    const near = nearestInComp(lm.x, lm.y);
+    const near = nearestInComp(...(lm.s ?? [lm.x, lm.y]));
     lm.reach = near.nd <= 260;
     if (!lm.reach) console.log(`    ⚠ landmark far from road: ${lm.n} nearest drivable node ${Math.round(near.nd)}m`);
     else if (near.nd > 120) console.log(`    · landmark ${lm.n}: road ${Math.round(near.nd)}m away`);
@@ -1020,7 +1020,8 @@ function processStreetObjects(elements, lat0, lon0, R) {
     const [x, y] = project(at.lat, at.lon, lat0, lon0);
     if (Math.hypot(x, y) > R) continue;
     if (t.highway === 'traffic_signals') props.signals.push(x, y);
-    else if (t.highway === 'crossing') {
+    // A signal that stands on a crossing is tagged as the signal, with the crossing noted on it.
+    if (t.highway === 'crossing' || (t.highway === 'traffic_signals' && t.crossing)) {
       const mark = t['crossing:markings'] ?? t.crossing;
       if (mark === 'no' || t.crossing === 'unmarked') continue;
       // 0 = zebra stripes, 1 = two plain lines.

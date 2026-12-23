@@ -1,3 +1,4 @@
+import { buildMedianKerbs } from './medians';
 import { PointGrid } from './pointGrid';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -344,7 +345,7 @@ function addPaintRibbon(pts: number[], lateral: number, width: number, dash: num
       emitRun(x1, z1, ux, uz, px, pz, ox, oz, d0, h0);
       d0 = h1;
     }
-    if (d1 - d0 < 0.04) return;
+    if (d1 - d0 < (holes.length && dash < 100 ? dash * 0.35 : 0.04)) return;
     const ax = x1 + ux * d0 + ox, az = z1 + uz * d0 + oz;
     const bx = x1 + ux * d1 + ox, bz = z1 + uz * d1 + oz;
     const hw = width / 2;
@@ -444,6 +445,64 @@ function paverMedian(world: CityWorld, r: Road): { pts: number[]; width: number 
   return out;
 }
 
+/** Shredded bark in a planting bed: 1.1 m across, tiling. */
+function mulchTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#3b2f27'; g.fillRect(0, 0, 256, 256);
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2600; i++) {
+    const x = rnd() * 256, y = rnd() * 256, a = rnd() * Math.PI, l = 3 + rnd() * 9, t = rnd();
+    g.strokeStyle = t < 0.4 ? '#2a221c' : t < 0.8 ? '#4a3c32' : t < 0.95 ? '#5c4c40' : '#75655a';
+    g.lineWidth = 1 + rnd() * 1.6;
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+      if (x + ox < -14 || x + ox > 270 || y + oy < -14 || y + oy > 270) continue;
+      g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + Math.cos(a) * l, y + oy + Math.sin(a) * l); g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+/** Weathered grey concrete pavers in a herringbone: 1.7 m across, tiling. */
+function greyPaverTexture(): THREE.CanvasTexture {
+  const n = 512, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d')!, u = n / 16;
+  g.fillStyle = '#65615c'; g.fillRect(0, 0, n, n);
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // Herringbone of 2 by 1 stones: the pattern repeats every four units both ways.
+  for (let j = -2; j < 18; j++) for (let i = -2; i < 18; i++) {
+    const k = ((i - j) % 4 + 4) % 4;
+    if (k !== 0 && k !== 3) continue;
+    seed = 1 + ((((i % 16) + 16) % 16) * 131 + (((j % 16) + 16) % 16) * 977) * 7919 % 2147483000;
+    rnd(); const v = 116 + rnd() * 24, w = rnd() * 10;
+    g.fillStyle = 'rgb(' + [v + w, v + w * 0.3, v - w * 0.4].map(Math.round).join(',') + ')';
+    if (k === 0) g.fillRect(i * u + 1.3, j * u + 1.3, 2 * u - 2.6, u - 2.6);
+    else g.fillRect(i * u + 1.3, j * u + 1.3, u - 2.6, 2 * u - 2.6);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+/** Truncated domes on the yellow pads at Florida crossings: 1.5 m by 0.64 m. */
+function tactileTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 384; c.height = 164;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#c99a1c'; g.fillRect(0, 0, 384, 164);
+  for (let y = 0; y < 11; y++) for (let x = 0; x < 26; x++) {
+    const cx = (x + 0.5) * 384 / 26, cy = (y + 0.5) * 164 / 11;
+    g.fillStyle = '#8f6a10'; g.beginPath(); g.arc(cx + 1.2, cy + 1.2, 4.4, 0, 7); g.fill();
+    g.fillStyle = '#e2b533'; g.beginPath(); g.arc(cx, cy, 3.8, 0, 7); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
 /** Downtown Fort Myers lays its brick from shopfront to shopfront, pavements included. */
 function brickWalk(world: CityWorld, r: Road): boolean {
   return world.raw.id === 'fort-myers' && r.cls === 8 && r.cobbled === true;
@@ -480,7 +539,7 @@ function pavedEdges(world: CityWorld, r: Road, side: 1 | -1, min: number, out: n
 }
 
 /** Turn arrows along a surveyed turn lane: a stretch of lane width that ends where another street comes in. */
-function paintTurnArrows(world: CityWorld, r: Road, side: 1 | -1, e: PavedEdge, sink: MarkSink, y: number): void {
+function paintTurnArrows(world: CityWorld, r: Road, side: 1 | -1, e: PavedEdge, sink: MarkSink, y: number, zebras: number[][]): void {
   // On the right of the way it is drawn, traffic follows the points; on the left of a two-way street it comes the other way.
   const forward = side === 1 || r.oneway, n = e.s.length;
   const length = e.s[n - 1] - e.s[0], end = forward ? n - 1 : 0;
@@ -488,8 +547,22 @@ function paintTurnArrows(world: CityWorld, r: Road, side: 1 | -1, e: PavedEdge, 
   const ex = e.pts[end * 2], ez = e.pts[end * 2 + 1];
   if (!world.isInsideAnyRoad(ex, ez, 14, r.idx)) return;
   const bend = r.oneway && side === -1 ? -1 : 1;
+  // The first arrow stands behind the stop line of the crossing, if there is one.
+  let first = 13;
+  const nearZebra = (back: number) => {
+    const s = forward ? e.s[n - 1] - back : e.s[0] + back;
+    let i = 0;
+    while (i < n - 2 && e.s[i + 1] < s) i++;
+    const x = e.pts[i * 2], z = e.pts[i * 2 + 1], l = Math.max(0.01, e.s[i + 1] - e.s[i]), t = clamp((s - e.s[i]) / l, 0, 1);
+    const ax = x + (e.pts[i * 2 + 2] - x) * t, az = z + (e.pts[i * 2 + 3] - z) * t;
+    return zebras.some((q) => {
+      const dx = ax - q[0], dz = az - q[1], along = dx * q[2] + dz * q[3];
+      return along > -3 && along < q[4] + 3 && Math.abs(dx * q[3] - dz * q[2]) < 7.5;
+    });
+  };
+  for (let b = 0; b < 34; b++) if (nearZebra(b)) first = Math.max(first, b + 1);
   for (let k = 0; k < 4; k++) {
-    const back = 13 + k * 24;
+    const back = first + k * 24;
     if (back > length - 8) break;
     const s = forward ? e.s[n - 1] - back : e.s[0] + back;
     let i = 0;
@@ -1745,6 +1818,9 @@ export class CityScene {
     const mark: MarkSink = { pos: [], norm: [], uv: [] };
     const markYellow: MarkSink = { pos: [], norm: [], uv: [] };
     const pavers: MarkSink = { pos: [], norm: [], uv: [] };
+    const greyPavers: MarkSink = { pos: [], norm: [], uv: [] };
+    const mulch: MarkSink = { pos: [], norm: [], uv: [] };
+    const pads: MarkSink = { pos: [], norm: [], uv: [] };
     const markBlack: MarkSink = { pos: [], norm: [], uv: [] };
     const gutter: MarkSink = { pos: [], norm: [], uv: [] };
 
@@ -1981,7 +2057,35 @@ export class CityScene {
     const entrySeen = new WeakSet<CorridorEntry>();
 
 
-    const lifted = [roadPos, cobblePos, mark.pos, markYellow.pos, markBlack.pos, pavers.pos, gutter.pos, sidewalkPos, curbPos];
+    // Lane lines stop short of the crossings the map knows, as they do of crossing streets.
+    const zebras: number[][] = [];
+    if (aerial) for (let i = 0, m = world.raw.props?.crossings ?? []; i + 2 < m.length; i += 3) {
+      const at = world.roadFrame(m[i], m[i + 1]);
+      if (!at || at.road.cls > 6 || at.road.width < 4 || at.road.lift) continue;
+      const right = at.road.width / 2 + world.paveWidth(at.road, at.along, 1), left = at.road.width / 2 + world.paveWidth(at.road, at.along, -1);
+      // Between the crossing and the junction it belongs to there are no lines either.
+      const reach = [1.8, 1.8];
+      for (let u = 0; u < world.nodeX.length; u++) {
+        const nx = world.nodeX[u] - at.x, nz = world.nodeY[u] - at.y, along = nx * at.dx + nz * at.dy;
+        if (Math.abs(along) < 3 || Math.abs(along) > 17 || Math.abs(nx * at.dy - nz * at.dx) > at.road.width / 2 + 2) continue;
+        if (!world.adj[u].some((e) => e.cls <= 5 && Math.abs((world.nodeX[e.to] - world.nodeX[u]) * at.dy - (world.nodeY[e.to] - world.nodeY[u]) * at.dx) > e.len * 0.6)) continue;
+        const k = along < 0 ? 0 : 1;
+        reach[k] = Math.max(reach[k], Math.abs(along));
+      }
+      zebras.push([at.x + at.dy * left, at.y - at.dx * left, -at.dy, at.dx, right + left, reach[0], reach[1]]);
+    }
+    const lineCuts = (r: Road, x1: number, z1: number, x2: number, z2: number, merging = false): number[][] => {
+      const out = world.crossingRoads(r, x1, z1, x2, z2, merging), l = Math.hypot(x2 - x1, z2 - z1);
+      if (l < 0.05 || r.lift) return out;
+      const ux = (x2 - x1) / l, uz = (z2 - z1) / l;
+      for (const c of zebras) {
+        const mx = c[0] + c[2] * c[4] / 2 - x1, mz = c[1] + c[3] * c[4] / 2 - z1, along = mx * ux + mz * uz;
+        if (along > -20 && along < l + 20 && Math.abs(mx * uz - mz * ux) < 30) out.push(c);
+      }
+      return out;
+    };
+
+    const lifted = [roadPos, cobblePos, mark.pos, markYellow.pos, markBlack.pos, pavers.pos, greyPavers.pos, gutter.pos, sidewalkPos, curbPos];
     for (const r of world.roads) {
       const marksAt = r.lift ? lifted.map((a) => a.length) : null;
       const y = roadY(r.cls);
@@ -1992,7 +2096,7 @@ export class CityScene {
       const end = r.width / 2 - (r.parkR ? 2.3 : 0);
       const usable = Math.max(2.5, end - start);
       // Mapped lane counts often include the parking lanes, so only trust them when the lanes come out a sensible width.
-      const mappedLanes = r.lanes > 0 && usable / r.lanes > 2.5 && usable / r.lanes < 4.6 && (r.oneway || r.lanes % 2 === 0);
+      const mappedLanes = r.lanes > 0 && usable / r.lanes > 2.5 && usable / r.lanes < 4.6 && (r.oneway || r.lanes % 2 === 0 || r.centreLane);
       const count = mappedLanes ? r.lanes : r.oneway ? Math.max(1, Math.floor(usable / 3.15)) : 2 * Math.max(1, Math.floor(usable / 6.25));
       const lanes = { start, width: usable / count };
       if (cob) {
@@ -2019,6 +2123,16 @@ export class CityScene {
         addPaintRibbon(m.pts, 0, m.width - 0.7, 1e6, 1, pavers, 0.036);
         for (const side of [-1, 1]) addPaintRibbon(m.pts, side * (m.width / 2 - 0.2), 0.42, 1e6, 1, gutter, 0.037);
       }
+      // A turn lane of brick pavers down the middle, solid yellow outside and broken yellow inside.
+      if (r.centreLane) {
+        addPaintRibbon(r.pts, 0, lanes.width - 0.1, 1e6, 1, greyPavers, y + 0.004);
+        const cuts: number[][][] = [];
+        for (let i = 0; i + 3 < r.pts.length; i += 2) cuts.push(lineCuts(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]));
+        for (const side of [-1, 1]) {
+          addPaintRibbon(r.pts, side * (lanes.width / 2 + 0.05), 0.12, 1e6, 1, markYellow, y + 0.010, 0, cuts);
+          addPaintRibbon(r.pts, side * (lanes.width / 2 - 0.2), 0.12, 3.05, 9.15, markYellow, y + 0.010, 0, cuts);
+        }
+      }
       // Shoulders and turn lanes the survey found beyond the mapped carriageway.
       if (r.pave) for (const side of [1, -1] as const) {
         const hw = r.width / 2;
@@ -2040,9 +2154,9 @@ export class CityScene {
         if (r.cls <= 4) for (const e of pavedEdges(world, r, side, 2.7, -0.4)) {
           if (e.pts.length < 8) continue;
           const cut: number[][][] = [];
-          for (let i = 0; i + 3 < e.pts.length; i += 2) cut.push(world.crossingRoads(r, e.pts[i], e.pts[i + 1], e.pts[i + 2], e.pts[i + 3], true));
+          for (let i = 0; i + 3 < e.pts.length; i += 2) cut.push(lineCuts(r, e.pts[i], e.pts[i + 1], e.pts[i + 2], e.pts[i + 3], true));
           addPaintRibbon(e.pts, 0, 0.12, 1e6, 1, r.oneway && side === -1 ? markYellow : mark, y + 0.010, 0, cut);
-          paintTurnArrows(world, r, side, e, mark, y + 0.011);
+          paintTurnArrows(world, r, side, e, mark, y + 0.011, zebras);
         }
       }
       if (r.kerbs == null) { addSidewalkSide(r, 1, sw); addSidewalkSide(r, -1, sw); }
@@ -2056,11 +2170,11 @@ export class CityScene {
       if ((!cob || aerial) && r.cls <= (aerial ? 4 : 5) && r.length > 14 && r.width >= (aerial && r.oneway ? 4.6 : 6.4)) {
         const crossers: number[][][] = [], merging: number[][][] = [];
         for (let i = 0; i + 3 < r.pts.length; i += 2) {
-          crossers.push(world.crossingRoads(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]));
-          if (aerial) merging.push(world.crossingRoads(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3], true));
+          crossers.push(lineCuts(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]));
+          if (aerial) merging.push(lineCuts(r, r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3], true));
         }
         const yellowCentre = !r.oneway && (aerial !== null || ['new-york', 'cape-town', 'rio', 'tokyo'].includes(world.raw.id) && usable >= 10.5);
-        for (let lane = 1; lane < count && usable >= 6.3; lane++) {
+        for (let lane = 1; lane < count && usable >= 6.3 && !r.centreLane; lane++) {
           const x = start + lane * lanes.width;
           const centre = !r.oneway && lane * 2 === count;
           if (centre && yellowCentre) {
@@ -2083,6 +2197,8 @@ export class CityScene {
       }
       if (marksAt) lifted.forEach((a, k) => { for (let i = marksAt[k]; i < a.length; i += 3) a[i + 1] += liftAt(r, a[i], a[i + 2]); });
     }
+
+    if (aerial) buildMedianKerbs(world, zebras, { pos: curbPos, norm: curbNormals, uv: curbUv, col: curbCol }, mulch);
 
     const leftHand = ['london', 'tokyo', 'sydney', 'singapore', 'cape-town'].includes(world.raw.id);
     // Zebra crossings + stop bars from the real road graph (drivable edges only).
@@ -2107,6 +2223,11 @@ export class CityScene {
       const lights = new PointGrid(24, world.raw.props?.signals);
       // Mapped crossings first, painted exactly where they are; junctions the map leaves blank get the usual layout.
       const mapped = world.raw.props?.crossings ?? [];
+      const walkEnds = new PointGrid(8), bars = new PointGrid(12);
+      if (aerial) for (const w of world.raw.walks ?? []) for (let i = 0; i + 3 < w.p.length; i += 2) {
+        const n = Math.ceil(Math.hypot(w.p[i + 2] - w.p[i], w.p[i + 3] - w.p[i + 1]) / 1.5);
+        for (let k = 0; k <= n; k++) walkEnds.add(w.p[i] + (w.p[i + 2] - w.p[i]) * k / n, w.p[i + 1] + (w.p[i + 3] - w.p[i + 1]) * k / n);
+      }
       for (let i = 0; i + 2 < mapped.length; i += 3) {
         const x = mapped[i], z = mapped[i + 1];
         const at = world.roadFrame(x, z);
@@ -2118,9 +2239,32 @@ export class CityScene {
         // Across shoulders and turn lanes too.
         const right = at.road.width / 2 + world.paveWidth(at.road, at.along, 1), left = at.road.width / 2 + world.paveWidth(at.road, at.along, -1);
         const mx = at.x - dz * (right - left) / 2, mz = at.y + dx * (right - left) / 2, wide = right + left;
+        // Yellow warning pads with raised dots, where the footway meets the road at either end.
+        if (aerial && !at.road.lift) for (const side of [1, -1]) {
+          const out = (side === 1 ? right : left) * side, kerb = ((at.road.kerbs ?? 0) & (side === 1 ? 2 : 1)) > 0;
+          const px = at.x - dz * (out + side * 0.62), pz = at.y + dx * (out + side * 0.62);
+          if (world.isInsideAnyRoad(px, pz, 0.2, at.road.idx) || (!kerb && !walkEnds.some(px, pz, 2.2))) continue;
+          const c: [number, number][] = [[-0.75, -0.32], [0.75, -0.32], [0.75, 0.32], [-0.75, 0.32]].map(([a, b]) => [px + dx * a - dz * b, pz + dz * a + dx * b]);
+          for (const k of [0, 2, 1, 0, 3, 2]) {
+            pads.pos.push(c[k][0], kerb ? 0.194 : 0.04, c[k][1]); pads.norm.push(0, 1, 0);
+            pads.uv.push(k === 1 || k === 2 ? 1 : 0, k > 1 ? 1 : 0);
+          }
+        }
         if (mapped[i + 2] === 1) {
           for (const k of [-1.45, 1.45]) markQuad(mx + dx * k, mz + dz * k, dx, dz, 0.15, wide / 2 - 0.3, y);
           continue;
+        }
+        // Traffic coming to a signal stops short of its crossing, turn lanes included.
+        const zebra = aerial ? zebras.find((q) => Math.hypot(q[0] + q[2] * q[4] / 2 - mx, q[1] + q[3] * q[4] / 2 - mz) < 0.5) : undefined;
+        if (zebra) for (const way of [1, -1]) {
+          const ahead = zebra[way === 1 ? 6 : 5];
+          if (ahead < 3 || (at.road.oneway && way === -1) || !lights.some(at.x + dx * way * ahead, at.y + dz * way * ahead, 30)) continue;
+          // Offsets to the right of the road's own direction.
+          const lo = at.road.oneway || way === -1 ? -left : 0, hi = at.road.oneway || way === 1 ? right : 0;
+          const mid = (lo + hi) / 2, bx = at.x - dx * way * 3.1 - dz * mid, bz = at.y - dz * way * 3.1 + dx * mid;
+          if (hi - lo < 2.4 || world.isInsideAnyRoad(at.x - dx * way * 3.1, at.y - dz * way * 3.1, 0.3, at.road.idx)) continue;
+          markQuad(bx, bz, dx, dz, 0.3, (hi - lo) / 2 - 0.25, y);
+          bars.add(bx, bz);
         }
         const step = 0.92, count = Math.max(2, Math.min(34, Math.floor((wide - 0.7) / step)));
         for (let k = 0; k < count; k++) {
@@ -2199,7 +2343,7 @@ export class CityScene {
             const barW = (hi - lo) / (e.oneway ? 1 : 2);
             const bx = ux + dx * stopD + px * off;
             const bz = uz + dz * stopD + pz * off;
-            if (barW > 1) markQuad(bx, bz, dx, dz, .2, barW * .5, y);
+            if (barW > 1 && !bars.some(bx, bz, 9)) markQuad(bx, bz, dx, dz, .2, barW * .5, y);
           }
         }
       }
@@ -2335,6 +2479,24 @@ export class CityScene {
     this.cobbleMat.onBeforeCompile = lampLit;
     this.cobbleMat.customProgramCacheKey = () => 'worlddrive-walk-v2';
     if (aerial) Object.assign(this.cobbleMat, cloneSet(P.walkPavers));
+    if (mulch.pos.length) {
+      const bed = new THREE.Mesh(makeColoredGeo(mulch.pos, mulch.norm, null, mulch.uv), new THREE.MeshStandardMaterial({ map: mulchTexture(), roughness: 1 }));
+      bed.receiveShadow = true; bed.matrixAutoUpdate = false;
+      this.group.add(bed);
+    }
+    if (pads.pos.length) {
+      const padMesh = new THREE.Mesh(makeColoredGeo(pads.pos, pads.norm, null, pads.uv), new THREE.MeshStandardMaterial({ map: tactileTexture(), roughness: 0.85 }));
+      padMesh.receiveShadow = true; padMesh.matrixAutoUpdate = false;
+      this.group.add(padMesh);
+    }
+    if (greyPavers.pos.length) {
+      const mat = new THREE.MeshStandardMaterial({ map: greyPaverTexture(), roughness: 0.9 });
+      mat.onBeforeCompile = lampLit;
+      mat.customProgramCacheKey = () => 'worlddrive-grey-pavers';
+      const lane = new THREE.Mesh(makeColoredGeo(greyPavers.pos, greyPavers.norm, null, greyPavers.uv), mat);
+      lane.receiveShadow = true;
+      this.group.add(lane);
+    }
     if (pavers.pos.length) {
       const paverMesh = new THREE.Mesh(makeColoredGeo(pavers.pos, pavers.norm, null, pavers.uv), this.cobbleMat);
       paverMesh.name = 'paver-medians';

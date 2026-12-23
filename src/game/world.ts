@@ -9,7 +9,9 @@ export const AREA_KINDS = ['grass', 'forest', 'park', 'garden', 'pitch', 'sand',
 
 /** Multiplier on edge length for routing: prefer main roads slightly, penalise alleys/service lanes. */
 const CLASS_COST = [0.9, 0.9, 0.92, 0.95, 1.0, 1.05, 1.15, 1.35, 1.05, 1.0];
-const MIN_COST = 0.9;
+/** Lee County: 25 mph lanes between 45 mph highways, so stay on the highway rather than cut through someone's subdivision. */
+const SUBURB_COST = [0.62, 0.66, 0.7, 0.8, 0.95, 1.35, 1.5, 2, 1.3, 0.8];
+const MIN_COST = 0.62;
 /** Width in metres of the pavement laid along a street of this class. */
 export function sidewalkWidthFor(cls: number): number {
   return cls <= 2 ? 3.8 : cls <= 4 ? 3.15 : cls === 7 ? 2.0 : 2.55;
@@ -42,6 +44,10 @@ export interface Road {
   cobbled?: boolean;
   /** Mapped lane count, 0 when unknown. */
   lanes: number;
+  /** A brick turn lane runs down the middle, with one lane either side. */
+  centreLane: boolean;
+  /** Surveyed filling of the median on the left, one letter every 8 m. */
+  median: string;
   /** Surveyed kerbside pavement (bit 1 left, bit 2 right); undefined = laid by street class. */
   kerbs?: number;
   /** Surveyed shoulders and turn lanes, left and right: metres of extra tarmac every PAVE_STEP metres. */
@@ -621,7 +627,7 @@ export class CityWorld {
       const hash = hashString(`${r.p[0]},${r.p[1]},${r.c},${r.n}`);
       return {
         idx, cls: r.c, width: r.w, nameIdx: r.n, name, oneway: r.o === 1, pts: r.p,
-        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0, kerbs: r.k && r.c === 9 ? 0 : r.k, bridge: r.br === 1, limit: r.v ?? [55, 45, 45, 45, 35, 25, 25, 15][r.c] ?? 15,
+        cobbled: r.s == null ? undefined : r.s === 1, lanes: r.l ?? 0, centreLane: r.ct === 1, median: r.md ?? '', kerbs: r.k && r.c === 9 ? 0 : r.k, bridge: r.br === 1, limit: r.v ?? [55, 45, 45, 45, 35, 25, 25, 15][r.c] ?? 15,
         pave: r.pv ? [Array.from(r.pv[0], (c) => parseInt(c, 36) / 2), Array.from(r.pv[1], (c) => parseInt(c, 36) / 2)] : null,
         lift: r.z && r.z.length === r.p.length / 2 ? Float32Array.from(r.z, (v) => v / 10) : null,
         path: makeLinePath(r.p), ...bb, length: polyLength(r.p), hash, parkL: false, parkR: false,
@@ -786,6 +792,32 @@ export class CityWorld {
     if (!bays?.length) return false;
     this.lots ??= new PointGrid(12, bays, 3);
     return this.lots.some(x, y, 8.5);
+  }
+
+  /** Half-metre cells of raised median, filled in as the kerbs are built. */
+  readonly medianCells = new Set<number>();
+  markMedian(x: number, y: number): void { this.medianCells.add(Math.floor(x * 2) * 65536 + Math.floor(y * 2)); }
+
+  /** Height of the kerbed pavement or median under a wheel; 0 on the road and on open ground. */
+  kerbHeight(x: number, y: number): number {
+    if (this.medianCells.has(Math.floor(x * 2) * 65536 + Math.floor(y * 2))) return 0.12;
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    let on = false;
+    for (let ox = -1; ox <= 1 && !on; ox++) for (let oy = -1; oy <= 1 && !on; oy++) {
+      for (const i of this.roadGrid.get(ckey(cx + ox, cy + oy)) ?? []) {
+        const s = this.segs[i], dx = s.x2 - s.x1, dy = s.y2 - s.y1, l = Math.hypot(dx, dy);
+        if (l < 0.1) continue;
+        const rx = x - s.x1, ry = y - s.y1, along = (rx * dx + ry * dy) / l;
+        if (along < 0 || along > l) continue;
+        const across = (dx * ry - dy * rx) / l, out = Math.abs(across) - s.halfW;
+        if (out < 0 || out > 12) continue;
+        const r = this.roads[s.roadIdx], side = across > 0 ? 1 : -1;
+        if (r.lift || (r.kerbs != null && !(r.kerbs & (side === 1 ? 2 : 1)))) continue;
+        const sw = r.cls <= 2 ? 3.8 : r.cls <= 4 ? 3.15 : r.cls === 7 ? 2 : 2.55, edge = this.paveWidth(r, s.from + along, side);
+        if (out > edge && out < edge + (r.kerbs != null ? Math.min(sw, 2.4) : sw)) { on = true; break; }
+      }
+    }
+    return on && !this.isInsideAnyRoad(x, y, 0) ? 0.12 : 0;
   }
 
   private raised?: boolean;
@@ -995,7 +1027,7 @@ export class CityWorld {
         if (this.isSegmentBlocked(ax, ay, bx, by, CLEAR)) continue;
         const a = nodeOf(ax, ay), b = nodeOf(bx, by);
         const len = Math.hypot(bx - ax, by - ay);
-        const cost = len * CLASS_COST[r.cls];
+        const cost = len * (raw.ground ? SUBURB_COST : CLASS_COST)[r.cls];
         // oneway: +1 = this directed edge follows a one-way road, -1 = it runs against one, 0 = two-way.
         const oneway = r.oneway ? 1 : 0;
         this.adj[a].push({ to: b, len, cost, cls: r.cls, w: r.width, roadIdx: r.idx, oneway, fwd: true });
@@ -1279,10 +1311,10 @@ export class CityWorld {
     const rawLms: RawLandmark[] = raw.landmarks || [];
     for (const lm of rawLms) {
       if (lm.reach === false) continue;
-      const node = this.nearestDropoffNode(lm.x, lm.y);
+      const node = lm.s ? this.nearestReachableNode(...lm.s) : this.nearestDropoffNode(lm.x, lm.y);
       if (node < 0) continue;
       const roadDist = Math.hypot(this.nodeX[node] - lm.x, this.nodeY[node] - lm.y);
-      if (roadDist > 430) continue;
+      if (roadDist > (lm.s ? 700 : 430)) continue;
       this.landmarks.push({
         id: lm.id, name: lm.n, local: lm.l, kind: lm.k, blurb: lm.b || lm.d,
         x: lm.x, y: lm.y, node, roadX: this.nodeX[node], roadY: this.nodeY[node], roadDist,
