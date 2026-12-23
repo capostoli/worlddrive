@@ -103,6 +103,10 @@ export interface RawLook {
   rd?: number; // compass bearing the roof slopes down towards
   ra?: 1; // ridge runs across the building instead of along it
   i?: number[][]; // courtyards: inner rings
+  /** Checked on the street: these colours and materials win over the generated shopfronts. */
+  seen?: 1;
+  /** What shades the shop windows, where the street has been checked. */
+  awn?: 'flat' | 'cloth' | 'none';
   /** Measured roof wings: ridge angle, then cx, cy, length, width, rise for each overlapping rectangle. */
   w?: number[];
 }
@@ -229,7 +233,9 @@ export interface StreetSurvey {
   /** Fuel canopies. `a`: direction the long side looks; w along it, d across. */
   canopies?: { at: [number, number]; a: number; w?: number; d?: number; h?: number; c?: string; stripe?: string; brand?: string; look?: SignLook; x?: number; z?: number }[];
   /** Real colours, heights and materials for the building standing at a point. */
-  buildings?: ({ at: [number, number] } & Partial<Pick<RawBuilding, 'c' | 'rc' | 'mt' | 'use' | 'h' | 'lv' | 'r'>>)[];
+  buildings?: ({ at: [number, number] } & Partial<Pick<RawBuilding, 'c' | 'rc' | 'mt' | 'use' | 'h' | 'lv' | 'r' | 'awn' | 'p'>>)[];
+  /** Streets really paved in brick: name, latitude, longitude, reach in metres. A stretch counts when its middle is within reach. */
+  brick?: [string, number, number, number][];
   brands?: Record<string, SignLook>;
 }
 

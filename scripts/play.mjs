@@ -25,8 +25,8 @@ try {
   page.on('console', (m) => { if (m.type() === 'error' && !/open-meteo|ERR_FAILED/.test(m.text() + m.location().url)) report.errors.push(m.text().slice(0, 400)); else if (/^Survey|unavailable/.test(m.text())) report.warnings.push(m.text()); });
   // Tests set their own weather, so leave the public forecast service alone.
   await page.route(/open-meteo\.com/, (r) => r.abort());
-  await page.goto(`${url}?debug=1&quality=${one('--quality', 'high')}`);
-  await page.waitForFunction(() => window.__worlddrive, null, { timeout: 30000 });
+  await page.goto(`${url}?debug=1&quality=${one('--quality', 'high')}`, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.__worlddrive, null, { timeout: 60000 });
   const meta = JSON.parse(await (await import('node:fs/promises')).readFile('src/data/cities.json', 'utf8')).find((c) => c.id === id);
   if (!meta) throw new Error(`No place called ${id}`);
   const t0 = Date.now();

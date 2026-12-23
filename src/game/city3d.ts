@@ -894,7 +894,7 @@ const TOWN_PALE = ['#e8e4da', '#d9d2c2', '#e2dccf', '#c9c1b1', '#ece9e1', '#d6cd
 const TOWN_UNIT = 9.4;
 
 /** A shopping-street building: each long wall is a row of narrow stucco fronts with their own colour, height and cornice. */
-function addTownFronts(w: BGeo, dw: BGeo, corners: Corner[], h: number, seed: number, paints: string[], isFront: (e: WallEdge) => boolean, detail: boolean): { walls: WallEdge[]; fronts: WallEdge[]; gH: number } {
+function addTownFronts(w: BGeo, dw: BGeo, corners: Corner[], h: number, seed: number, paints: string[], isFront: (e: WallEdge) => boolean, detail: boolean, look: RawLook = {}): { walls: WallEdge[]; fronts: WallEdge[]; gH: number } {
   const wind = windingOf(corners), n = corners.length, walls: WallEdge[] = [], fronts: WallEdge[] = [];
   const gH = h > 7 ? 4.6 : Math.min(4.3, h * 0.74), floors = Math.max(1, Math.round((h - gH) / 4)), fH = Math.max(0.5, (h - gH) / floors);
   const trim = detailCtx(new THREE.Color('#e9dfca'), seed, 4), dark = new THREE.Color('#25282b');
@@ -912,8 +912,9 @@ function addTownFronts(w: BGeo, dw: BGeo, corners: Corner[], h: number, seed: nu
     for (let k = 0; k < units; k++) {
       const s0 = k * step, s1 = s0 + step, q = seed + i * 31 + k * 7;
       // Neighbours never share a colour: walk the palette in uneven steps.
-      const col = new THREE.Color(paints[(Math.floor(rand(seed * 0.7 + i) * paints.length) + k * 3 + Math.floor(rand(q) * 2)) % paints.length]);
-      const ctx = wallCtx(col, seed, FACADE_STYLES.STUCCO, gH, fH, 2.9, e.tx, e.tz);
+      const seen = look.seen && look.c ? mappedColour(look.c) : null;
+      const col = seen ?? new THREE.Color(paints[(Math.floor(rand(seed * 0.7 + i) * paints.length) + k * 3 + Math.floor(rand(q) * 2)) % paints.length]);
+      const ctx = wallCtx(col, seed, look.seen && look.mt === 1 ? FACADE_STYLES.BRICK : FACADE_STYLES.STUCCO, gH, fH, 2.9, e.tx, e.tz);
       ctx.aux = [-step, u + s0];
       ctx.kind = front ? 8 : 5;
       w.quad(wallPoint(e, s0, 0, 0), wallPoint(e, s1, 0, 0), wallPoint(e, s1, h, 0), wallPoint(e, s0, h, 0), e.nx, 0, e.nz, ctx);
@@ -933,7 +934,8 @@ function addTownFronts(w: BGeo, dw: BGeo, corners: Corner[], h: number, seed: nu
       if (h > gH + 2.4 && rand(q * 1.9 + 3) < 0.6) addWallBox(dw, e, s0, s1, gH + 0.04, gH + 0.26, 0, 0.12, trim);
       if (!detail) continue;
       const bays = Math.max(1, Math.floor(step / 4.6 + 0.5)), bw = step / bays;
-      if (rand(q * 4.7 + 1) < 0.6) {
+      if (look.awn === 'flat') addWallBox(dw, e, s0 + 0.15, s1 - 0.15, gH * 0.76, gH * 0.76 + 0.24, 0, 2.1, detailCtx(dark, seed + k, 4));
+      else if (look.awn !== 'none' && (look.awn === 'cloth' || rand(q * 4.7 + 1) < 0.6)) {
         const cloth = detailCtx(rand(q * 5.9) < 0.7 ? dark : new THREE.Color(rand(q * 6.1) < 0.5 ? '#5d2f2a' : '#2f4a3f'), seed + k, 4);
         for (let j = 0; j < bays; j++) addAwning(dw, e, s0 + (j + 0.12) * bw, s0 + (j + 0.88) * bw, gH * 0.76, 0.75, 1.3, cloth);
       }
@@ -3082,7 +3084,7 @@ export class CityScene {
         const t = addTownFronts(w, dw, corners, h, seed, world.raw.id === 'alico' ? TOWN_PALE : oldTown ? TOWN_RIVER : TOWN_PAINT, (e) => {
           for (const at of [0.5, 0.2, 0.8]) for (const out of [6, 13, 20]) if (townSpots!.some(e.ox + e.tx * e.len * at + e.nx * out, e.oz + e.tz * e.len * at + e.nz * out, 8)) return true;
           return false;
-        }, this.detail !== 'low');
+        }, this.detail !== 'low', b.look);
         baseEdges = t.walls;
         for (const e of t.fronts) shopWalls.push({ e, gH: t.gH, dw, seed, taken: [] });
         tierTopY = h;
