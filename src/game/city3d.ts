@@ -20,6 +20,7 @@ import { buildStreetFurniture, disposeStreetFurniture, sidewalkWidthFor, type Si
 import { SurveySigns } from './surveySigns';
 import { makeShopSignAtlas, MAX_REAL_SIGNS, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS, type ShopSignAtlas } from './shopSigns';
 import { GroundStream, getAerialGround, makeAerialMaterial, tintWater } from './aerialGround';
+import { getBlenderPlace, siteCovers, type BlenderPlace } from './blenderSite';
 import { FACADE_VERT_PARS, FACADE_VERT_MAIN, FACADE_FRAG_PARS, FACADE_FRAG_COLOR, FACADE_FRAG_NORMAL, LAMP_FRAG_PARS, lampLightChunk, hookFacadeShader } from './facadeShader';
 
 export interface CityLook {
@@ -1508,6 +1509,8 @@ export class CityScene {
     /** Lowest roofline and spread (metres) of the frontages mirrored in glass. */
     uCanyonRoof: { value: new THREE.Vector2(14, 14) },
   };
+  /** Buildings and frontages modelled in Blender, where this place has them. */
+  private readonly modelled: BlenderPlace | null;
   private readonly skylineUniforms = { uNight: { value: 0 }, uWinGlow: { value: 1 } };
   private shopAtlas: THREE.Texture | null = null;
   private realSigns: ShopSignAtlas['cells'] = new Map();
@@ -1545,6 +1548,12 @@ export class CityScene {
     this.seed = citySeed(world.raw.id);
     this.playRadius = world.playRadius;
     this.group.name = 'city';
+    this.modelled = getBlenderPlace(world.raw.id);
+    if (this.modelled) {
+      this.group.add(this.modelled.group);
+      for (const s of this.modelled.solids) world.solids.add({ ...s });
+      this.modelled.onSolid = (s) => world.solids.add({ ...s });
+    }
     if (['new-york', 'tokyo', 'singapore', 'sydney'].includes(this.arch.id)) this.buildingUniforms.uCanyonRoof.value.set(26, 48);
     {
       const signs = this.arch.shopSigns;
@@ -3042,7 +3051,7 @@ export class CityScene {
         // landmark relations (e.g. NYC's 494 x 732 m "Grand Central Terminal" polygon whose centroid lies far away).
         if (ex * ex + ey * ey <= 1 || (z.onlyLandmark && pointInPoly(z.x, z.y, b.pts))) { hideForLandmark = true; break; }
       }
-      if (hideForLandmark) { hidden.add(b.idx); continue; }
+      if (hideForLandmark || this.modelled?.replaces(b.pts, b.cx, b.cy)) { hidden.add(b.idx); continue; }
       const { shell: w, detail: dw } = chunkAt(b.cx, b.cy);
       const onTown = !!townSpots && corners.some((p, i) => {
         const q = corners[(i + 1) % n];
@@ -4163,7 +4172,7 @@ if (uTreeSnow > 0.001) {
   private buildLamps(): void {
     const world = this.world;
     const sites = world.lampSites();
-    this.lamps = sites;
+    this.lamps = sites.filter((l) => !siteCovers(this.world.raw.id, l.x, l.y, 1.5));
     // The River District keeps white posts with acorn globes on its small streets; the through roads have ordinary arms.
     const acorn = (l: { x: number; y: number }) => {
       if (world.raw.id !== 'fort-myers') return false;
@@ -4568,6 +4577,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
     this.treeSnowUniform.value = snow ? 1 : 0;
     this.surveySigns?.setNight(!day);
     this.buildingUniforms.uNight.value = day ? 0 : 1;
+    this.modelled?.setNight(day ? 0 : 1);
     this.buildingUniforms.uLate.value = look.late ?? 0;
     this.pedestrians?.setBusy(1 - 0.88 * (look.late ?? 0));
     this.landmarkBatch?.setGlow(day ? 0.22 : 1);
@@ -4608,9 +4618,11 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
   }
 
   /** Load the sharp ground photographs around the camera (surveyed places only). */
-  streamGround(renderer: THREE.WebGLRenderer, x: number, z: number): void { this.groundStream?.update(renderer, x, z); }
+  streamGround(renderer: THREE.WebGLRenderer, x: number, z: number): void { this.groundStream?.update(renderer, x, z); this.modelled?.update(x, z); }
 
   dispose(): void {
+    // The Blender models are kept for the next visit, so they must not be disposed with the rest.
+    if (this.modelled) { this.group.remove(this.modelled.group); this.modelled.onSolid = null; }
     this.groundStream?.dispose();
     this.surveySigns?.dispose();
     this.waterfront?.dispose(); this.waterfront = null;

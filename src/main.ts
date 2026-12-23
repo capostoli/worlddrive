@@ -13,6 +13,7 @@ import { CityWorld } from './game/world';
 import { createPaintPreview, type PaintPreviewController } from './game/paintPreview';
 import { loadSurfaceAssets } from './game/surfaceAssets';
 import { loadAerialGround, releaseAerialGround } from './game/aerialGround';
+import { clearForBlenderPlace, loadBlenderPlace } from './game/blenderSite';
 import { AudioEngine } from './game/audio';
 import { createCustomizer, type CustomizeController } from './ui/customize';
 import { OPTIONS, PAINT_PRESETS, keyLabel, loadSettings, saveSettings, type SkyMode } from './settings';
@@ -540,9 +541,10 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
     if (!opts.live) cityWeather[meta.id] = weather;
     updateLoading('Raising the 3D city and warming the engine…', 86);
     // Without its photographs a surveyed place still drives, on the ordinary painted ground.
-    await Promise.all([loadSurfaceAssets(), meta.ground && loadAerialGround(meta.id, meta.radius).catch((e) => console.warn('Aerial ground unavailable', e))]);
+    await Promise.all([loadSurfaceAssets(), meta.ground && loadAerialGround(meta.id, meta.radius).catch((e) => console.warn('Aerial ground unavailable', e)), loadBlenderPlace(meta.id, raw.spawn, settings.drive.quality !== 'low').catch((e) => console.warn('Blender models unavailable', e))]);
     if (!meta.ground) releaseAerialGround();
     if (seq !== launchSeq) return;
+    clearForBlenderPlace(raw);
     const world = new CityWorld(raw);
     if (world.missions.length < 3) {
       throw new Error(opts.live

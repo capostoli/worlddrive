@@ -1,0 +1,1 @@
+{ "id": "old41-shops", "at": [28, 0.2, -384], "boxes": [[12, -405.5, 43.7, -363]], "maxMB": 8, "maxTris": 170000, "note": "build.py writes site.glb beside itself; scripts/blender/repack.py shrinks it into public/data/blender" }
