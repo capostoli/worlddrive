@@ -984,7 +984,7 @@ export class Waterfront {
     const sand = world.areas.filter((a) => a.kind === 5);
     if (!sand.length) return;
     const rnd = makeRng(4111 + world.raw.id.length * 17), wet = (x: number, z: number) => world.isWaterAt(x, z, true);
-    const busy = world.raw.id === 'fort-myers-beach' ? 1 : 0.3, scale = detail === 'high' ? 1 : detail === 'medium' ? 0.6 : 0.3;
+    const busy = world.raw.id === 'fort-myers-beach' ? 1 : world.raw.id === 'bonita-beach' ? 0.6 : 0.3, scale = detail === 'high' ? 1 : detail === 'medium' ? 0.6 : 0.3;
     const wantShade = Math.round(300 * busy * scale), wantWalk = Math.round(210 * busy * scale);
     const total = sand.reduce((s, a) => s + Math.abs(a.area), 0);
     interface Spot { x: number; z: number; face: number; reach: number }

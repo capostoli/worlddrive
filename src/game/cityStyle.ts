@@ -393,7 +393,7 @@ const CITY_ARCH: Record<string, CityArchStyle> = {
 };
 
 /** Places in Lee County share one local style and set of street furniture. */
-const FLORIDA = new Set(['fort-myers', 'cape-coral', 'fort-myers-beach', 'sanibel', 'bell-tower', 'matlacha']);
+const FLORIDA = new Set(['fort-myers', 'cape-coral', 'fort-myers-beach', 'sanibel', 'bell-tower', 'matlacha', 'coconut-point', 'estero', 'alico', 'bonita-springs', 'bonita-beach']);
 /** The key a place uses in every per-city style table. */
 export const styleId = (cityId: string): string => (FLORIDA.has(cityId) ? 'florida' : cityId);
 

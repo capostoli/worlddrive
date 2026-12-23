@@ -11,29 +11,50 @@
     "radius": 1250,
     "tz": "America/New_York",
     "blurb": "Yellow cabs, steam vents and a canyon of glass. Thread Midtown's grid from the billboards of Times Square to the Art Deco crown of the Empire State.",
-    "spawn": { "lat": 40.7652, "lon": -73.9828, "to": [40.756, -73.986] },
-    "map": { "dx": 12, "dy": -4, "anchor": "start" },
+    "spawn": {
+      "lat": 40.7652,
+      "lon": -73.9828,
+      "to": [
+        40.756,
+        -73.986
+      ]
+    },
+    "map": {
+      "dx": 12,
+      "dy": -4,
+      "anchor": "start"
+    },
     "landmarks": [
       {
         "id": "times-square",
         "name": "Times Square",
         "kind": "square",
         "blurb": "The crossroads of the world — all-day billboards and a river of yellow cabs.",
-        "aka": ["Times Square", "Times Square Plaza", "Times Square Ball"]
+        "aka": [
+          "Times Square",
+          "Times Square Plaza",
+          "Times Square Ball"
+        ]
       },
       {
         "id": "grand-central",
         "name": "Grand Central Terminal",
         "kind": "station",
         "blurb": "Beaux-Arts rail cathedral on 42nd Street, with a ceiling full of constellations.",
-        "aka": ["Grand Central Terminal", "Grand Central Terminal (GCT)", "Grand Central"]
+        "aka": [
+          "Grand Central Terminal",
+          "Grand Central Terminal (GCT)",
+          "Grand Central"
+        ]
       },
       {
         "id": "empire-state",
         "name": "Empire State Building",
         "kind": "monument",
         "blurb": "Art Deco icon soaring over Fifth Avenue since 1931.",
-        "aka": ["Empire State Building"]
+        "aka": [
+          "Empire State Building"
+        ]
       }
     ]
   },
@@ -49,8 +70,21 @@
     "radius": 1350,
     "tz": "Europe/Paris",
     "blurb": "Haussmann boulevards, river bridges and café corners. Cross the Seine from Notre-Dame's spires to the Louvre and the Musée d'Orsay.",
-    "spawn": { "lat": 48.8575, "lon": 2.349, "to": [48.85294, 2.34987] },
-    "map": { "dx": -12, "dy": 0, "anchor": "end", "mx": -14, "my": 17 },
+    "spawn": {
+      "lat": 48.8575,
+      "lon": 2.349,
+      "to": [
+        48.85294,
+        2.34987
+      ]
+    },
+    "map": {
+      "dx": -12,
+      "dy": 0,
+      "anchor": "end",
+      "mx": -14,
+      "my": 17
+    },
     "landmarks": [
       {
         "id": "notre-dame",
@@ -58,7 +92,11 @@
         "local": "Cathédrale Notre-Dame de Paris",
         "kind": "cathedral",
         "blurb": "Gothic spires, flying buttresses and rose windows on the Île de la Cité.",
-        "aka": ["Cathédrale Notre-Dame de Paris", "Notre-Dame de Paris", "Cathédrale Notre-Dame"]
+        "aka": [
+          "Cathédrale Notre-Dame de Paris",
+          "Notre-Dame de Paris",
+          "Cathédrale Notre-Dame"
+        ]
       },
       {
         "id": "louvre",
@@ -66,7 +104,11 @@
         "local": "Musée du Louvre",
         "kind": "museum",
         "blurb": "A royal palace turned colossal museum, guarded by I. M. Pei's glass pyramid.",
-        "aka": ["Musée du Louvre", "Palais du Louvre", "Louvre"]
+        "aka": [
+          "Musée du Louvre",
+          "Palais du Louvre",
+          "Louvre"
+        ]
       },
       {
         "id": "orsay",
@@ -74,7 +116,10 @@
         "local": "Musée d'Orsay",
         "kind": "museum",
         "blurb": "Impressionist masterpieces inside a grand Beaux-Arts railway station on the Left Bank.",
-        "aka": ["Musée d'Orsay", "Musée d'Orsay (Paris)"]
+        "aka": [
+          "Musée d'Orsay",
+          "Musée d'Orsay (Paris)"
+        ]
       }
     ]
   },
@@ -90,8 +135,21 @@
     "radius": 1400,
     "tz": "Europe/London",
     "blurb": "Black cabs and red buses on the left (we'll spare you that part). Tour Westminster, cross the Thames and roll past the palace.",
-    "spawn": { "lat": 51.509, "lon": -0.13, "to": [51.5007, -0.12457] },
-    "map": { "dx": -12, "dy": 0, "anchor": "end", "mx": -26, "my": -14 },
+    "spawn": {
+      "lat": 51.509,
+      "lon": -0.13,
+      "to": [
+        51.5007,
+        -0.12457
+      ]
+    },
+    "map": {
+      "dx": -12,
+      "dy": 0,
+      "anchor": "end",
+      "mx": -26,
+      "my": -14
+    },
     "landmarks": [
       {
         "id": "big-ben",
@@ -99,21 +157,30 @@
         "local": "Elizabeth Tower",
         "kind": "clocktower",
         "blurb": "The Great Bell and Elizabeth Tower at the north end of the Palace of Westminster.",
-        "aka": ["Big Ben", "Elizabeth Tower"]
+        "aka": [
+          "Big Ben",
+          "Elizabeth Tower"
+        ]
       },
       {
         "id": "london-eye",
         "name": "London Eye",
         "kind": "observation-wheel",
         "blurb": "A slow-turning 135-metre wheel on the South Bank with postcard views over the Thames.",
-        "aka": ["London Eye", "Coca-Cola London Eye", "The London Eye"]
+        "aka": [
+          "London Eye",
+          "Coca-Cola London Eye",
+          "The London Eye"
+        ]
       },
       {
         "id": "buckingham",
         "name": "Buckingham Palace",
         "kind": "palace",
         "blurb": "The monarch's London residence, fronted by the Queen Victoria Memorial and The Mall.",
-        "aka": ["Buckingham Palace"]
+        "aka": [
+          "Buckingham Palace"
+        ]
       }
     ]
   },
@@ -129,8 +196,19 @@
     "radius": 1400,
     "tz": "Asia/Tokyo",
     "blurb": "A precision grid wrapped around moats and neon. Drive from Tokyo Station's brick façade to a red-brick Meiji museum and Ginza's Kabukiza theatre.",
-    "spawn": { "lat": 35.6856, "lon": 139.7648, "to": [35.68118, 139.76598] },
-    "map": { "dx": 12, "dy": -6, "anchor": "start" },
+    "spawn": {
+      "lat": 35.6856,
+      "lon": 139.7648,
+      "to": [
+        35.68118,
+        139.76598
+      ]
+    },
+    "map": {
+      "dx": 12,
+      "dy": -6,
+      "anchor": "start"
+    },
     "landmarks": [
       {
         "id": "tokyo-station",
@@ -138,7 +216,12 @@
         "local": "東京駅丸の内駅舎",
         "kind": "station",
         "blurb": "The red-brick Marunouchi building, the grand old gateway to the capital.",
-        "aka": ["東京駅丸の内駅舎", "Tokyo Station", "東京駅", "Tokyo Station Marunouchi Building"]
+        "aka": [
+          "東京駅丸の内駅舎",
+          "Tokyo Station",
+          "東京駅",
+          "Tokyo Station Marunouchi Building"
+        ]
       },
       {
         "id": "ichigokan",
@@ -146,7 +229,11 @@
         "local": "三菱一号館",
         "kind": "museum",
         "blurb": "An 1894 red-brick bank building, reborn as a jewel-box museum in Marunouchi.",
-        "aka": ["三菱一号館", "Mitsubishi Ichigokan Museum", "Mitsubishi Ichigokan"]
+        "aka": [
+          "三菱一号館",
+          "Mitsubishi Ichigokan Museum",
+          "Mitsubishi Ichigokan"
+        ]
       },
       {
         "id": "kabukiza",
@@ -154,7 +241,11 @@
         "local": "歌舞伎座",
         "kind": "theatre",
         "blurb": "Ginza's ornate home of kabuki drama, topped with a traditional tiled roof.",
-        "aka": ["歌舞伎座", "Kabukiza", "Kabukiza Theatre"]
+        "aka": [
+          "歌舞伎座",
+          "Kabukiza",
+          "Kabukiza Theatre"
+        ]
       }
     ]
   },
@@ -170,29 +261,49 @@
     "radius": 1350,
     "tz": "Australia/Sydney",
     "blurb": "Sparkling harbour, sandstone lanes and a bridge you can actually drive across. Loop from the Opera House around Circular Quay to The Rocks.",
-    "spawn": { "lat": -33.8582, "lon": 151.2086, "to": [-33.85712, 151.21516] },
-    "map": { "dx": 12, "dy": 22, "anchor": "start" },
+    "spawn": {
+      "lat": -33.8582,
+      "lon": 151.2086,
+      "to": [
+        -33.85712,
+        151.21516
+      ]
+    },
+    "map": {
+      "dx": 12,
+      "dy": 22,
+      "anchor": "start"
+    },
     "landmarks": [
       {
         "id": "opera-house",
         "name": "Sydney Opera House",
         "kind": "opera-house",
         "blurb": "Jørn Utzon's sail-like shells on Bennelong Point — Australia's most famous silhouette.",
-        "aka": ["Sydney Opera House", "Opera House"]
+        "aka": [
+          "Sydney Opera House",
+          "Opera House"
+        ]
       },
       {
         "id": "harbour-bridge",
         "name": "Sydney Harbour Bridge",
         "kind": "bridge",
         "blurb": "The steel arch known affectionately as the Coathanger, linking the CBD to the North Shore.",
-        "aka": ["Sydney Harbour Bridge", "The Sydney Harbour Bridge"]
+        "aka": [
+          "Sydney Harbour Bridge",
+          "The Sydney Harbour Bridge"
+        ]
       },
       {
         "id": "sydney-tower",
         "name": "Sydney Tower Eye",
         "kind": "tower",
         "blurb": "The golden turret above the CBD skyline, with views stretching to the Blue Mountains.",
-        "aka": ["Sydney Tower Eye", "Sydney Tower"]
+        "aka": [
+          "Sydney Tower Eye",
+          "Sydney Tower"
+        ]
       }
     ]
   },
@@ -208,8 +319,19 @@
     "radius": 1500,
     "tz": "America/Sao_Paulo",
     "blurb": "Beachfront waves, palm-lined avenues and a sea breeze. Cruise Avenida Atlântica from Copacabana Palace to the old fort and on to Arpoador.",
-    "spawn": { "lat": -22.9735, "lon": -43.183, "to": [-22.9674, -43.179] },
-    "map": { "dx": 12, "dy": -8, "anchor": "start" },
+    "spawn": {
+      "lat": -22.9735,
+      "lon": -43.183,
+      "to": [
+        -22.9674,
+        -43.179
+      ]
+    },
+    "map": {
+      "dx": 12,
+      "dy": -8,
+      "anchor": "start"
+    },
     "landmarks": [
       {
         "id": "copacabana-palace",
@@ -217,7 +339,11 @@
         "local": "Belmond Copacabana Palace",
         "kind": "hotel",
         "blurb": "The white Art Deco grande dame facing Copacabana beach since 1923.",
-        "aka": ["Copacabana Palace", "Belmond Copacabana Palace", "Copacabana Palace Hotel"]
+        "aka": [
+          "Copacabana Palace",
+          "Belmond Copacabana Palace",
+          "Copacabana Palace Hotel"
+        ]
       },
       {
         "id": "forte-copacabana",
@@ -225,14 +351,26 @@
         "local": "Fortaleza de Copacabana",
         "kind": "fort",
         "blurb": "A 1914 coastal fort guarding the southern tip of Copacabana beach.",
-        "aka": ["Forte de Copacabana", "Fortaleza de Copacabana", "Forte de Copacabana - Museu Histórico do Exército"]
+        "aka": [
+          "Forte de Copacabana",
+          "Fortaleza de Copacabana",
+          "Forte de Copacabana - Museu Histórico do Exército"
+        ]
       },
       {
         "id": "arpoador",
         "name": "Arpoador",
         "kind": "viewpoint",
         "blurb": "The rocky headland between Copacabana and Ipanema, famous for its sunset applause.",
-        "aka": ["Arpoador", "Parque do Arpoador", "Praia do Arpoador", "Mirante do Arpoador", "Ponta do Arpoador", "Praia de Ipanema", "Ipanema"]
+        "aka": [
+          "Arpoador",
+          "Parque do Arpoador",
+          "Praia do Arpoador",
+          "Mirante do Arpoador",
+          "Ponta do Arpoador",
+          "Praia de Ipanema",
+          "Ipanema"
+        ]
       }
     ]
   },
@@ -248,8 +386,19 @@
     "radius": 1400,
     "tz": "Atlantic/Reykjavik",
     "blurb": "Low roofs, bright rooftops and a bay full of cold light. Wind past Harpa, the Sun Voyager and up to Hallgrímskirkja.",
-    "spawn": { "lat": 64.1475, "lon": -21.9375, "to": [64.1504, -21.93286] },
-    "map": { "dx": -12, "dy": -10, "anchor": "end" },
+    "spawn": {
+      "lat": 64.1475,
+      "lon": -21.9375,
+      "to": [
+        64.1504,
+        -21.93286
+      ]
+    },
+    "map": {
+      "dx": -12,
+      "dy": -10,
+      "anchor": "end"
+    },
     "landmarks": [
       {
         "id": "harpa",
@@ -257,7 +406,11 @@
         "local": "Harpa",
         "kind": "concert-hall",
         "blurb": "A honeycomb of colour-shifting glass on the old harbour, designed by Henning Larsen and Olafur Eliasson.",
-        "aka": ["Harpa", "Harpa Concert Hall", "Harpa - Concert Hall and Conference Centre"]
+        "aka": [
+          "Harpa",
+          "Harpa Concert Hall",
+          "Harpa - Concert Hall and Conference Centre"
+        ]
       },
       {
         "id": "sun-voyager",
@@ -265,14 +418,23 @@
         "local": "Sólfar",
         "kind": "sculpture",
         "blurb": "Jón Gunnar Árnason's steel dreamboat, pointing out along the bay towards the horizon.",
-        "aka": ["Sólfar", "Sun Voyager", "Sólfar (Sun Voyager)", "Sólfar - Sun Voyager"]
+        "aka": [
+          "Sólfar",
+          "Sun Voyager",
+          "Sólfar (Sun Voyager)",
+          "Sólfar - Sun Voyager"
+        ]
       },
       {
         "id": "hallgrimskirkja",
         "name": "Hallgrímskirkja",
         "kind": "church",
         "blurb": "The rocket-like Lutheran church whose tower watches over the colourful rooftops of Reykjavík.",
-        "aka": ["Hallgrímskirkja", "Hallgrimskirkja", "Hallgrímskirkja Church"]
+        "aka": [
+          "Hallgrímskirkja",
+          "Hallgrimskirkja",
+          "Hallgrímskirkja Church"
+        ]
       }
     ]
   },
@@ -288,29 +450,53 @@
     "radius": 1400,
     "tz": "Africa/Johannesburg",
     "blurb": "Cobbles, colour and a flat-topped mountain watching over it all. Wind through Bo-Kaap, the Castle and Company's Garden.",
-    "spawn": { "lat": -33.925, "lon": 18.424, "to": [-33.91823, 18.4142] },
-    "map": { "dx": 12, "dy": 20, "anchor": "start" },
+    "spawn": {
+      "lat": -33.925,
+      "lon": 18.424,
+      "to": [
+        -33.91823,
+        18.4142
+      ]
+    },
+    "map": {
+      "dx": 12,
+      "dy": 20,
+      "anchor": "start"
+    },
     "landmarks": [
       {
         "id": "bo-kaap",
         "name": "Bo-Kaap",
         "kind": "neighbourhood",
         "blurb": "Candy-coloured houses and cobbled lanes on the slopes of Signal Hill.",
-        "aka": ["Bo-Kaap", "Bo Kaap", "Bo-Kaap Museum"]
+        "aka": [
+          "Bo-Kaap",
+          "Bo Kaap",
+          "Bo-Kaap Museum"
+        ]
       },
       {
         "id": "castle-good-hope",
         "name": "Castle of Good Hope",
         "kind": "fort",
         "blurb": "A 17th-century Dutch East India Company fortress — the oldest surviving colonial building in South Africa.",
-        "aka": ["Castle of Good Hope", "Kasteel die Goeie Hoop"]
+        "aka": [
+          "Castle of Good Hope",
+          "Kasteel die Goeie Hoop"
+        ]
       },
       {
         "id": "companys-garden",
         "name": "Company's Garden",
         "kind": "garden",
         "blurb": "The city's green lung, planted in the 1650s to supply ships rounding the Cape.",
-        "aka": ["Company's Garden", "Company Garden", "The Company's Garden", "De Tuin", "Company's Gardens"]
+        "aka": [
+          "Company's Garden",
+          "Company Garden",
+          "The Company's Garden",
+          "De Tuin",
+          "Company's Gardens"
+        ]
       }
     ]
   },
@@ -326,8 +512,19 @@
     "radius": 1350,
     "tz": "Europe/Rome",
     "blurb": "An open-air museum with traffic. Loop past the Colosseum, duck through the Pantheon's lanes and toss a coin at Trevi.",
-    "spawn": { "lat": 41.896, "lon": 12.4838, "to": [41.89026, 12.49237] },
-    "map": { "dx": 12, "dy": 4, "anchor": "start" },
+    "spawn": {
+      "lat": 41.896,
+      "lon": 12.4838,
+      "to": [
+        41.89026,
+        12.49237
+      ]
+    },
+    "map": {
+      "dx": 12,
+      "dy": 4,
+      "anchor": "start"
+    },
     "landmarks": [
       {
         "id": "colosseum",
@@ -335,14 +532,19 @@
         "local": "Colosseo",
         "kind": "amphitheatre",
         "blurb": "The Flavian Amphitheatre, where 50,000 Romans once watched spectacles unfold.",
-        "aka": ["Colosseo", "Colosseum"]
+        "aka": [
+          "Colosseo",
+          "Colosseum"
+        ]
       },
       {
         "id": "pantheon",
         "name": "Pantheon",
         "kind": "temple",
         "blurb": "A Roman temple to all the gods, still holding the world's largest unreinforced concrete dome.",
-        "aka": ["Pantheon"]
+        "aka": [
+          "Pantheon"
+        ]
       },
       {
         "id": "trevi",
@@ -350,7 +552,10 @@
         "local": "Fontana di Trevi",
         "kind": "fountain",
         "blurb": "Baroque theatre in travertine — toss a coin with your right hand over your left shoulder.",
-        "aka": ["Fontana di Trevi", "Trevi Fountain"]
+        "aka": [
+          "Fontana di Trevi",
+          "Trevi Fountain"
+        ]
       }
     ]
   },
@@ -366,29 +571,54 @@
     "radius": 1400,
     "tz": "Asia/Singapore",
     "blurb": "Glass, gardens and a tropical skyline. Start among Chinatown's shophouses, swing by the Merlion and finish under the Supertrees.",
-    "spawn": { "lat": 1.288, "lon": 103.847, "to": [1.2839, 103.8443] },
-    "map": { "dx": -12, "dy": 20, "anchor": "end" },
+    "spawn": {
+      "lat": 1.288,
+      "lon": 103.847,
+      "to": [
+        1.2839,
+        103.8443
+      ]
+    },
+    "map": {
+      "dx": -12,
+      "dy": 20,
+      "anchor": "end"
+    },
     "landmarks": [
       {
         "id": "chinatown",
         "name": "Chinatown",
         "kind": "neighbourhood",
         "blurb": "Lantern-lit shophouses, temples and hawker aromas along South Bridge Road.",
-        "aka": ["Chinatown", "Chinatown Street Market", "Buddha Tooth Relic Temple", "Buddha Tooth Relic Temple and Museum"]
+        "aka": [
+          "Chinatown",
+          "Chinatown Street Market",
+          "Buddha Tooth Relic Temple",
+          "Buddha Tooth Relic Temple and Museum"
+        ]
       },
       {
         "id": "merlion",
         "name": "Merlion Park",
         "kind": "statue",
         "blurb": "Singapore's half-lion, half-fish icon spouting water across Marina Bay.",
-        "aka": ["Merlion", "Merlion Park", "Merlion Statue"]
+        "aka": [
+          "Merlion",
+          "Merlion Park",
+          "Merlion Statue"
+        ]
       },
       {
         "id": "gardens-bay",
         "name": "Gardens by the Bay",
         "kind": "garden",
         "blurb": "Futuristic Supertrees and cooled conservatories on the edge of Marina Bay.",
-        "aka": ["Gardens by the Bay", "Supertree Grove", "Gardens by the Bay - Supertree Grove", "Supertrees"]
+        "aka": [
+          "Gardens by the Bay",
+          "Supertree Grove",
+          "Gardens by the Bay - Supertree Grove",
+          "Supertrees"
+        ]
       }
     ]
   },
@@ -403,7 +633,14 @@
     "ground": true,
     "code": "FMY",
     "downtown": true,
-    "brick": [["McGregor Boulevard", 26.6343, -81.8799, 320]],
+    "brick": [
+      [
+        "McGregor Boulevard",
+        26.6343,
+        -81.8799,
+        320
+      ]
+    ],
     "lat": 26.64,
     "lon": -81.8735,
     "radius": 1350,
@@ -448,11 +685,9 @@
       }
     ],
     "map": {
-      "dx": 12,
+      "dx": 8,
       "dy": 0,
-      "anchor": "start",
-      "mx": 52,
-      "my": -18
+      "anchor": "start"
     }
   },
   {
@@ -509,11 +744,9 @@
       }
     ],
     "map": {
-      "dx": 12,
+      "dx": -8,
       "dy": 0,
-      "anchor": "start",
-      "mx": 52,
-      "my": 6
+      "anchor": "end"
     }
   },
   {
@@ -568,11 +801,9 @@
       }
     ],
     "map": {
-      "dx": 12,
-      "dy": 0,
-      "anchor": "start",
-      "mx": 52,
-      "my": 30
+      "dx": -42,
+      "dy": 20,
+      "anchor": "start"
     }
   },
   {
@@ -628,11 +859,9 @@
       }
     ],
     "map": {
-      "dx": 12,
-      "dy": 0,
-      "anchor": "start",
-      "mx": 52,
-      "my": 54
+      "dx": -34,
+      "dy": -17,
+      "anchor": "start"
     }
   },
   {
@@ -677,21 +906,19 @@
         ]
       },
       {
-          "id": "target-daniels",
-          "name": "Target",
-          "kind": "store",
-          "blurb": "The big red bullseye off US 41, in a sea of parking.",
-          "aka": [
-            "Target"
-          ]
-        }
+        "id": "target-daniels",
+        "name": "Target",
+        "kind": "store",
+        "blurb": "The big red bullseye off US 41, in a sea of parking.",
+        "aka": [
+          "Target"
+        ]
+      }
     ],
     "map": {
-      "dx": 12,
+      "dx": 8,
       "dy": 0,
-      "anchor": "start",
-      "mx": 52,
-      "my": 78
+      "anchor": "start"
     }
   },
   {
@@ -746,11 +973,297 @@
       }
     ],
     "map": {
-      "dx": 12,
+      "dx": 8,
       "dy": 0,
-      "anchor": "start",
-      "mx": 52,
-      "my": 102
+      "anchor": "start"
+    }
+  },
+  {
+    "id": "coconut-point",
+    "name": "Coconut Point",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "CCP",
+    "lat": 26.4095,
+    "lon": -81.808,
+    "radius": 1400,
+    "blurb": "Estero from Coconut Road to Williams Road: US 41 and Via Coconut Point either side of the mall and its lake.",
+    "spawn": {
+      "lat": 26.4005,
+      "lon": -81.8106,
+      "to": [
+        26.41,
+        -81.8112
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "coconut-point-mall",
+        "name": "Coconut Point",
+        "kind": "mall",
+        "blurb": "The open-air mall and lakefront promenade between US 41 and Via Coconut Point.",
+        "aka": [
+          "Coconut Point",
+          "Coconut Point Mall"
+        ]
+      },
+      {
+        "id": "hyatt-place",
+        "name": "Hyatt Place Coconut Point",
+        "kind": "hotel",
+        "blurb": "The hotel in the middle of the mall's loop road.",
+        "aka": [
+          "Hyatt Place Coconut Point"
+        ]
+      },
+      {
+        "id": "tj-maxx-coconut",
+        "name": "TJ Maxx",
+        "kind": "store",
+        "blurb": "The big-box end of the mall, halfway up to Williams Road.",
+        "aka": [
+          "TJ Maxx"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    }
+  },
+  {
+    "id": "estero",
+    "name": "Estero",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "EST",
+    "lat": 26.4405,
+    "lon": -81.8145,
+    "radius": 1400,
+    "blurb": "Estero Parkway and Corkscrew Road off US 41, with the Estero River and the Koreshan settlement under the pines between them.",
+    "spawn": {
+      "lat": 26.4481,
+      "lon": -81.8165,
+      "to": [
+        26.4485,
+        -81.81
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "koreshan",
+        "name": "Koreshan State Historic Site",
+        "kind": "historic site",
+        "blurb": "The 1894 settlement of a sect that believed we live on the inside of the Earth.",
+        "aka": [
+          "Koreshan State Historic Site",
+          "Koreshan State Park"
+        ]
+      },
+      {
+        "id": "mysore-fig",
+        "name": "Mysore Fig Tree",
+        "kind": "tree",
+        "blurb": "A giant fig left from the old Estero groves.",
+        "aka": [
+          "Mysore Fig Tree"
+        ]
+      },
+      {
+        "id": "estero-publix",
+        "name": "Publix",
+        "kind": "store",
+        "blurb": "The Corkscrew Road supermarket, as Florida as it gets.",
+        "aka": [
+          "Publix"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    }
+  },
+  {
+    "id": "alico",
+    "name": "Alico Road",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "ALR",
+    "lat": 26.489,
+    "lon": -81.7895,
+    "radius": 1350,
+    "blurb": "Alico Road at I-75: hotels, Ben Hill Griffin Parkway and the big loop of Gulf Coast Town Center.",
+    "spawn": {
+      "lat": 26.4929,
+      "lon": -81.7985,
+      "to": [
+        26.493,
+        -81.79
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "gulf-coast-town-center",
+        "name": "Gulf Coast Town Center",
+        "kind": "mall",
+        "blurb": "The outdoor mall by the interstate, with its own main street.",
+        "aka": [
+          "Gulf Coast Town Center"
+        ]
+      },
+      {
+        "id": "regal-gulf-coast",
+        "name": "Regal Gulf Coast Stadium 16 & IMAX",
+        "kind": "cinema",
+        "blurb": "The sixteen-screen cinema at the south end of the mall.",
+        "aka": [
+          "Regal Gulf Coast Stadium 16 & IMAX"
+        ]
+      },
+      {
+        "id": "costco-alico",
+        "name": "Costco",
+        "kind": "store",
+        "blurb": "The warehouse off Ben Hill Griffin Parkway.",
+        "aka": [
+          "Costco"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    }
+  },
+  {
+    "id": "bonita-springs",
+    "name": "Bonita Springs",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "BSP",
+    "lat": 26.3375,
+    "lon": -81.7795,
+    "radius": 1400,
+    "blurb": "Old 41 through downtown Bonita, over the Imperial River and south to Bonita Beach Road.",
+    "spawn": {
+      "lat": 26.331,
+      "lon": -81.7825,
+      "to": [
+        26.331,
+        -81.779
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "wonder-gardens",
+        "name": "Everglades Wonder Gardens",
+        "kind": "garden",
+        "blurb": "The 1936 roadside attraction: banyans, flamingos and old Florida.",
+        "aka": [
+          "Everglades Wonder Gardens",
+          "Everglades Wonder Garden"
+        ]
+      },
+      {
+        "id": "riverside-park",
+        "name": "Riverside Park",
+        "kind": "park",
+        "blurb": "The band shell and artists' cottages on the Imperial River.",
+        "aka": [
+          "Riverside Park"
+        ]
+      },
+      {
+        "id": "bonita-library",
+        "name": "Bonita Springs Public Library",
+        "kind": "library",
+        "blurb": "The town library north of downtown.",
+        "aka": [
+          "Bonita Springs Public Library"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    }
+  },
+  {
+    "id": "bonita-beach",
+    "name": "Bonita Beach",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "code": "BBC",
+    "lat": 26.3365,
+    "lon": -81.842,
+    "radius": 1350,
+    "blurb": "The Gulf end of Bonita Beach Road: past Little Hickory Bay to the sand, then up Hickory Boulevard between beach houses.",
+    "spawn": {
+      "lat": 26.3304,
+      "lon": -81.835,
+      "to": [
+        26.3305,
+        -81.84
+      ]
+    },
+    "landmarks": [
+      {
+        "id": "bonita-beach-park",
+        "name": "Bonita Beach Park",
+        "kind": "park",
+        "blurb": "The county beach park where Bonita Beach Road meets the Gulf.",
+        "aka": [
+          "Bonita Beach Park"
+        ]
+      },
+      {
+        "id": "docs-beach-house",
+        "name": "Doc's Beach House",
+        "kind": "restaurant",
+        "blurb": "The two-storey beach bar on Hickory Boulevard, with the Gulf at its feet.",
+        "aka": [
+          "Doc's Beach House"
+        ]
+      },
+      {
+        "id": "barefoot-beach",
+        "name": "Collier County Barefoot Beach Access",
+        "kind": "beach",
+        "blurb": "The start of Barefoot Beach, just over the county line.",
+        "aka": [
+          "Collier County Barefoot Beach Access"
+        ]
+      }
+    ],
+    "map": {
+      "dx": -9,
+      "dy": 0,
+      "anchor": "end"
     }
   }
 ]

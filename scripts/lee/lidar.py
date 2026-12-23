@@ -1,6 +1,6 @@
 """Real building heights, roof shapes, roof colours and individual trees for the Lee County places.
 
-Input: USGS 3DEP lidar tiles (public domain, 2018) in a folder, plus the photographs saved by aerial.py.
+Input: USGS 3DEP lidar tiles (public domain, 2018; the fastest copy is Planetary Computer's "3dep-lidar-copc") in a folder, plus the photographs saved by aerial.py.
 Patches public/data/cities/<id>.json in place. Run after scripts/fetch-cities.mjs.
 
 Usage: python scripts/lee/lidar.py <tile folder> [id ...]     needs numpy, scipy, opencv-python, laspy[lazrs], pyproj
@@ -24,16 +24,21 @@ def rasters(city, folder):
     """Height above ground and share of multiple returns on a 50 cm grid (x east, y south, origin at the city centre)."""
     half = city['radius'] + 230
     n = int(2 * half / RES)
-    to_ll, to_al = Transformer.from_crs(6350, 4326, always_xy=True), Transformer.from_crs(4326, 6350, always_xy=True)
     lat0, lon0 = city['lat'], city['lon']
     kx, ky = 111320 * math.cos(math.radians(lat0)), 110540
-    cx, cy = to_al.transform(lon0, lat0)
+    # Copies of the survey come in Albers (USGS) and UTM (Planetary Computer): ask each file.
+    known = {}
     top, low = np.full(n * n, -99, np.float32), np.full(n * n, 999, np.float32)
     first, multi = np.zeros(n * n, np.uint16), np.zeros(n * n, np.uint16)
     used = 0
     for f in sorted(glob.glob(os.path.join(folder, '*.laz'))):
         with laspy.open(f) as r:
             h = r.header
+            crs = h.parse_crs()
+            crs = crs.sub_crs_list[0] if crs.sub_crs_list else crs
+            if crs.name not in known:
+                known[crs.name] = Transformer.from_crs(crs, 4326, always_xy=True), Transformer.from_crs(4326, crs, always_xy=True).transform(lon0, lat0)
+            to_ll, (cx, cy) = known[crs.name]
             if h.mins[0] > cx + half * 1.1 or h.maxs[0] < cx - half * 1.1 or h.mins[1] > cy + half * 1.1 or h.maxs[1] < cy - half * 1.1:
                 continue
             # The projection is so smooth over one kilometre that a quadratic fit is exact to a millimetre.
@@ -302,7 +307,7 @@ def decks(raw, half, H, G):
     base = cv2.blur(cv2.erode(G.astype(np.float32), np.ones((75, 75), np.uint8)), (41, 41))
     grid = lambda m, q, step: ndi.map_coordinates(m, [(q[:, 1] + half) / step - 0.5, (q[:, 0] + half) / step - 0.5], order=1, mode='nearest')
     top = ndi.median_filter(H, 5)
-    prof, node = [], {}
+    prof, node, reach = [], {}, {}
     key = lambda p: (round(p[0] * 10), round(p[1] * 10))
     for r in raw['roads']:
         p = np.array(r['p']).reshape(-1, 2)
@@ -312,17 +317,30 @@ def decks(raw, half, H, G):
             q += [a + (b - a) * t for t in np.linspace(0, 1, k + 1)[1:]]; own += [False] * (k - 1) + [True]
         q = np.array(q)
         z = grid(G, q, 4) - grid(base, q, 4)
+        if not r.get('br'):
+            for i in np.nonzero(own)[0]: reach[key(q[i])] = min(reach.get(key(q[i]), 99), max(float(z[i]) - 1.9, 0))
         if r.get('br'): z = z + np.maximum(grid(top, q, RES), 0)
         z = np.clip(z - 1.9, 0, 40)
         if len(z) > 4: z = np.convolve(np.pad(z, 2, 'edge'), [0.1, 0.2, 0.4, 0.2, 0.1], 'valid')
         prof.append((q, z, own))
         for i in np.nonzero(own)[0]: node.setdefault(key(q[i]), []).append((len(prof) - 1, i))
+    # Trees over a creek read like a high deck: no bridge climbs from its banks faster than 9 %.
+    spans = [(prof[i][0], prof[i][2]) for i, r in enumerate(raw['roads']) if r.get('br')]
+    limits = [np.full(len(q), 99.0) for q, _ in spans]
+    for _ in range(12):
+        for (q, own), lim in zip(spans, limits):
+            step = np.hypot(*np.diff(q, axis=0).T) * 0.09
+            for i in np.nonzero(own)[0]: lim[i] = min(lim[i], reach.get(key(q[i]), 99))
+            for i in range(1, len(q)): lim[i] = min(lim[i], lim[i - 1] + step[i - 1])
+            for i in range(len(q) - 2, -1, -1): lim[i] = min(lim[i], lim[i + 1] + step[i])
+            for i in np.nonzero(own)[0]: reach[key(q[i])] = min(reach.get(key(q[i]), 99), lim[i])
+    for i, lim in zip([i for i, r in enumerate(raw['roads']) if r.get('br')], limits): np.minimum(prof[i][1], lim, out=prof[i][1])
     for uses in node.values():
         # Streets that meet share one height; a bridge meeting its approach takes the higher reading.
         m = max(prof[a][1][i] for a, i in uses)
         for a, i in uses: prof[a][1][i] = m
-    # Gentle natural rises stay flat: only bridges, and the approaches that climb to them, are lifted.
-    todo = [i for i, r in enumerate(raw['roads']) if r.get('br') and prof[i][1].max() >= 0.6]
+    # Gentle natural rises and low creek crossings stay flat: only real bridges, and the approaches that climb to them, are lifted.
+    todo = [i for i, r in enumerate(raw['roads']) if r.get('br') and prof[i][1].max() >= 2.2]
     part = set(todo)
     while todo:
         q, z, own = prof[todo.pop()]
@@ -330,6 +348,12 @@ def decks(raw, half, H, G):
             if z[i] < 0.12: continue
             for a, _ in node[key(q[i])]:
                 if a not in part: part.add(a); todo.append(a)
+    # Low rolling ground beside an interchange is not an embankment: such streets only keep the end they share with a ramp.
+    low = {i for i in part if not raw['roads'][i].get('br') and prof[i][1].max() < 2.2}
+    for i in low:
+        q, z, own = prof[i]
+        for k in range(len(z)):
+            if not (own[k] and any(a in part and a not in low for a, _ in node[key(q[k])])): z[k] = 0
     raised = 0
     for n, (r, (q, z, own)) in enumerate(zip(raw['roads'], prof)):
         if n not in part: continue

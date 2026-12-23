@@ -314,7 +314,7 @@ if (wdWall > 0.5) {
     cellX = floor(su); fx = fract(su);
     float sy = wdV / gH; fy = sy; cellY = 0.0;
     // Keep some glazed entrances between adjoining ground-floor retailers.
-    if (vBldg.w > .5) wdShopStyle = 1.;
+    if (vBldg.w > .5 && vBldg.w < 2.5) wdShopStyle = 1.;
     else if (vAux.x < .001 && wdShopStyle > .5) {
       wdShopStyle = step(.62, wdHash21(vec2(floor(cellX * .5), wdSeed + 12.)));
     }
@@ -345,13 +345,26 @@ if (wdWall > 0.5) {
     else if (wdStyle < 5.5) { xmin = 0.2; xmax = 0.8; ymin = 0.25; ymax = 0.76; panesX = 2.0; panesY = 1.0; frameW = 0.026; }
     else { xmin = 0.29; xmax = 0.71; ymin = 0.28; ymax = 0.74; panesX = 2.0; panesY = 1.0; frameW = 0.045; }
     // Block houses: wide sliders and single-hung windows with plenty of plain wall between them.
-    if (uFresh > 0.5 && vBldg.w > 1.5) {
+    if (uFresh > 0.5 && vBldg.w > 1.5 && vBldg.w < 2.5) {
       float hw = wdHash21(vec2(cellX + 3.0, wdSeed * 7.0 + cellY));
       panesX = hw > 0.72 ? 3.0 : 2.0; panesY = 1.0; frameW = 0.03;
       float half1 = (hw > 0.72 ? 1.05 : 0.62) / cellW;
       xmin = 0.5 - half1; xmax = 0.5 + half1; ymin = hw > 0.72 ? 0.03 : 0.31; ymax = 0.76;
       if (hw < 0.36) { xmin = -9.0; xmax = -9.0; }
     }
+  }
+
+  // Shopping-centre boxes: plain stucco with score lines above the glazing, which big stores only have at the entrance.
+  if (vBldg.w > 2.5) {
+    float wdRun1 = wdU - vAux.y, wdLen = -vAux.x;
+    float wdPorch = wdLen / max(1.0, floor(wdLen / (vBldg.w > 3.5 ? 46.0 : 24.0) + 0.5));
+    if (isShop < 0.5) { xmin = -9.0; xmax = -9.0; }
+    else if (vBldg.w > 4.5 || (vBldg.w > 3.5 && abs(fract(wdRun1 / wdPorch) - 0.5) * wdPorch > 7.5)) { xmin = -9.0; xmax = -9.0; isShop = 0.0; }
+    // Each tenant paints its stretch of wall a little differently.
+    if (vBldg.w < 3.5) wallCol *= 0.9 + 0.16 * wdHash21(vec2(floor(wdRun1 / wdPorch), wdSeed * 3.0));
+    float wdScore = max(1.0 - smoothstep(0.012, 0.03 + edgeW, abs(fract(wdV / 1.8) - 0.5) * 1.8), 1.0 - smoothstep(0.012, 0.03 + edgeW, abs(fract(wdRun1 / 6.0) - 0.5) * 6.0));
+    wallCol *= 1.0 - 0.2 * wdScore * (1.0 - smoothstep(0.03, 0.12, edgeW));
+    if (isShop < 0.5) wallCol *= mix(0.72, 1.0, smoothstep(0.95, 1.0, wdV)); // darker base course
   }
 
   // Rain washes soot off the sills and down the wall below each window.
@@ -593,7 +606,7 @@ if (wdWall > 0.5) {
   colMix = mix(colMix, signTex * (0.9 + grain * 0.12), signMask);
 
   // Panelled entry, transom, brass handle and a shallow stone hood on the main bay.
-  if (gH == 0. && vAux.x < -3.2 && cellY < .5 && cellX == floor(-vAux.x / cellW * .5)) {
+  if (gH == 0. && vBldg.w < 2.5 && vAux.x < -3.2 && cellY < .5 && cellX == floor(-vAux.x / cellW * .5)) {
     float x = (fx - .5) * cellW;
     float y = wdV;
     float aa = aaX * cellW, ay = aaY * fH;
@@ -632,7 +645,7 @@ if (wdWall > 0.5) {
   if (isShop > .5 && vAux.x < .001) {
     // Painted spandrels, a splash-stained stone base and shadow below the fascia.
     float wdFascia = wdRect(fy, .705, .96, aaY) * (1. - wdShopStyle);
-    vec3 wdEnamel = mix(uShopA, uShopB, step(.5, rs));
+    vec3 wdEnamel = vBldg.w > 2.5 ? wallCol * 2.2 : mix(uShopA, uShopB, step(.5, rs));
     colMix = mix(colMix, wdEnamel * .42, wdFascia * (1. - signMask));
     colMix *= .62 + .38 * smoothstep(.12, .85, wdV + grain * .18);
     colMix *= 1. - .36 * wdRect(fy, .66, .713, aaY) * (1. - wdShopStyle);
