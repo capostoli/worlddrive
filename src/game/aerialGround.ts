@@ -34,7 +34,7 @@ export function releaseAerialGround(): void {
 
 export const getAerialGround = (id: string): AerialGround | null => (loaded?.id === id ? loaded.ground : null);
 
-const PX = 1024, SPAN = 3;
+const PX = 1024, SPAN = 3, STRIPS = 4;
 
 /**
  * Full-resolution ground around the car: a 3 x 3 window of tiles in one wrapping texture. Tile (i, j) always lives in
@@ -44,7 +44,7 @@ export class GroundStream {
   readonly uniforms: { uSharp: { value: THREE.DataTexture }; uSharpAt: { value: THREE.Vector4 }; uSharpOn: { value: number[] } };
   private readonly slots: { key: string; ready: boolean }[] = Array.from({ length: SPAN * SPAN }, () => ({ key: '', ready: false }));
   private readonly have: Set<string>;
-  private readonly queue: { slot: number; key: string; image: ImageBitmap }[] = [];
+  private readonly queue: { slot: number; key: string; image: ImageBitmap; strip: number }[] = [];
   private disposed = false;
 
   constructor(private readonly id: string, private readonly half: number, private readonly tile: { size: number; have: string[] }) {
@@ -76,16 +76,19 @@ export class GroundStream {
       this.uniforms.uSharpOn.value[s] = 0;
       if (this.have.has(key)) void this.fetchTile(s, key);
     }
-    // One upload per frame keeps the frame time flat.
+    // One strip per frame keeps the frame time flat; the tile stays hidden until its last strip is in.
     const next = this.queue.shift();
     if (!next) return;
     if (this.slots[next.slot].key === next.key) {
       const src = new THREE.Texture(next.image);
       src.flipY = false; src.colorSpace = THREE.SRGBColorSpace; src.generateMipmaps = false; src.minFilter = THREE.LinearFilter;
       src.needsUpdate = true;
-      renderer.copyTextureToTexture(src, this.uniforms.uSharp.value, null, new THREE.Vector2((next.slot % SPAN) * PX, Math.floor(next.slot / SPAN) * PX));
+      const last = next.strip === STRIPS - 1, sharp = this.uniforms.uSharp.value;
+      sharp.generateMipmaps = last;
+      renderer.copyTextureToTexture(src, sharp, null, new THREE.Vector2((next.slot % SPAN) * PX, Math.floor(next.slot / SPAN) * PX + next.strip * PX / STRIPS));
+      sharp.generateMipmaps = true;
       src.dispose();
-      this.slots[next.slot].ready = true;
+      if (last) this.slots[next.slot].ready = true;
     }
     next.image.close();
   }
@@ -94,8 +97,10 @@ export class GroundStream {
     try {
       const r = await fetch(`${import.meta.env.BASE_URL}data/ground/${this.id}/${key}.webp`);
       if (!r.ok) return;
-      const image = await createImageBitmap(await r.blob(), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      if (this.disposed) image.close(); else this.queue.push({ slot, key, image });
+      const blob = await r.blob(), h = PX / STRIPS;
+      const strips = await Promise.all(Array.from({ length: STRIPS }, (_, k) =>
+        createImageBitmap(blob, 0, k * h, PX, h, { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })));
+      if (this.disposed) strips.forEach((s) => s.close()); else strips.forEach((image, strip) => this.queue.push({ slot, key, image, strip }));
     } catch { /* the overview photograph stays in place */ }
   }
 

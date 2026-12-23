@@ -2393,14 +2393,40 @@ export class Renderer {
    */
   async compileAll(): Promise<void> {
     // Firefox does not expose the extension; its first frame compiles on demand, as before.
-    if (!this.renderer.getContext().getExtension('KHR_parallel_shader_compile')) return;
     this.render(0, true);
+    if (!this.renderer.getContext().getExtension('KHR_parallel_shader_compile')) return this.uploadTextures();
     // Programs depend on the target they draw into (linear HDR for the composer, tone-mapped sRGB for the canvas).
     const previous = this.renderer.getRenderTarget();
     if (this.composer) this.renderer.setRenderTarget(this.composer.readBuffer);
     const done = this.renderer.compileAsync(this.scene, this.camera);
     this.renderer.setRenderTarget(previous);
     await done;
+    await this.uploadTextures();
+  }
+
+  /**
+   * Send every texture to the graphics card while the loading screen is up. Otherwise each waits until something wearing
+   * it first comes into view, and a colour and normal map arriving together cost 40 ms in the middle of a drive.
+   */
+  private async uploadTextures(): Promise<void> {
+    const found = new Set<THREE.Texture>();
+    const take = (v: unknown): void => {
+      const t = v as THREE.Texture | null;
+      if (t?.isTexture && !t.isRenderTargetTexture && t.image && t.version > 0) found.add(t);
+    };
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+        Object.values(mat).forEach(take);
+        const { uniforms } = this.renderer.properties.get(mat) as { uniforms?: Record<string, { value: unknown }> };
+        for (const u of Object.values(uniforms ?? {})) take(u?.value);
+      }
+    });
+    let since = performance.now();
+    for (const t of found) {
+      this.renderer.initTexture(t);
+      if (performance.now() - since > 24) { await new Promise((r) => setTimeout(r)); since = performance.now(); }
+    }
   }
 
   render(dt: number, setupOnly = false): void {
