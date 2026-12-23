@@ -17,6 +17,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 WORK = os.path.join(ROOT, 'scripts', 'out', 'lee')
 RES = 0.5
 MAX_TREES = 15000
+MAX_HEDGES = 9000
 TILE = 1024
 
 
@@ -553,6 +554,34 @@ def trees(raw, half, H, soft, img, ndvi, taken):
     raw['stats']['trees'] = len(XY)
 
 
+def hedges(raw, half, H, ndvi):
+    """Clipped hedges and shrub beds along the streets: green growth between knee and head height, one point per bush."""
+    n = H.shape[0]
+    no = np.zeros((n, n), np.uint8)
+    for b in raw['buildings']: cv2.fillPoly(no, [ring_px(b['p'], half)], 1, shift=3)
+    no = cv2.dilate(no, np.ones((3, 3), np.uint8))
+    road = np.zeros((n, n), np.uint8)
+    for r in raw['roads']: cv2.polylines(road, [ring_px(r['p'], half)], False, 1, max(1, int(round((r['w'] + 0.8) / RES))), shift=3)
+    away = cv2.distanceTransform(1 - road, cv2.DIST_L2, 3) * RES
+    tall = cv2.dilate((H > 2.6).astype(np.uint8), np.ones((3, 3), np.uint8))
+    m = ((H > 0.45) & (H < 2.2) & (cv2.blur(ndvi.astype(np.float32), (3, 3)) > 0.05) & (no == 0) & (road == 0) & (tall == 0) & (away < 38)).astype(np.uint8)
+    # Wild scrub spreads wide; beds and hedges are narrow however long they run.
+    k, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    area = st[:, cv2.CC_STAT_AREA] * RES * RES
+    wide = np.zeros(k); np.maximum.at(wide, lab.ravel(), cv2.distanceTransform(m, cv2.DIST_L2, 3).ravel() * RES)
+    m = m & ((area > 2.5) & (wide < 3.2))[lab]
+    c = n // 3
+    cell = m[:c * 3, :c * 3].reshape(c, 3, c, 3).sum((1, 3)); top = np.where(m, H, 0)[:c * 3, :c * 3].reshape(c, 3, c, 3).max((1, 3))
+    yy, xx = np.nonzero(cell >= 4)
+    d = away[yy * 3 + 1, xx * 3 + 1]
+    pick = np.argsort(d)[:MAX_HEDGES]
+    yy, xx = yy[pick], xx[pick]
+    rng = np.random.default_rng(3)
+    X = (xx * 3 + 1.5) * RES - half + rng.uniform(-0.2, 0.2, len(xx)); Y = (yy * 3 + 1.5) * RES - half + rng.uniform(-0.2, 0.2, len(xx))
+    raw['hedges'] = [round(float(v), 1) for q in zip(X, Y, np.clip(top[yy, xx], 0.5, 2)) for v in q]
+    print(f"  {len(xx)} hedge bushes of {len(d)}", flush=True)
+
+
 def build(city, folder):
     print(city['id'], flush=True)
     cache = os.path.join(WORK, city['id'] + '-lidar.npz')
@@ -574,6 +603,7 @@ def build(city, folder):
     streets(city, raw, half, taken)
     parking(raw, half, taken, ndvi)
     trees(raw, half, H, soft, img, ndvi, taken)
+    hedges(raw, half, H, ndvi)
     raw['stats']['buildings'] = len(raw['buildings'])
     raw['ground'] = {'near': city['radius'] + 330, 'far': 7400, 'tiles': tiles(city, raw)}
     raw['ground']['tint'] = white_balance(city, raw)

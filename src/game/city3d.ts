@@ -3127,6 +3127,29 @@ export class CityScene {
     }
   }
 
+  /** Clipped hedges and shrub beds: small leafy mounds, drawn only near the car. */
+  private buildHedges(foliage: FoliageAssets): void {
+    const at = this.world.raw.hedges ?? [], n = Math.floor(at.length / 3);
+    if (!n) return;
+    // The crown of a street tree, thinned, set on the ground and squashed to one metre each way.
+    const geo = thinOut(foliage.trees.linden.leafFar, this.detail === 'low' ? 4 : 2, this.detail === 'low' ? 2 : 1.55);
+    geo.computeBoundingBox();
+    const box = geo.boundingBox!, size = box.getSize(new THREE.Vector3());
+    geo.translate(-(box.min.x + box.max.x) / 2, -box.min.y - size.y * 0.16, -(box.min.z + box.max.z) / 2).scale(1.25 / size.x, 1.2 / size.y, 1.25 / size.z);
+    const mat = makeLeafMaterial(foliage, { uTreeSnow: this.treeSnowUniform, uWindTime: this.windTime, uHero: { value: new THREE.Vector3() } }, 1.0);
+    this.treeCrownMats.push(mat);
+    const mesh = new THREE.InstancedMesh(geo, mat, n);
+    mesh.name = 'hedges'; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = this.detail === 'high';
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), white = new THREE.Color('#ffffff');
+    for (let i = 0; i < n; i++) {
+      const w = 1.55 + rand(i * 7 + 3) * 0.5;
+      m.compose(new THREE.Vector3(at[i * 3], 0, at[i * 3 + 1]), q.setFromAxisAngle(up, rand(i * 11 + 1) * Math.PI * 2), new THREE.Vector3(w, at[i * 3 + 2] * 1.05, w));
+      mesh.setMatrixAt(i, m); mesh.setColorAt(i, white);
+    }
+    this.registerTrees(mesh, 0, this.detail === 'high' ? 150 : this.detail === 'medium' ? 100 : 60);
+    this.group.add(mesh);
+  }
+
   private buildTrees(): void {
     const world = this.world;
     const realTreeCount = Math.floor(world.trees.length / 2);
@@ -3152,6 +3175,7 @@ export class CityScene {
 
     if (foliage) {
       this.buildGrownTrees(foliage, count, realTreeCount, streetTreeCount, treeXZ);
+      this.buildHedges(foliage);
       this.buildTreePits(streetTreeCount, palm);
       return;
     }
