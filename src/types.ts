@@ -54,6 +54,8 @@ export interface CityMeta {
   downtown?: boolean;
   /** Streets paved in brick: name, latitude, longitude, reach in metres. */
   brick?: [string, number, number, number][];
+  /** Divided streets with one lane each way: name, latitude, longitude, reach and lane width in metres. */
+  narrow?: [string, number, number, number, number][];
 }
 
 /** Compact city payload produced by scripts/fetch-cities.mjs. Coordinates are local metres (x east, y south). */

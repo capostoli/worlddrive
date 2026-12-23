@@ -512,7 +512,17 @@ def streets(city, raw, half, taken):
     for name, lat, lon, reach in city.get('brick', []):
         c = np.array([(lon - city['lon']) * 111320 * math.cos(math.radians(city['lat'])), (city['lat'] - lat) * 110540])
         for r in raw['roads']:
-            if r['n'] >= 0 and raw['roadNames'][r['n']] == name and np.hypot(*(np.array(r['p']).reshape(-1, 2) - c).T).min() < reach: r['s'] = 1
+            if r['n'] < 0 or raw['roadNames'][r['n']] != name: continue
+            away = np.hypot(*(np.array(r['p']).reshape(-1, 2) - c).T)
+            # A short reach means a roundabout or crossing: only what lies wholly inside it.
+            if (away.max() if reach < 40 else away.min()) < reach: r['s'] = 1
+    # Divided streets the map gives too many lanes: name, latitude, longitude, reach, width of the one real lane.
+    for name, lat, lon, reach, width in city.get('narrow', []):
+        c = np.array([(lon - city['lon']) * 111320 * math.cos(math.radians(city['lat'])), (city['lat'] - lat) * 110540])
+        for r in raw['roads']:
+            if r['n'] < 0 or raw['roadNames'][r['n']] != name or not r['o'] or np.hypot(*(np.array(r['p']).reshape(-1, 2) - c).T).max() > reach: continue
+            r['w'], r['l'] = width, 1
+            r.pop('pv', None)
     print(f"  {fronted} street sides fronted, {sum(r.get('s') == 1 for r in raw['roads'])} brick roads", flush=True)
 
 

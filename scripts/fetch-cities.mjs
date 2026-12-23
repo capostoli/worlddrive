@@ -624,7 +624,8 @@ function processCity(city, raw) {
       if (!nm && cls <= 2 && t.ref) nm = t.ref;
       const n = nameIdx(nm);
       const w = parseWidth(t, cls);
-      const o = ['yes', 'true', '1', '-1'].includes(t.oneway) ? 1 : 0;
+      // Roundabouts run one way round whether or not the map spells it out.
+      const o = ['yes', 'true', '1', '-1'].includes(t.oneway) || (/^(roundabout|circular)$/.test(t.junction) && t.oneway !== 'no') ? 1 : 0;
       const runs = lineToRuns(xy, R + 210, 0.35, junction);
       for (const p of runs) {
         if (p.length < 4 || lineLength(p) < 5) continue;

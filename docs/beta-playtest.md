@@ -63,6 +63,7 @@ Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this wo
 - **Bins on the highway.** Lee County's highways no longer have litter bins, benches or bollards beside (or on) the lanes, and narrow divided roads such as Coconut Road have their yellow and white edge lines.
 - **Downtown Fort Myers.** First Street and its neighbours have shopfronts on both sides, brick from wall to wall, white benches, potted palms and café tables, following Street View.
 - **Parked cars on highways.** The Edison Bridge had a row of parked cars in its right lane, which stopped deliveries. Lee County's main roads have none now. Edge lines no longer cross the lanes where divided roads merge.
+- **Downtown Bonita.** Old 41 has one lane each way with a brick median, and a brick roundabout. Roundabouts are one-way everywhere in Lee County now. Sidewalks are pale poured concrete.
 - **Stutter.** Textures are sent to the graphics card while a city loads. Before, two arriving together could hold one frame for 40 ms mid-drive.
 - **Stops on bridges.** Deliveries no longer end on a raised deck, where the next leg began with a turn between railings.
 - **Alico Road route.** The cinema stop was pinned to I-75, which sent players six kilometres round and turned the interstate two-way. Stops can no longer be on a motorway, and mall access roads count as streets.

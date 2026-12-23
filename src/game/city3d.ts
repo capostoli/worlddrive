@@ -407,6 +407,43 @@ function addPaintRibbon(pts: number[], lateral: number, width: number, dash: num
   }
 }
 
+/** The strip between this one-way street and its opposite number, as centre lines with a width, broken at side streets. */
+function paverMedian(world: CityWorld, r: Road): { pts: number[]; width: number }[] {
+  const out: { pts: number[]; width: number }[] = [];
+  let run: { x: number; z: number; gap: number }[] = [];
+  const flush = () => {
+    if (run.length > 2) out.push({ pts: run.flatMap((p) => [p.x, p.z]), width: run.reduce((a, p) => a + p.gap, 0) / run.length });
+    run = [];
+  };
+  for (let i = 0; i + 3 < r.pts.length; i += 2) {
+    const dx = r.pts[i + 2] - r.pts[i], dz = r.pts[i + 3] - r.pts[i + 1], l = Math.hypot(dx, dz);
+    if (l < 0.1) continue;
+    const ux = dx / l, uz = dz / l;
+    for (let s = 0; s < l; s += 3) {
+      const x = r.pts[i] + ux * s, z = r.pts[i + 1] + uz * s;
+      // Distance to the opposite carriageway, straight across to the left. Only the later of the pair draws the strip.
+      let gap = 0;
+      for (const o of world.roads) {
+        if (o.idx >= r.idx || !o.oneway || o.nameIdx !== r.nameIdx || x < o.minX - 12 || x > o.maxX + 12 || z < o.minY - 12 || z > o.maxY + 12) continue;
+        for (let k = 0; k + 3 < o.pts.length; k += 2) {
+          const ex = o.pts[k + 2] - o.pts[k], ez = o.pts[k + 3] - o.pts[k + 1], el = Math.hypot(ex, ez);
+          if (el < 0.1 || (ex * ux + ez * uz) / el > -0.96) continue;
+          const rx = x - o.pts[k], rz = z - o.pts[k + 1], along = (rx * ex + rz * ez) / el;
+          if (along < 0 || along > el) continue;
+          const across = Math.abs(rx * ez - rz * ex) / el;
+          if ((o.pts[k] + ex * along / el - x) * uz - (o.pts[k + 1] + ez * along / el - z) * ux > 0) gap = across - r.width / 2 - o.width / 2;
+        }
+      }
+      const out2 = r.width / 2 + gap / 2, mx = x + uz * out2, mz = z - ux * out2;
+      if (gap < 1 || gap > 5 || world.isInsideAnyRoad(mx, mz, -0.1, r.idx)) { flush(); continue; }
+      if (run.length > 60) flush();
+      run.push({ x: mx, z: mz, gap });
+    }
+  }
+  flush();
+  return out;
+}
+
 /** Downtown Fort Myers lays its brick from shopfront to shopfront, pavements included. */
 function brickWalk(world: CityWorld, r: Road): boolean {
   return world.raw.id === 'fort-myers' && r.cls === 8 && r.cobbled === true;
@@ -1707,6 +1744,7 @@ export class CityScene {
     const cobblePos: number[] = [], cobbleNormals: number[] = [], cobbleUv: number[] = [];
     const mark: MarkSink = { pos: [], norm: [], uv: [] };
     const markYellow: MarkSink = { pos: [], norm: [], uv: [] };
+    const pavers: MarkSink = { pos: [], norm: [], uv: [] };
     const markBlack: MarkSink = { pos: [], norm: [], uv: [] };
     const gutter: MarkSink = { pos: [], norm: [], uv: [] };
 
@@ -1943,7 +1981,7 @@ export class CityScene {
     const entrySeen = new WeakSet<CorridorEntry>();
 
 
-    const lifted = [roadPos, cobblePos, mark.pos, markYellow.pos, markBlack.pos, gutter.pos, sidewalkPos, curbPos];
+    const lifted = [roadPos, cobblePos, mark.pos, markYellow.pos, markBlack.pos, pavers.pos, gutter.pos, sidewalkPos, curbPos];
     for (const r of world.roads) {
       const marksAt = r.lift ? lifted.map((a) => a.length) : null;
       const y = roadY(r.cls);
@@ -1975,6 +2013,11 @@ export class CityScene {
           }
         } }
         else addPaintRibbon(r.pts, side * (r.width / 2 + 0.16), 0.56, 1e6, 1, gutter, 0.037);
+      }
+      // A flush median of brick pavers between concrete bands, where a street has one lane either way.
+      if (aerial && r.oneway && r.lanes === 1 && r.cls === 4 && r.width < 4.2) for (const m of paverMedian(world, r)) {
+        addPaintRibbon(m.pts, 0, m.width - 0.7, 1e6, 1, pavers, 0.036);
+        for (const side of [-1, 1]) addPaintRibbon(m.pts, side * (m.width / 2 - 0.2), 0.42, 1e6, 1, gutter, 0.037);
       }
       // Shoulders and turn lanes the survey found beyond the mapped carriageway.
       if (r.pave) for (const side of [1, -1] as const) {
@@ -2292,6 +2335,12 @@ export class CityScene {
     this.cobbleMat.onBeforeCompile = lampLit;
     this.cobbleMat.customProgramCacheKey = () => 'worlddrive-walk-v2';
     if (aerial) Object.assign(this.cobbleMat, cloneSet(P.walkPavers));
+    if (pavers.pos.length) {
+      const paverMesh = new THREE.Mesh(makeColoredGeo(pavers.pos, pavers.norm, null, pavers.uv), this.cobbleMat);
+      paverMesh.name = 'paver-medians';
+      paverMesh.receiveShadow = true;
+      this.group.add(paverMesh);
+    }
     if (cobblePos.length) {
       const geo = makeColoredGeo(cobblePos, cobbleNormals, null, cobbleUv);
       this.cobbleMesh = new THREE.Mesh(geo, this.cobbleMat);
@@ -4106,6 +4155,8 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
       for (const r of colors.roads) r.multiply(new THREE.Color(1.78, 1.7, 1.56)).lerp(C('#9b968c'), 0.2);
       colors.cobble.multiply(C('#b3897a'));
       colors.curb.lerp(C('#d6d2c8'), 0.6);
+      // Pavements are plain poured concrete, bleached nearly white.
+      colors.sidewalkTint.multiply(new THREE.Color(1.34, 1.32, 1.27));
     }
     this.currentColors = colors;
 
