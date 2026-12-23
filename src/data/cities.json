@@ -2182,36 +2182,36 @@
     "ground": true,
     "zip": "33956",
     "code": "STJ",
-    "lat": 26.508,
-    "lon": -82.08,
+    "lat": 26.5,
+    "lon": -82.0815,
     "radius": 1300,
     "blurb": "The south tip of Pine Island: canals, crab traps and golf carts.",
     "landmarks": [
       {
-        "id": "sjc-po",
-        "name": "Saint James City Post Office",
-        "kind": "post office",
-        "blurb": "The village post office.",
+        "id": "woodys",
+        "name": "Woodys",
+        "kind": "restaurant",
+        "blurb": "Waterside bar and grill on the canals.",
         "aka": [
-          "Saint James City Post Office"
+          "Woodys"
         ]
       },
       {
-        "id": "sjc-legion",
-        "name": "American Legion Post 136",
-        "kind": "bar",
-        "blurb": "The veterans' hall on Stringfellow Road.",
+        "id": "sjc-baptist",
+        "name": "First Baptist Church of Saint James City",
+        "kind": "church",
+        "blurb": "The church on the road into the village.",
         "aka": [
-          "American Legion Post 136"
+          "First Baptist Church of Saint James City"
         ]
       },
       {
-        "id": "galt",
-        "name": "Galt Preserve",
-        "kind": "park",
-        "blurb": "Pines and mangroves behind the village.",
+        "id": "sjc-waterfront",
+        "name": "The Waterfront Restaurant & Marina",
+        "kind": "restaurant",
+        "blurb": "Dinner at the end of the island road.",
         "aka": [
-          "Galt Preserve"
+          "The Waterfront Restaurant & Marina"
         ]
       }
     ],

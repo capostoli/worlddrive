@@ -31,7 +31,10 @@ try {
   if (!meta) throw new Error(`No place called ${id}`);
   const t0 = Date.now();
   await page.evaluate(([m, sky, wx]) => { const w = window.__worlddrive; w.setSky(sky); w.setWeather(wx); return w.startCity(m); }, [meta, one('--sky', 'day'), one('--weather', 'clear')]);
-  await page.waitForFunction(() => window.__worlddrive.game, null, { timeout: 120000 });
+  // A place that cannot start sends the player back to the atlas with a message: report that at once.
+  await page.waitForFunction(() => window.__worlddrive.game || !document.getElementById('search-error').hidden, null, { timeout: 120000 });
+  const refused = await page.evaluate(() => window.__worlddrive.game ? '' : document.getElementById('search-error').textContent);
+  if (refused) throw new Error(refused);
   report.loadSec = (Date.now() - t0) / 1000;
   await page.waitForTimeout(3500);
   let n = 0;
