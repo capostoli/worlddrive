@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BodyStyle, RackStyle, RimStyle, StripeStyle, WingStyle } from '../settings';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 /* ====================================================================== *
@@ -691,6 +692,9 @@ export class CarBuilder {
   private readonly tB = new Float64Array(5);
   private readonly P = new Float64Array(6);
   private readonly N = new Float64Array(6);
+
+  /** Height of the front and rear number plates, for bodies dressed by dressCar. */
+  plateY: [number, number] = [0.487, 0.7];
 
   constructor(spec: CarSpec) {
     this.spec = spec;
@@ -1446,6 +1450,8 @@ export interface WheelOpts {
   /** Brake caliper (fixed to the upright, does not spin). */
   caliper?: Geo | null;
   caliperCol?: RGB;
+  /** Hero wheel design (high-detail car wheels only). */
+  style?: RimStyle;
   /** Where the dark barrel / brake backing goes (traffic); defaults to the rim with a dark colour. */
   dark?: Geo | null;
 }
@@ -1476,9 +1482,27 @@ export function buildWheel(tire: Geo, rim: Geo, o: WheelOpts): void {
     rim.lathe([[hw * 0.9, rimR + 0.004], [hw * 0.86, rimR - 0.006], [hw * 0.76, rimR - 0.02]], seg, null, C.alloy);
     dark.lathe([[hw * 0.76, rimR - 0.02], [hw * 0.62, rimR - 0.032], [-hw * 0.8, rimR - 0.036]], seg, null, darkCol);
     if (hi) {
-      for (let k = 0; k < 5; k++) {
-        for (const off of [-0.19, 0.19]) {
-          spoke(rim, (k / 5) * Math.PI * 2 + off, 0.058, rimR - 0.02, hw * 0.5, hw * 0.75, 0.032, 0.022, 0.04, 0.027, C.alloy);
+      const style = o.style ?? 'twin';
+      if (style === 'twin') {
+        for (let k = 0; k < 5; k++) {
+          for (const off of [-0.19, 0.19]) {
+            spoke(rim, (k / 5) * Math.PI * 2 + off, 0.058, rimR - 0.02, hw * 0.5, hw * 0.75, 0.032, 0.022, 0.04, 0.027, C.alloy);
+          }
+        }
+      } else if (style === 'five') {
+        for (let k = 0; k < 5; k++) spoke(rim, (k / 5) * Math.PI * 2, 0.05, rimR - 0.018, hw * 0.46, hw * 0.76, 0.04, 0.026, 0.062, 0.088, C.alloy);
+      } else if (style === 'multi') {
+        for (let k = 0; k < 15; k++) spoke(rim, (k / 15) * Math.PI * 2, 0.056, rimR - 0.018, hw * 0.5, hw * 0.76, 0.028, 0.02, 0.017, 0.015, C.alloy);
+      } else if (style === 'aero') {
+        // A nearly closed, gently domed cover with a vent ring at the edge.
+        rim.lathe([[hw * 0.7, rimR * 0.9], [hw * 0.8, rimR * 0.86], [hw * 0.84, rimR * 0.5], [hw * 0.74, 0.066]], seg, null, C.alloy);
+        for (let k = 0; k < 20; k++) spoke(rim, (k / 20) * Math.PI * 2, rimR * 0.86, rimR - 0.012, hw * 0.74, hw * 0.76, 0.02, 0.02, 0.016, 0.02, C.alloy);
+      } else {
+        // Pressed steel: a dished disc with round vent holes.
+        rim.lathe([[hw * 0.76, rimR - 0.02], [hw * 0.5, rimR * 0.86], [hw * 0.42, rimR * 0.62], [hw * 0.56, rimR * 0.4], [hw * 0.52, 0.066]], seg, null, C.alloy);
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2;
+          rim.cyl(0.017, 0.017, 0.008, 12, M(Math.cos(a) * rimR * 0.74, Math.sin(a) * rimR * 0.74, hw * 0.47, H, 0, 0), C.well);
         }
       }
       rim.cyl(0.056, 0.068, hw * 0.44, 24, M(0, 0, hw * 0.35, H, 0, 0), C.alloy);
@@ -1622,15 +1646,6 @@ function dressHero(b: CarBuilder): void {
     b.capRibbon([[1.96, -ze], [1.96, ze]], 0.007, { to: 'trim', col: C.gloss, off: 0.0016 });
     b.capRibbon([[0.875, -0.74], [0.875, 0.74]], 0.05, { to: 'dark', col: C.plastic, off: 0.002 });
   }
-  /* --- stripes --- */
-  for (const z of [-0.16, 0.16]) {
-    const hood: P2[] = [], roof: P2[] = [];
-    for (let x = 0.91; x <= 1.955; x += 0.052) hood.push([x, z]);
-    for (let x = 0.06; x >= -1.9; x -= 0.082) roof.push([x, z]);
-    b.capRibbon(hood, 0.115, { to: 'stripe', off: 0.0026 });
-    b.ghRibbon(roof, 0.115, { to: 'stripe', off: 0.0026 });
-  }
-
   /* --- front fascia --- */
   // grille: gloss-black opening, chrome frame, four tilted blades over a mesh of thin uprights, badge
   {
@@ -1810,6 +1825,7 @@ interface CarDress {
 }
 
 function dressCar(b: CarBuilder, d: CarDress): void {
+  b.plateY = [d.plateF, d.plateR];
   const o = b.out, S = o.S, xe = o.xFlankEnd, xr = o.xFlankStart;
   const sx = (x: number): number => o.sAtX(x);
   const fz = (z: number): number => o.sAtZ(z, true);
@@ -1853,7 +1869,8 @@ function dressCar(b: CarBuilder, d: CarDress): void {
     }
     b.ribbon(outline, 0.012, { to: 'trim', off: 0.009, mirror: true });
     const p = b.wallPt(S, (g0 + g1) * 0.5, 0.012);
-    b.g.rim.cyl(0.036, 0.036, 0.008, 10, M(p[0], p[1], 0, 0, 0, Math.PI / 2), C.alloy);
+    // Not in the rim bucket on the player's car: that one is drawn once per wheel.
+    (b.spec.lod >= 0.9 ? b.g.trim : b.g.rim).cyl(0.036, 0.036, 0.008, b.spec.lod >= 0.9 ? 24 : 10, M(p[0], p[1], 0, 0, 0, Math.PI / 2), C.alloy);
   }
   const [iz, i0, i1] = d.intake;
   b.decal([[S, i0], [fz(iz), i0], [fz(iz + 0.05), (i0 + i1) * 0.5], [fz(iz), i1], [S, i1]], { to: 'dark', col: C.gloss, off: 0.003, bulge: 0.003, rings: 3, mirror: true });
@@ -2363,18 +2380,121 @@ function bakeWheels(b: CarBuilder): void {
   }
 }
 
-export function buildHeroGeo(): VehicleGeo {
-  const b = new CarBuilder(HERO);
-  b.buildBody();
-  b.buildArches();
-  b.buildTub();
-  b.buildGreenhouse();
-  dressHero(b);
-  buildWheel(b.g.tire, b.g.rim, { r: HERO.wheel.r, w: HERO.wheel.w, lod: 1, kind: 'car', caliper: b.g.caliper });
-  const pf = b.wallPt(b.out.S, 0.487, 0.02), pr = b.wallPt(0, 0.7, 0.02);
+export interface PlayerGeoOptions {
+  body: BodyStyle;
+  stripes: StripeStyle;
+  rims: RimStyle;
+  wing: WingStyle;
+  rack: RackStyle;
+}
+
+/** Traffic body used for each player body; the crossover has its own fully detailed shell. */
+const PLAYER_VARIANT: Record<Exclude<BodyStyle, 'crossover'>, number> = { hatch: 0, saloon: 1, suv: 2, van: 3, pickup: 7 };
+
+function addStripes(b: CarBuilder, style: StripeStyle): void {
+  if (style === 'none') return;
+  const sp = b.spec, gh = sp.greenhouse!;
+  if (style === 'rocker') {
+    const front = sp.arches[0], rear = sp.arches[1];
+    const x0 = rear.x + rear.r + 0.09, x1 = front.x - front.r - 0.09;
+    const y = sp.flankBot[2][1] + 0.27;
+    for (const [dy, w] of [[0, 0.085], [0.075, 0.018]]) {
+      const path: P2[] = [];
+      for (let k = 0; k <= 16; k++) path.push([b.sx(lerp(x0, x1, k / 16)), y + dy]);
+      b.ribbon(path, w, { to: 'stripe', off: 0.0036, mirror: true });
+    }
+    return;
+  }
+  const lanes: [number, number][] = style === 'twin' ? [[-0.16, 0.115], [0.16, 0.115]]
+    : style === 'single' ? [[0, 0.34]] : [[0.3, 0.2], [0.445, 0.035]];
+  const hood0 = sp.caps[0][0] + 0.05, hood1 = sp.caps[0][1] - 0.215;
+  const roof0 = gh.riseC[1][0] - 0.04, roof1 = gh.riseC[gh.riseC.length - 2][0] + 0.05;
+  for (const [z, w] of lanes) {
+    const hood: P2[] = [], roof: P2[] = [];
+    for (let k = 0; k <= 20; k++) hood.push([lerp(hood0, hood1, k / 20), z]);
+    for (let k = 0; k <= 24; k++) roof.push([lerp(roof0, roof1, k / 24), z]);
+    b.capRibbon(hood, w, { to: 'stripe', off: 0.0026 });
+    b.ghRibbon(roof, w, { to: 'stripe', off: 0.0026 });
+  }
+}
+
+function addWing(b: CarBuilder, body: BodyStyle, style: WingStyle): void {
+  if (style === 'none') return;
+  const gh = b.spec.greenhouse!;
+  const edge = new Float64Array(2);
+  // Saloons carry it on the boot, pickups on the tailgate, everything else on the back of the roof.
+  const onDeck = body === 'saloon' || body === 'pickup';
+  const x = body === 'saloon' ? b.spec.xR + 0.2 : body === 'pickup' ? b.spec.xR + 0.06 : gh.riseC[gh.riseC.length - 2][0] + (body === 'van' ? 0.1 : 0.03);
+  b.edgeAtX(x, edge);
+  const y = body === 'saloon' ? b.capY(x, 0) : body === 'pickup' ? edge[1] : b.ghTopY(x, 0);
+  const span = onDeck ? edge[0] * 2 - 0.22 : 1.18;
+  if (style === 'lip') {
+    b.g.body.rbox(0.16, 0.03, span, 0.013, 2, M(x - 0.07, y + 0.035, 0, 0, 0, -0.32), C.white);
+    b.g.dark.rbox(0.07, 0.045, span * 0.86, 0.01, 1, M(x - 0.01, y + 0.012, 0), C.satin);
+    return;
+  }
+  const h = onDeck ? 0.27 : 0.15, back = onDeck ? 0.03 : 0.16;
+  for (const z of [-0.36, 0.36]) b.g.dark.rbox(0.15, h + 0.06, 0.016, 0.007, 1, M(x - back * 0.55, y + h / 2 - 0.02, z, 0, 0, onDeck ? 0.1 : 0.45), C.satin);
+  b.g.dark.rbox(0.27, 0.022, span + 0.1, 0.01, 2, M(x - back, y + h, 0, 0, 0, -0.13), C.gloss);
+  b.g.body.rbox(0.05, 0.018, span + 0.1, 0.008, 1, M(x - back - 0.125, y + h + 0.03, 0, 0, 0, -0.5), C.white);
+  for (const z of [-1, 1]) b.g.body.rbox(0.31, 0.13, 0.014, 0.006, 1, M(x - back, y + h - 0.005, z * (span / 2 + 0.05)), C.white);
+}
+
+function addRack(b: CarBuilder, style: RackStyle): void {
+  if (style === 'none') return;
+  const gh = b.spec.greenhouse!;
+  const x1 = gh.riseC[1][0] - 0.12, x0 = Math.max(gh.riseC[gh.riseC.length - 2][0] + 0.32, x1 - 2);
+  const mid = (x0 + x1) / 2, half = 0.56;
+  if (style === 'lights') {
+    const y = b.ghTopY(x1, 0) + 0.085;
+    for (const z of [-0.5, 0.5]) b.g.dark.box(0.03, 0.1, 0.03, M(x1, b.ghTopY(x1, z) + 0.035, z), C.satin);
+    b.g.dark.rbox(0.085, 0.085, 1.16, 0.02, 2, M(x1, y, 0), C.gloss);
+    for (let k = 0; k < 8; k++) b.g.head.rbox(0.012, 0.056, 0.118, 0.005, 1, M(x1 + 0.043, y, -0.4725 + k * 0.135), C.white);
+    return;
+  }
+  const bars = [mid + (x1 - x0) * 0.3, mid - (x1 - x0) * 0.3];
+  const barY = Math.max(...bars.map((x) => b.ghTopY(x, 0))) + 0.075;
+  for (const x of bars) {
+    b.g.trim.rbox(0.07, 0.026, half * 2 + 0.06, 0.011, 2, M(x, barY, 0), C.chromeDark);
+    for (const z of [-half + 0.04, half - 0.04]) {
+      const foot = b.ghTopY(x, z);
+      b.g.dark.rbox(0.1, barY - foot + 0.02, 0.05, 0.01, 1, M(x, (barY + foot) / 2 - 0.008, z), C.satin);
+    }
+  }
+  if (style === 'box') {
+    const len = Math.min(1.75, (x1 - x0) * 1.05);
+    b.g.dark.rbox(len, 0.17, 0.74, 0.07, 4, M(mid, barY + 0.1, 0.08), C.satin);
+    b.g.dark.rbox(len * 0.93, 0.16, 0.68, 0.075, 4, M(mid - 0.02, barY + 0.185, 0.08), C.gloss);
+    b.g.trim.box(len * 0.86, 0.007, 0.745, M(mid, barY + 0.135, 0.08), C.chromeDark);
+  }
+}
+
+/** The player's car. Every body shares the same buckets, so one set of materials paints them all. */
+export function buildPlayerGeo(o: PlayerGeoOptions): VehicleGeo {
+  let b: CarBuilder;
+  if (o.body === 'crossover') {
+    b = new CarBuilder(HERO);
+    b.buildBody();
+    b.buildArches();
+    b.buildTub();
+    b.buildGreenhouse();
+    dressHero(b);
+  } else {
+    b = buildVariant(PLAYER_VARIANT[o.body], true);
+  }
+  const w = b.spec.wheel;
+  buildWheel(b.g.tire, b.g.rim, { r: w.r, w: w.w, lod: 1, kind: 'car', caliper: b.g.caliper, caliperCol: C.white, style: o.rims });
+  const [yf, yr] = b.plateY;
+  const pf = b.wallPt(b.out.S, yf, 0.02), pr = b.wallPt(0, yr, 0.02);
   b.g.trim.box(0.02, 0.19, 0.54, M(pf[0] - 0.012, pf[1], 0), C.gloss);
   b.g.trim.box(0.02, 0.19, 0.54, M(pr[0] + 0.012, pr[1], 0), C.gloss);
-  return finish(b, [{ x: pf[0], y: pf[1], z: 0, ry: 0 }, { x: pr[0], y: pr[1], z: 0, ry: Math.PI }]);
+  const plates = [{ x: pf[0], y: pf[1], z: 0, ry: 0 }, { x: pr[0], y: pr[1], z: 0, ry: Math.PI }];
+  // Measure the bare body: accessories must not lengthen the collision hull or lift the bonnet camera.
+  const bare = finish(b, plates);
+  addStripes(b, o.stripes);
+  addWing(b, o.body, o.wing);
+  addRack(b, o.rack);
+  return bare;
 }
 
 export const TRAFFIC_VARIANT_COUNT = 8;
@@ -2389,11 +2509,12 @@ export const TRAFFIC_VARIANT_INFO: { name: string; length: number; width: number
   { name: 'Pickup', length: 5.4, width: 2.0, height: 1.85 },
 ];
 
-export function buildVariantGeo(kind: number): VehicleGeo {
+/** Shell and trim of one traffic body, without wheels. `hero` tessellates it finely enough for the chase camera. */
+function buildVariant(kind: number, hero = false): CarBuilder {
   const k = ((Math.round(kind) % TRAFFIC_VARIANT_COUNT) + TRAFFIC_VARIANT_COUNT) % TRAFFIC_VARIANT_COUNT;
   let b: CarBuilder;
   const std = (sp: CarSpec): CarBuilder => {
-    const c = new CarBuilder(sp);
+    const c = new CarBuilder(hero ? { ...sp, lod: 1, greenhouse: sp.greenhouse && { ...sp.greenhouse, step: sp.greenhouse.step * 0.5 } } : sp);
     c.buildBody(); c.buildArches(); c.buildTub(); c.buildGreenhouse();
     return c;
   };
@@ -2460,6 +2581,11 @@ export function buildVariantGeo(kind: number): VehicleGeo {
       b.g.dark.rbox(0.18, 0.15, 1.94, 0.04, 1, M(-2.74, 0.52, 0), C.satin);
       break;
   }
+  return b;
+}
+
+export function buildVariantGeo(kind: number): VehicleGeo {
+  const b = buildVariant(kind);
   bakeWheels(b);
   return finish(b);
 }

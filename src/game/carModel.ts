@@ -1,28 +1,44 @@
 import * as THREE from 'three';
 import {
-  buildHeroGeo, buildVariantGeo, mergeBuckets,
+  buildPlayerGeo, buildVariantGeo, mergeBuckets,
   TRAFFIC_VARIANT_COUNT, TRAFFIC_VARIANT_INFO, type VehicleGeo,
 } from './vehicleGen';
+import type { BodyStyle, CarSettings, GlassTint, LampColor, PaintFinish, Stance } from '../settings';
 
 export { TRAFFIC_VARIANT_COUNT, TRAFFIC_VARIANT_INFO };
 
-export interface CarPaint {
-  name: string;
-  main: string;
-  light: string;
-  dark: string;
-  roof: string;
-  stripe: string;
-  stripeAlpha: number;
-}
+interface FinishSpec { metalness: number; roughness: number; clearcoat: number; clearcoatRoughness: number; flake: number; iridescence: number }
 
-export const CAR_PAINTS: CarPaint[] = [
-  { name: 'Sunset Coral', main: '#C53D27', light: '#E06046', dark: '#8C2014', roof: '#E3DACB', stripe: '#F6EFE3', stripeAlpha: 0.95 },
-  { name: 'Golden Mustard', main: '#C68B14', light: '#DFAF45', dark: '#895709', roof: '#22252A', stripe: '#F7EDDA', stripeAlpha: 0.94 },
-  { name: 'Harbour Teal', main: '#16615C', light: '#348D84', dark: '#0B3B39', roof: '#E5DCCB', stripe: '#F3EBDE', stripeAlpha: 0.92 },
-  { name: 'Atlas Cream', main: '#D9CEBB', light: '#EEE4D3', dark: '#A08E74', roof: '#28343B', stripe: '#C53D27', stripeAlpha: 0.94 },
-  { name: 'Midnight Blue', main: '#1B2942', light: '#364B70', dark: '#0D1627', roof: '#E2D9C9', stripe: '#CE8F1E', stripeAlpha: 0.95 },
-];
+const FINISHES: Record<PaintFinish, FinishSpec> = {
+  gloss: { metalness: 0.04, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.03, flake: 0, iridescence: 0 },
+  metallic: { metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, flake: 0.11, iridescence: 0 },
+  pearl: { metalness: 0.35, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, flake: 0.07, iridescence: 1 },
+  satin: { metalness: 0.4, roughness: 0.46, clearcoat: 0.3, clearcoatRoughness: 0.42, flake: 0.05, iridescence: 0 },
+  matte: { metalness: 0.08, roughness: 0.82, clearcoat: 0, clearcoatRoughness: 0.5, flake: 0, iridescence: 0 },
+  chrome: { metalness: 1, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.02, flake: 0, iridescence: 0 },
+};
+
+const GLASS: Record<GlassTint, string> = { privacy: '#0a0f13', smoke: '#1f262b', bronze: '#33200f', blue: '#0c2440', green: '#0f2c22' };
+
+export const LAMPS: Record<LampColor, { lens: string; glow: string; beam: string }> = {
+  warm: { lens: '#fff5dc', glow: '#ffe8b8', beam: '#ffe3ae' },
+  white: { lens: '#ffffff', glow: '#fff8ee', beam: '#fff6ea' },
+  ice: { lens: '#eaf4ff', glow: '#bcdcff', beam: '#cfe4ff' },
+  yellow: { lens: '#ffe98a', glow: '#ffd13a', beam: '#ffd75e' },
+};
+
+/** Collision half-length and bonnet-camera position (ahead of centre, height) of each body, in metres. */
+export const BODY_SPECS: Record<BodyStyle, { half: number; eyeX: number; eyeY: number }> = {
+  crossover: { half: 2.18, eyeX: 0.5, eyeY: 1.74 },
+  hatch: { half: 2.06, eyeX: 0.46, eyeY: 1.7 },
+  saloon: { half: 2.36, eyeX: 0.59, eyeY: 1.68 },
+  suv: { half: 2.41, eyeX: 0.59, eyeY: 1.98 },
+  pickup: { half: 2.72, eyeX: 1.09, eyeY: 2.08 },
+  van: { half: 2.71, eyeX: 1.34, eyeY: 2.14 },
+};
+
+/** Body height above its standard position over the wheels, in metres. */
+const STANCE: Record<Stance, number> = { low: -0.045, standard: 0, raised: 0.075 };
 
 export interface CarWheel {
   spin: THREE.Group;
@@ -32,6 +48,8 @@ export interface CarWheel {
 export interface BuiltCar {
   root: THREE.Group;
   chassis: THREE.Group;
+  /** Everything above the wheels: moves up and down with the chosen stance. */
+  shell: THREE.Group;
   wheels: CarWheel[];
   tailMat: THREE.MeshStandardMaterial;
   headMat: THREE.MeshStandardMaterial;
@@ -39,7 +57,15 @@ export interface BuiltCar {
   bodyMat: THREE.MeshPhysicalMaterial;
   stripeMat: THREE.MeshStandardMaterial;
   roofMat: THREE.MeshPhysicalMaterial;
+  glassMat: THREE.MeshPhysicalMaterial;
+  rimMat: THREE.MeshStandardMaterial;
+  caliperMat: THREE.MeshStandardMaterial;
+  plateMat: THREE.MeshBasicMaterial;
+  plateKey: string;
   shadow: THREE.Mesh;
+  glow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  length: number;
+  height: number;
   /** @internal instanced wheel meshes driven by animateCarModel. */
   wheelInst?: { tire: THREE.InstancedMesh; rim: THREE.InstancedMesh; caliper: THREE.InstancedMesh; radius: number };
 }
@@ -62,7 +88,7 @@ function makePlateTexture(text: string, accent: string): THREE.CanvasTexture {
   g.font = '800 62px "Space Grotesk", system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(text.slice(0, 7), 214, 68);
+  g.fillText(text, 214, 68, 300);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -153,29 +179,101 @@ function placeWheels(car: BuiltCar): void {
   inst.caliper.instanceMatrix.needsUpdate = true;
 }
 
+/** Soft rounded pool of light for the underglow. */
+function makeGlowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(128, 64);
+  for (let j = 0; j < 64; j++) for (let i = 0; i < 128; i++) {
+    const x = Math.abs((i + 0.5) / 64 - 1), y = Math.abs((j + 0.5) / 32 - 1);
+    // Bright along the sills, fading out past the bodywork.
+    const dx = Math.max(0, x - 0.6) / 0.4, dy = Math.max(0, y - 0.45) / 0.55;
+    const v = Math.max(0, 1 - Math.hypot(dx, dy)) ** 1.8;
+    const k = (j * 128 + i) * 4;
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = 255 * v; img.data[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
+}
+
+/** The parts of the configuration that change geometry. Anything else is applied to the existing model. */
+export function carShapeKey(s: CarSettings): string {
+  return [s.body, s.stripes, s.rims, s.wing, s.rack].join('|');
+}
+
+/** Apply colours, finish, plate, lamps and stance to a built car. Cheap enough to call on every slider step. */
+export function applyCarLook(car: BuiltCar, s: CarSettings): void {
+  const f = FINISHES[s.finish];
+  const b = car.bodyMat;
+  b.color.set(s.paint);
+  b.metalness = f.metalness; b.roughness = f.roughness;
+  b.clearcoat = f.clearcoat; b.clearcoatRoughness = f.clearcoatRoughness;
+  b.normalScale.setScalar(f.flake);
+  b.iridescence = f.iridescence;
+  const r = car.roofMat;
+  r.color.set(s.roof);
+  const soft = s.finish === 'matte' || s.finish === 'satin';
+  r.metalness = soft ? f.metalness : 0.24; r.roughness = soft ? f.roughness : 0.36;
+  r.clearcoat = soft ? f.clearcoat : 0.85; r.clearcoatRoughness = soft ? f.clearcoatRoughness : 0.06;
+  car.stripeMat.color.set(s.stripe);
+  car.glassMat.color.set(GLASS[s.glass]);
+  car.rimMat.color.set(s.rimColor);
+  car.caliperMat.color.set(s.caliper);
+  const lamp = LAMPS[s.lamps];
+  car.headMat.color.set(lamp.lens); car.headMat.emissive.set(lamp.glow);
+  car.headLight?.color.set(lamp.beam);
+  car.glow.visible = s.glow !== '';
+  if (s.glow) car.glow.material.color.set(s.glow);
+  car.shell.position.y = STANCE[s.stance];
+  const plateKey = `${s.plate}|${s.paint}`;
+  if (plateKey !== car.plateKey) {
+    car.plateKey = plateKey;
+    car.plateMat.map?.dispose();
+    car.plateMat.map = makePlateTexture(s.plate, s.paint);
+  }
+}
+
+export function disposeCarModel(car: BuiltCar): void {
+  car.root.removeFromParent();
+  const mats = new Set<THREE.Material>();
+  car.root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.dispose();
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+    mats.add(o.material as THREE.Material);
+  });
+  for (const m of mats) {
+    // The flake map is shared by every car; the baked maps belong to this one.
+    for (const t of (m.userData.ownTextures as THREE.Texture[] | undefined) ?? []) t.dispose();
+    m.dispose();
+  }
+  car.plateMat.map?.dispose();
+  car.headLight?.dispose();
+}
+
 /**
- * The hero car: a compact crossover hatchback generated from a parametric spec — real cut wheel arches,
- * separate bumpers and sills, a glazed greenhouse with pillars and a visible cabin, detailed lamps and
- * multi-spoke alloys. Forward is +X, up is +Y, right is +Z.
+ * The player's car, generated from a parametric spec — real cut wheel arches, separate bumpers and sills, a glazed
+ * greenhouse with pillars, detailed lamps and alloys. Forward is +X, up is +Y, right is +Z.
  */
-export function buildCarModel(paintIdx: number, opts: { plateText?: string; headlights?: boolean } = {}): BuiltCar {
-  const p = CAR_PAINTS[((paintIdx % CAR_PAINTS.length) + CAR_PAINTS.length) % CAR_PAINTS.length];
+export function buildCarModel(settings: CarSettings, opts: { headlights?: boolean } = {}): BuiltCar {
   const root = new THREE.Group();
   root.name = 'worlddrive-car';
   const chassis = new THREE.Group();
   root.add(chassis);
+  const shell = new THREE.Group();
+  chassis.add(shell);
 
-  const geo: VehicleGeo = buildHeroGeo();
+  const geo: VehicleGeo = buildPlayerGeo(settings);
   const g = geo.g;
   if (!flakeTex) flakeTex = makeFlakeTexture();
 
   const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: p.main, metalness: 0.5, roughness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.03,
-    envMapIntensity: 1.4, ior: 1.5,
+    envMapIntensity: 1.4, ior: 1.5, iridescenceIOR: 1.7, iridescenceThicknessMaximum: 420,
     normalMap: flakeTex, normalScale: new THREE.Vector2(0.11, 0.11),
   });
   const roofMat = new THREE.MeshPhysicalMaterial({
-    color: p.roof, metalness: 0.24, roughness: 0.36, clearcoat: 0.85, clearcoatRoughness: 0.06, envMapIntensity: 1.0,
+    envMapIntensity: 1.0,
   });
   const glassMat = new THREE.MeshPhysicalMaterial({
     // Privacy glass: opaque and depth-writing, so screen-space reflections never march through the cabin behind it.
@@ -191,7 +289,7 @@ export function buildCarModel(paintIdx: number, opts: { plateText?: string; head
     color: '#6e0d10', emissive: '#ff2f24', emissiveIntensity: 1.4, roughness: 0.25, metalness: 0.1,
   });
   const stripeMat = new THREE.MeshStandardMaterial({
-    color: p.stripe, roughness: 0.32, metalness: 0.25, transparent: p.stripeAlpha < 1, opacity: p.stripeAlpha,
+    roughness: 0.32, metalness: 0.25, transparent: true, opacity: 0.95,
   });
   const tireMat = new THREE.MeshStandardMaterial({ color: '#0d0f11', roughness: 0.9, metalness: 0.02 });
   const rimMat = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, metalness: 0.9, roughness: 0.27, envMapIntensity: 1.2 });
@@ -202,7 +300,7 @@ export function buildCarModel(paintIdx: number, opts: { plateText?: string; head
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
     mesh.renderOrder = order;
-    chassis.add(mesh);
+    shell.add(mesh);
     return mesh;
   };
   add(g.body.build({ uv: true }), bodyMat);
@@ -211,11 +309,11 @@ export function buildCarModel(paintIdx: number, opts: { plateText?: string; head
   add(mergeBuckets(g, ['dark', 'interior']).build({ color: true }), darkMat);
   add(mergeBuckets(g, ['head', 'sign']).build(), headMat, false, false);
   add(g.tail.build(), tailMat, false, false);
-  add(g.stripe.build(), stripeMat, false, false, 1);
+  if (g.stripe.p.length) add(g.stripe.build(), stripeMat, false, false, 1);
   add(g.glass.build(), glassMat, true, false, 3);
 
   /* ------------------------------- Plates ------------------------------- */
-  const plateMat = new THREE.MeshBasicMaterial({ map: makePlateTexture(opts.plateText || 'WD 3D', p.main), toneMapped: false });
+  const plateMat = new THREE.MeshBasicMaterial({ map: makePlateTexture(settings.plate, settings.paint), toneMapped: false });
   {
     const pos: number[] = [], uv: number[] = [], idx: number[] = [], nor: number[] = [];
     for (const pl of geo.plates) {
@@ -270,17 +368,36 @@ export function buildCarModel(paintIdx: number, opts: { plateText?: string; head
   shadow.renderOrder = 2;
   root.add(shadow);
 
+  /* ------------------------------- Underglow ------------------------------- */
+  const glowTex = makeGlowTexture();
+  const glow = new THREE.Mesh(
+    new THREE.PlaneGeometry(geo.length + 1.9, geo.width + 1.9).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      map: glowTex, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false,
+      // Additive light that leaves the frame's alpha alone: the renderer keeps reflectivity in it.
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    }),
+  );
+  glow.material.userData.ownTextures = [glowTex];
+  glow.position.y = 0.022;
+  glow.renderOrder = 3;
+  root.add(glow);
+
   /* ------------------------------- Headlights ------------------------------- */
   let headLight: THREE.SpotLight | null = null;
   if (opts.headlights) {
     headLight = new THREE.SpotLight(0xffe6b5, 0, 68, 0.56, 0.68, 1.22);
-    headLight.position.set(2.0, 0.72, 0);
+    headLight.position.set(geo.length / 2 - 0.18, 0.72, 0);
     headLight.target.position.set(28, -0.5, 0);
     root.add(headLight);
     root.add(headLight.target);
   }
 
-  const car: BuiltCar = { root, chassis, wheels, tailMat, headMat, headLight, bodyMat, stripeMat, roofMat, shadow, wheelInst };
+  const car: BuiltCar = {
+    root, chassis, shell, wheels, tailMat, headMat, headLight, bodyMat, stripeMat, roofMat, glassMat, rimMat, caliperMat, plateMat,
+    plateKey: `${settings.plate}|${settings.paint}`, shadow, glow, length: geo.length, height: geo.height, wheelInst,
+  };
+  applyCarLook(car, settings);
   placeWheels(car);
   return car;
 }

@@ -16,8 +16,12 @@
  * That is 30 persistent nodes. Rain (5), the city bed (6), cobbles / gravel (2 each) and the rev limiter (2) are
  * created the first time they are needed; one-shots are short-lived voices.
  *
- * `world` carries everything that belongs to the scene (faded out while paused); UI stings go straight to `master`.
+ * Each mixer channel (engine, road, weather, city, effects) is a `dry` gain into `world` plus a `wet` gain into the space,
+ * so a channel turned to zero is silent in the reverb too. `world` carries everything that belongs to the scene (faded
+ * out while paused); UI stings go through their own gain straight to `master`.
  */
+
+import type { EngineVoice, HornStyle, MixChannel, SoundSettings } from '../settings';
 
 export type SurfaceKind = 'asphalt' | 'cobble' | 'gravel';
 export type HornKind = 'car' | 'truck' | 'bus';
@@ -95,6 +99,41 @@ const VOICE = { a0: 0.35, a1: 0.65, b0: 0.32, b1: 0.05, c0: 0.1, c1: 0.24, cCold
 const ENGINE_NOISE = { idle: 0.6, rpm: 0.035, load: 0.42, cold: 0.05, f0: 600, f1: 800 };
 const ENGINE_LEVEL = { gain: 0.3, base: 0.4, rpm: 0.13, load: 0.6 };
 
+/**
+ * Engine character. The drivetrain is simulated once, on the hot hatch's 0-7000 rpm scale; `revs` stretches that to the
+ * real engine, so gear changes land in the same places whatever is under the bonnet.
+ */
+interface VoiceSpec {
+  /** Crank angle of each firing in the 720° cycle. */
+  firing: number[];
+  revs: number;
+  /** Cylinder-to-cylinder unevenness: strength and timing (degrees). This is the burble. */
+  uneven: number;
+  jitter: number;
+  /** Exhaust pulse decay in crank degrees (shorter = brighter). */
+  decay: number;
+  half: number;
+  body: [number, number];
+  mid: [number, number];
+  hi: [number, number];
+  bright: number;
+  noise: number;
+  /** Matches loudness under full throttle to the hot hatch (measured); the electric motor stays about 2 dB quieter. */
+  level: number;
+  electric?: boolean;
+}
+const every = (n: number) => Array.from({ length: n }, (_, i) => (720 / n) * i);
+const VOICES: Record<EngineVoice, VoiceSpec> = {
+  hatch: { firing: every(4), revs: 1, uneven: 0.07, jitter: 2, decay: 22, half: 1, body: [98, 6], mid: [310, 5], hi: [1250, 4], bright: 1, noise: 1, level: 1 },
+  v6: { firing: every(6), revs: 0.98, uneven: 0.1, jitter: 3, decay: 20, half: 0.8, body: [120, 5], mid: [420, 6], hi: [1500, 4], bright: 1.05, noise: 0.9, level: 0.88 },
+  // A cross-plane V8: evenly spaced firings, but each bank hears them unevenly, hence the strong half orders.
+  v8: { firing: every(8), revs: 0.84, uneven: 0.42, jitter: 13, decay: 30, half: 1.7, body: [74, 9], mid: [220, 6], hi: [900, 3], bright: 0.82, noise: 0.8, level: 0.78 },
+  v10: { firing: every(10), revs: 1.22, uneven: 0.08, jitter: 3, decay: 12, half: 0.6, body: [150, 3], mid: [620, 6], hi: [2100, 7], bright: 1.5, noise: 1, level: 0.77 },
+  // Two cylinders and a cooling fan: a loping, uneven putter.
+  twin: { firing: [0, 372], revs: 0.68, uneven: 0.16, jitter: 9, decay: 34, half: 1.5, body: [130, 7], mid: [380, 7], hi: [1100, 2], bright: 0.8, noise: 1.7, level: 1.05 },
+  electric: { firing: every(4), revs: 1, uneven: 0, jitter: 0, decay: 22, half: 0, body: [200, 0], mid: [700, 2], hi: [2400, 3], bright: 1.4, noise: 0.35, level: 1.7, electric: true },
+};
+
 /* ------------------------------- Mix levels ------------------------------- */
 
 const MASTER = 0.9;
@@ -138,15 +177,15 @@ function bandpass(x: Float32Array, f: number, q: number, sr: number): Float32Arr
   return y;
 }
 
-/** One engine cycle (720° of crank) as a sum of four exhaust pulses, optionally with valvetrain ticks. */
-function engineCycle(p: { rise: number; decay: number; ampVar: number; jitter: number; tick: number; seed: number }): Float32Array {
+/** One engine cycle (720° of crank) as a sum of exhaust pulses, one per firing, optionally with valvetrain ticks. */
+function engineCycle(p: { rise: number; decay: number; ampVar: number; jitter: number; tick: number; seed: number }, firing: number[] = every(4)): Float32Array {
   const N = 1024;
   const x = new Float32Array(N);
   const pulse = (deg: number) => (deg < 0 ? 0 : (1 - Math.exp(-deg / p.rise)) * Math.exp(-deg / p.decay));
-  for (let c = 0; c < 4; c++) {
+  for (let c = 0; c < firing.length; c++) {
     // cylinder-to-cylinder differences in strength and timing are what create the half orders
     const a = 1 + p.ampVar * (hash(c * 3.1 + p.seed) * 2 - 1);
-    const off = 180 * c + p.jitter * (hash(c * 7.7 + 2.3) * 2 - 1);
+    const off = firing[c] + p.jitter * (hash(c * 7.7 + 2.3) * 2 - 1);
     for (let i = 0; i < N; i++) {
       const deg = (i * 720) / N - off;
       x[i] += a * (pulse(deg) + pulse(deg + 720));
@@ -265,6 +304,13 @@ export class AudioEngine {
   // master chain
   private master: GainNode | null = null;
   private world: GainNode | null = null;
+  private ui: GainNode | null = null;
+  private bus: Record<Exclude<MixChannel, 'ui'>, { dry: GainNode; wet: GainNode }> | null = null;
+  private volume = 1;
+  private mix: Record<MixChannel, number> = { engine: 1, road: 1, weather: 1, city: 1, effects: 1, ui: 1 };
+  private voiceName: EngineVoice = 'hatch';
+  private voice: VoiceSpec = VOICES.hatch;
+  private popRate = 1;
   private comp: DynamicsCompressorNode | null = null;
   private clip: WaveShaperNode | null = null;
   private space: ConvolverNode | null = null;
@@ -358,6 +404,7 @@ export class AudioEngine {
   private amb: Required<AmbienceState> = { city: 0, rain: 0, wind: 0, night: false, indoor: false };
   private nextThunder = Infinity;
   private nextHorn = Infinity;
+  private hornUntil = 0;
 
   // bookkeeping
   private nodes = 0;
@@ -411,8 +458,56 @@ export class AudioEngine {
 
   setMuted(m: boolean) {
     this.muted = m;
-    if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(m ? 0 : MASTER / compressorMakeup(COMP.threshold, COMP.knee, COMP.ratio), this.ctx.currentTime, 0.03);
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.masterGain(), this.ctx.currentTime, 0.03);
+  }
+
+  private masterGain(): number {
+    // Squared, so the slider moves loudness about evenly.
+    return this.muted ? 0 : (this.volume * this.volume * MASTER) / compressorMakeup(COMP.threshold, COMP.knee, COMP.ratio);
+  }
+
+  /** Volumes, engine and exhaust from the player's settings. Safe before unlock(); the values are remembered. */
+  configure(s: SoundSettings) {
+    this.volume = clamp(s.master, 0, 1);
+    this.mix = { ...s.mix };
+    this.popRate = s.pops === 'off' ? 0 : s.pops === 'wild' ? 3.5 : 1;
+    if (this.ctx && this.master && this.bus && this.ui) {
+      const t = this.ctx.currentTime;
+      this.master.gain.setTargetAtTime(this.masterGain(), t, 0.03);
+      this.ui.gain.setTargetAtTime(this.mix.ui, t, 0.03);
+      for (const k of Object.keys(this.bus) as Exclude<MixChannel, 'ui'>[]) {
+        this.bus[k].dry.gain.setTargetAtTime(this.mix[k], t, 0.03);
+        this.bus[k].wet.gain.setTargetAtTime(this.mix[k], t, 0.03);
+      }
+    }
+    if (s.voice !== this.voiceName) {
+      this.voiceName = s.voice;
+      this.voice = VOICES[s.voice];
+      this.applyVoice();
+    }
+  }
+
+  private applyVoice() {
+    const ctx = this.ctx, v = this.voice;
+    if (!ctx || !this.oscA || !this.oscB || !this.oscC) return;
+    if (v.electric) {
+      // Inverter and gear whine: a few clean partials, with the third oscillator a fifth above.
+      const whine = harmonicWave(ctx, 8, (k) => [0, 1, 0.3, 0.16, 0.05, 0.08, 0, 0.03, 0.02][k]);
+      this.oscA.setPeriodicWave(whine);
+      this.oscB.setPeriodicWave(whine);
+      this.oscC.setPeriodicWave(whine);
+    } else {
+      const n = v.firing.length;
+      this.oscA.setPeriodicWave(waveFromCycle(ctx, engineCycle({ ...POWER_PULSE, decay: v.decay, ampVar: v.uneven, jitter: v.jitter }, v.firing), 160));
+      this.oscB.setPeriodicWave(waveFromCycle(ctx, engineCycle({ ...OVERRUN_PULSE, decay: v.decay * 1.9, ampVar: Math.max(0.2, v.uneven), jitter: Math.max(6.5, v.jitter) }, v.firing), 160));
+      // Half orders (0.5, 1, 1.5, 2.5, 3, 3.5 …): everything that is not a multiple of the firing frequency, with scrambled
+      // phases. In a four-cylinder the 2.5 and 3.5 orders stand out; the three lowest are kept weak.
+      this.oscC.setPeriodicWave(harmonicWave(ctx, 44, (k) => (k % n === 0 ? 0 : ((k % 2 ? 1 : 0.55) / Math.pow(k, 0.85)) * (k <= 3 ? HALF_ORDER_LOW[k - 1] : 1)), (k) => TAU * hash(k * 2.7)));
+    }
+    const t = ctx.currentTime;
+    for (const [node, [f0, db]] of [[this.body, v.body], [this.mid, v.mid], [this.hi, v.hi]] as const) {
+      node?.frequency.setTargetAtTime(f0, t, 0.02);
+      node?.gain.setTargetAtTime(db, t, 0.02);
     }
   }
 
@@ -424,24 +519,9 @@ export class AudioEngine {
     }
   }
 
-  /**
-   * Weather ambience on the game's scale: 0.15 clear, 0.8 drizzle, 0.9 snow, 1.8 rain, 2.4 thunderstorm.
-   * May be called before unlock() and at any time afterwards; the value is remembered.
-   */
-  setWeather(intensity: number) {
-    const k = clamp(Number.isFinite(intensity) ? intensity : 0, 0, 3);
-    if (k < 0.5) {
-      this.wx.rain = 0;
-      this.wx.wind = 0.1;
-    } else if (k < 1.2) {
-      // drizzle / snow: a few drops (none for snow), a light breeze
-      this.wx.rain = k > 0.85 && k < 0.95 ? 0 : lerp(0.12, 0.3, (k - 0.5) / 0.7);
-      this.wx.wind = 0.3;
-    } else {
-      this.wx.rain = lerp(0.3, 1, (k - 1.2) / 1.3);
-      this.wx.wind = lerp(0.4, 0.85, (k - 1.2) / 1.3);
-    }
-    this.wx.thunder = k >= 2.1;
+  /** Weather ambience: rain and wind 0..1. May be called before unlock() and at any time afterwards; it is remembered. */
+  setWeather(w: { rain: number; wind: number; thunder: boolean }) {
+    this.wx = { rain: clamp(w.rain, 0, 1), wind: clamp(w.wind, 0, 1), thunder: w.thunder };
     this.applyAmbience();
   }
 
@@ -586,8 +666,8 @@ export class AudioEngine {
         out.connect(p);
         tail = p;
       }
-      tail.connect(this.world);
-      tail.connect(this.space!);
+      tail.connect(this.bus!.city.dry);
+      tail.connect(this.bus!.city.wet);
       const end = t + dur + 0.05;
       src.start(t, Math.random() * 2);
       src.stop(end);
@@ -627,7 +707,7 @@ export class AudioEngine {
       const wet = ctx.createGain();
       wet.gain.value = 1 + 3 * (1 - air); // the further away, the more reverberant
       lp.connect(env);
-      env.connect(wet).connect(this.space);
+      env.connect(wet).connect(this.bus!.city.wet);
       let tail: AudioNode = env;
       if (pan && typeof ctx.createStereoPanner === 'function') {
         const p = ctx.createStereoPanner();
@@ -635,7 +715,7 @@ export class AudioEngine {
         env.connect(p);
         tail = p;
       }
-      tail.connect(this.world);
+      tail.connect(this.bus!.city.dry);
       const end = t + dur + 0.1;
       for (const f of spec.f) {
         const o = ctx.createOscillator();
@@ -647,6 +727,57 @@ export class AudioEngine {
       }
       this.voices++;
       setTimeout(() => this.voices--, (dur + 0.2) * 1000);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** The player's own horn: close, dry and one press long. */
+  playerHorn(style: HornStyle) {
+    const t = this.worldNow();
+    if (t == null || !this.ctx || !this.bus || t < this.hornUntil) return;
+    // [frequencies, start, length] of each blast
+    const HORNS: Record<HornStyle, { notes: [number[], number, number][]; lp: number; level: number }> = {
+      classic: { notes: [[[418, 526], 0, 0.42]], lp: 5200, level: 0.2 },
+      compact: { notes: [[[620, 655], 0, 0.13], [[620, 655], 0.2, 0.2]], lp: 6500, level: 0.15 },
+      deep: { notes: [[[156, 196, 233], 0, 0.95]], lp: 3200, level: 0.24 },
+      air: { notes: [[[311, 370, 466, 554], 0, 0.8]], lp: 4200, level: 0.2 },
+      // Postcard bugle: a rising triad and a held top note.
+      melody: { notes: [[[392, 494], 0, 0.11], [[494, 587], 0.14, 0.11], [[587, 740], 0.28, 0.11], [[784, 988], 0.42, 0.42]], lp: 4600, level: 0.16 },
+    };
+    const h = HORNS[style];
+    try {
+      const ctx = this.ctx;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = h.lp;
+      const env = ctx.createGain();
+      env.gain.value = 0;
+      lp.connect(env);
+      env.connect(this.bus.effects.dry);
+      env.connect(this.bus.effects.wet);
+      let last = 0;
+      for (const [freqs, at, len] of h.notes) {
+        const t0 = t + 0.005 + at;
+        env.gain.setValueAtTime(0, t0);
+        env.gain.linearRampToValueAtTime(h.level, t0 + 0.012);
+        env.gain.setValueAtTime(h.level, t0 + len - 0.03);
+        env.gain.linearRampToValueAtTime(0, t0 + len);
+        for (const f of freqs) {
+          const o = ctx.createOscillator();
+          o.setPeriodicWave(this.hornWave!);
+          // The diaphragm sags slightly in pitch as it settles.
+          o.frequency.setValueAtTime(f * 1.012, t0);
+          o.frequency.linearRampToValueAtTime(f, t0 + 0.05);
+          o.connect(lp);
+          o.start(t0);
+          o.stop(t0 + len + 0.02);
+        }
+        last = Math.max(last, at + len);
+      }
+      this.hornUntil = t + last;
+      this.voices++;
+      setTimeout(() => { this.voices--; env.disconnect(); }, (last + 0.3) * 1000);
     } catch {
       /* ignore */
     }
@@ -666,7 +797,7 @@ export class AudioEngine {
       out.gain.setValueAtTime(0.13, t + dur * 0.55);
       out.gain.exponentialRampToValueAtTime(0.0008, t + dur);
       out.gain.linearRampToValueAtTime(0, t + dur + 0.03);
-      out.connect(this.world);
+      out.connect(this.bus!.city.dry);
       const o = ctx.createOscillator();
       o.type = 'sawtooth';
       o.frequency.setValueAtTime(f0 * 0.9, t);
@@ -712,7 +843,7 @@ export class AudioEngine {
     if (t == null || !this.ctx || !this.world) return;
     const k = Number.isFinite(intensity) ? clamp(intensity, 0.1, 1) : 0.6;
     const dur = 0.22 + 0.3 * k;
-    this.burst(this.world, t, dur, 0.55 * k, 'bandpass', 1050 + 200 * k, 820, 9, 0.012);
+    this.burst(this.bus!.road.dry, t, dur, 0.55 * k, 'bandpass', 1050 + 200 * k, 820, 9, 0.012);
   }
 
   /* ------------------------------- UI stings (always audible, even when paused) ------------------------------- */
@@ -720,22 +851,22 @@ export class AudioEngine {
   click() {
     const t = this.now();
     if (t == null) return;
-    this.tone(this.master!, t, 520, 700, 0.05, 0.04, 'triangle', 0.015);
+    this.tone(this.ui!, t, 520, 700, 0.05, 0.04, 'triangle', 0.015);
   }
   select() {
     const t = this.now();
     if (t == null) return;
-    this.tone(this.master!, t, 420, 630, 0.08, 0.045, 'sine', 0.015);
+    this.tone(this.ui!, t, 420, 630, 0.08, 0.045, 'sine', 0.015);
   }
   beep(high = false) {
     const t = this.now();
     if (t == null) return;
-    this.tone(this.master!, t, high ? 880 : 440, high ? 880 : 440, high ? 0.28 : 0.14, 0.075, 'triangle', 0.015);
+    this.tone(this.ui!, t, high ? 880 : 440, high ? 880 : 440, high ? 0.28 : 0.14, 0.075, 'triangle', 0.015);
   }
   chime() {
     const t = this.now();
     if (t == null) return;
-    const m = this.master!;
+    const m = this.ui!;
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, i) => {
       this.tone(m, t + i * 0.085, f, f, 0.45, 0.075, 'sine', 0.015);
@@ -745,7 +876,7 @@ export class AudioEngine {
   fanfare() {
     const t = this.now();
     if (t == null) return;
-    const m = this.master!;
+    const m = this.ui!;
     const seq: [number, number][] = [[523.25, 0], [659.25, 0.12], [783.99, 0.24], [1046.5, 0.36], [783.99, 0.54], [1046.5, 0.66], [1318.5, 0.8]];
     for (const [f, off] of seq) {
       this.tone(m, t + off, f, f, 0.55, 0.08, 'triangle', 0.015);
@@ -755,7 +886,7 @@ export class AudioEngine {
   stamp() {
     const t = this.now();
     if (t == null) return;
-    const m = this.master!;
+    const m = this.ui!;
     this.burst(m, t, 0.09, 0.5, 'lowpass', 260, 260, 0.8, 0.002);
     this.tone(m, t, 140, 70, 0.16, 0.14, 'sine', 0.003);
   }
@@ -782,11 +913,11 @@ export class AudioEngine {
       g.gain.linearRampToValueAtTime(0.42, t + 0.13);
       g.gain.exponentialRampToValueAtTime(0.0005, t + 0.52);
       g.gain.linearRampToValueAtTime(0, t + 0.55);
-      src.connect(f).connect(g).connect(this.world);
+      src.connect(f).connect(g).connect(this.bus!.effects.dry);
       src.start(t, Math.random() * 2);
       src.stop(t + 0.6);
       // the passing car's engine note, pitch dropping through the pass
-      this.tone(this.world, t + 0.02, 168, 118, 0.46, 0.09, 'triangle', 0.1);
+      this.tone(this.bus!.effects.dry, t + 0.02, 168, 118, 0.46, 0.09, 'triangle', 0.1);
       this.voices++;
       src.onended = () => this.voices--;
     } catch {
@@ -806,7 +937,7 @@ export class AudioEngine {
     this.lastCrash = t;
     const k = Number.isFinite(intensity) ? clamp(intensity, 0.2, 1.3) : 1;
     const a = Math.pow(k, 1.6); // loudness grows faster than the impact speed: a 2.5 m/s bump is a tap, 14 m/s is a crash
-    const w = this.world;
+    const w = this.bus!.effects.dry;
     try {
       if (gap < 0.4 && k < 0.5) {
         // repeated light contact: metal scrape rather than a full impact
@@ -840,7 +971,7 @@ export class AudioEngine {
   splash() {
     const t = this.worldNow();
     if (t == null || !this.ctx || !this.world) return;
-    const w = this.world;
+    const w = this.bus!.effects.dry;
     try {
       this.burst(w, t, 0.7, 0.65, 'lowpass', 1100, 300, 0.7, 0.01); // body of water
       this.burst(w, t + 0.04, 0.95, 0.45, 'bandpass', 2600, 1600, 0.6, 0.05); // spray
@@ -908,8 +1039,7 @@ export class AudioEngine {
     const sr = ctx.sampleRate;
 
     /* ---------- master: mute gain → compressor → soft clip ---------- */
-    const makeup = compressorMakeup(COMP.threshold, COMP.knee, COMP.ratio);
-    this.master = this.gain(this.muted ? 0 : MASTER / makeup);
+    this.master = this.gain(this.masterGain());
     this.comp = this.pin(ctx.createDynamicsCompressor());
     this.comp.threshold.value = COMP.threshold;
     this.comp.knee.value = COMP.knee;
@@ -921,6 +1051,8 @@ export class AudioEngine {
     this.master.connect(this.comp).connect(this.clip).connect(ctx.destination);
     this.world = this.gain(1);
     this.world.connect(this.master);
+    this.ui = this.gain(this.mix.ui);
+    this.ui.connect(this.master);
 
     /* ---------- generated buffers ---------- */
     this.white = this.makeBuffer(2.7, 2, sr, (x) => {
@@ -973,25 +1105,25 @@ export class AudioEngine {
     this.space.normalize = false;
     this.space.buffer = this.makeImpulse();
     this.space.connect(this.world);
+    const channel = (k: MixChannel) => {
+      const dry = this.gain(this.mix[k]), wet = this.gain(this.mix[k]);
+      dry.connect(this.world!);
+      wet.connect(this.space!);
+      return { dry, wet };
+    };
+    this.bus = { engine: channel('engine'), road: channel('road'), weather: channel('weather'), city: channel('city'), effects: channel('effects') };
 
     /* ---------- engine ---------- */
     this.hornWave = harmonicWave(ctx, 24, (k) => 1 / Math.pow(k, 0.55));
-    const wavePower = waveFromCycle(ctx, engineCycle(POWER_PULSE), 160);
-    const waveOverrun = waveFromCycle(ctx, engineCycle(OVERRUN_PULSE), 160);
-    // Half orders (0.5, 1, 1.5, 2.5, 3, 3.5 …): everything that is not a multiple of the firing frequency, with scrambled
-    // phases. In a four-cylinder the 2.5 and 3.5 orders stand out; the three lowest are kept weak.
-    const waveHalf = harmonicWave(ctx, 44, (k) => (k % 4 === 0 ? 0 : ((k % 2 ? 1 : 0.55) / Math.pow(k, 0.85)) * (k <= 3 ? HALF_ORDER_LOW[k - 1] : 1)), (k) => TAU * hash(k * 2.7));
-
-    const mkOsc = (wave: PeriodicWave, f: number) => {
+    const mkOsc = (f: number) => {
       const o = this.pin(ctx.createOscillator());
-      o.setPeriodicWave(wave);
       o.frequency.value = f;
       o.start();
       return o;
     };
-    this.oscA = mkOsc(wavePower, 6.5);
-    this.oscB = mkOsc(waveOverrun, 6.5);
-    this.oscC = mkOsc(waveHalf, 6.5);
+    this.oscA = mkOsc(6.5);
+    this.oscB = mkOsc(6.5);
+    this.oscC = mkOsc(6.5);
     this.gA = this.gain(0);
     this.gB = this.gain(0);
     this.gC = this.gain(0);
@@ -1012,21 +1144,22 @@ export class AudioEngine {
     this.oscC.connect(this.gC).connect(this.drive);
     this.drive.connect(this.shaper).connect(this.hp).connect(this.body).connect(this.mid).connect(this.hi).connect(this.lp).connect(this.engGain);
     this.noiseSrc.connect(this.engNoiseBP).connect(this.engNoiseG).connect(this.lp);
-    this.engGain.connect(this.world!);
-    this.engGain.connect(this.space);
+    this.engGain.connect(this.bus.engine.dry);
+    this.engGain.connect(this.bus.engine.wet);
+    this.applyVoice();
 
     /* ---------- road, wind, tyres ---------- */
     this.roadBP = this.biquad('bandpass', 320, 0.9);
     this.roadGain = this.gain(0);
-    this.noiseSrc.connect(this.roadBP).connect(this.roadGain).connect(this.world);
+    this.noiseSrc.connect(this.roadBP).connect(this.roadGain).connect(this.bus.road.dry);
     this.windBP = this.biquad('lowpass', 300, 0.6);
     this.windDepth = this.gain(0);
     this.windGain = this.gain(0);
-    this.noiseSrc.connect(this.windBP).connect(this.windGain).connect(this.world);
+    this.noiseSrc.connect(this.windBP).connect(this.windGain).connect(this.bus.road.dry);
     this.ctrlSrc.connect(this.windDepth).connect(this.windGain.gain); // gain = level * (1 + gust * ctrl)
     this.skidBP = this.biquad('bandpass', 900, 6);
     this.skidGain = this.gain(0);
-    this.noiseSrc.connect(this.skidBP).connect(this.skidGain).connect(this.world);
+    this.noiseSrc.connect(this.skidBP).connect(this.skidGain).connect(this.bus.road.dry);
   }
 
   private makeBuffer(seconds: number, channels: number, rate: number, fill: (x: Float32Array, ch: number) => void, seamless: boolean): AudioBuffer {
@@ -1241,11 +1374,11 @@ export class AudioEngine {
     if (kind === 'cobble' && !this.cobbleSrc) {
       this.cobbleSrc = this.loopSource(this.makeCobble());
       this.cobbleGain = this.gain(0);
-      this.cobbleSrc.connect(this.cobbleGain).connect(this.world);
+      this.cobbleSrc.connect(this.cobbleGain).connect(this.bus!.road.dry);
     } else if (kind === 'gravel' && !this.gravelSrc) {
       this.gravelSrc = this.loopSource(this.makeGravel());
       this.gravelGain = this.gain(0);
-      this.gravelSrc.connect(this.gravelGain).connect(this.world);
+      this.gravelSrc.connect(this.gravelGain).connect(this.bus!.road.dry);
     }
   }
 
@@ -1254,10 +1387,10 @@ export class AudioEngine {
     this.patterSrc = this.loopSource(this.makePatter());
     this.patterLP = this.biquad('lowpass', 6000, 0.5);
     this.patterGain = this.gain(0);
-    this.patterSrc.connect(this.patterLP).connect(this.patterGain).connect(this.world);
+    this.patterSrc.connect(this.patterLP).connect(this.patterGain).connect(this.bus!.weather.dry);
     this.washBP = this.biquad('bandpass', 1800, 0.5);
     this.washGain = this.gain(0);
-    this.noiseSrc.connect(this.washBP).connect(this.washGain).connect(this.world);
+    this.noiseSrc.connect(this.washBP).connect(this.washGain).connect(this.bus!.weather.dry);
   }
 
   private ensureCity() {
@@ -1265,12 +1398,12 @@ export class AudioEngine {
     this.humLP = this.biquad('lowpass', 130, 0.6);
     this.humGain = this.gain(0);
     this.humDepth = this.gain(0);
-    this.noiseSrc.connect(this.humLP).connect(this.humGain).connect(this.world);
+    this.noiseSrc.connect(this.humLP).connect(this.humGain).connect(this.bus!.city.dry);
     this.ctrlSrc.connect(this.humDepth).connect(this.humGain.gain);
     this.murmurBP = this.biquad('bandpass', 540, 0.8);
     this.murmurGain = this.gain(0);
     this.murmurDepth = this.gain(0);
-    this.noiseSrc.connect(this.murmurBP).connect(this.murmurGain).connect(this.world);
+    this.noiseSrc.connect(this.murmurBP).connect(this.murmurGain).connect(this.bus!.city.dry);
     this.ctrlSrc.connect(this.murmurDepth).connect(this.murmurGain.gain);
   }
 
@@ -1278,7 +1411,7 @@ export class AudioEngine {
     if (this.cricketSrc || !this.world) return;
     this.cricketSrc = this.loopSource(this.makeCrickets());
     this.cricketGain = this.gain(0);
-    this.cricketSrc.connect(this.cricketGain).connect(this.world);
+    this.cricketSrc.connect(this.cricketGain).connect(this.bus!.city.dry);
   }
 
   private ensureLimiter() {
@@ -1372,8 +1505,8 @@ export class AudioEngine {
       g.gain.exponentialRampToValueAtTime(peak * 0.002, t + dur);
       g.gain.linearRampToValueAtTime(0, t + dur + 0.1);
       src.connect(f).connect(g);
-      g.connect(this.world);
-      g.connect(this.space);
+      g.connect(this.bus!.weather.dry);
+      g.connect(this.bus!.weather.wet);
       src.start(t, Math.random() * 5);
       src.stop(t + dur + 0.15);
       this.voices++;
@@ -1487,7 +1620,7 @@ export class AudioEngine {
 
     // Exhaust pops on the overrun.
     if (this.load < 0.06 && this.rpm > 2400 && this.shiftT <= 0 && !this.limiter && this.startT <= 0 && this.world) {
-      if (Math.random() < (dt * (this.rpm - 2200)) / 1500) this.pop(t + Math.random() * 0.02);
+      if (!this.voice.electric && Math.random() < (this.popRate * dt * (this.rpm - 2200)) / 1500) this.pop(t + Math.random() * 0.02);
     }
   }
 
@@ -1498,22 +1631,42 @@ export class AudioEngine {
     const inside = this.interior;
 
     /* ---------- engine ---------- */
-    this.oscA?.frequency.setTargetAtTime(fc, t, 0.02);
-    this.oscB?.frequency.setTargetAtTime(fc * 1.0027, t, 0.02);
-    this.oscC?.frequency.setTargetAtTime(fc * 0.9981, t, 0.02);
-    this.gA?.gain.setTargetAtTime(VOICE.a0 + VOICE.a1 * L, t, 0.03);
-    this.gB?.gain.setTargetAtTime(VOICE.b0 * (1 - L) + VOICE.b1, t, 0.03);
-    this.gC?.gain.setTargetAtTime(VOICE.c0 + VOICE.c1 * (1 - L) * (1 - 0.5 * rn) + VOICE.cCold * (1 - this.temp), t, 0.04);
     const drive = DRIVE.base + DRIVE.rpm * rn + DRIVE.load * L * (0.4 + 0.6 * rn);
-    this.drive?.gain.setTargetAtTime(drive, t, 0.03);
-    const bright = (BRIGHT.base + BRIGHT.rpm * Math.pow(rn, 1.25) + BRIGHT.load * L * (0.3 + 0.7 * rn)) * (inside ? 0.5 : 1);
-    this.lp?.frequency.setTargetAtTime(bright, t, 0.04);
-    this.engNoiseBP?.frequency.setTargetAtTime(ENGINE_NOISE.f0 + ENGINE_NOISE.f1 * rn + 500 * (1 - this.temp), t, 0.05);
-    this.engNoiseG?.gain.setTargetAtTime(ENGINE_NOISE.idle + ENGINE_NOISE.rpm * rn + ENGINE_NOISE.load * L * Math.pow(rn, 1.2) + ENGINE_NOISE.cold * (1 - this.temp), t, 0.04);
-    const level = ENGINE_LEVEL.gain * this.engineScale * (ENGINE_LEVEL.base + ENGINE_LEVEL.rpm * rn + ENGINE_LEVEL.load * L * (0.45 + 0.55 * rn)) * (inside ? 1.1 : 1);
-    this.engGain?.gain.setTargetAtTime(level, t, 0.035);
+    const vo = this.voice;
+    if (vo.electric) {
+      // No gears and no idle: pitch follows the wheels, and lifting off swaps drive whine for softer regeneration.
+      const whine = 105 + v * 31;
+      const go = clamp(v / 5, 0, 1);
+      this.oscA?.frequency.setTargetAtTime(whine, t, 0.03);
+      this.oscB?.frequency.setTargetAtTime(whine * 0.5, t, 0.03);
+      this.oscC?.frequency.setTargetAtTime(whine * 1.498, t, 0.03);
+      this.gA?.gain.setTargetAtTime(0.35 + 0.45 * L, t, 0.05);
+      this.gB?.gain.setTargetAtTime(0.4 * (1 - 0.6 * go), t, 0.05);
+      this.gC?.gain.setTargetAtTime(0.1 + 0.16 * L, t, 0.05);
+      this.drive?.gain.setTargetAtTime(0.32, t, 0.03);
+      this.lp?.frequency.setTargetAtTime((2600 + 3400 * L) * (inside ? 0.6 : 1), t, 0.05);
+      this.engNoiseBP?.frequency.setTargetAtTime(700 + v * 45, t, 0.05);
+      this.engNoiseG?.gain.setTargetAtTime(vo.noise * (0.1 + 0.5 * go * L), t, 0.05);
+      const sv = clamp(v / V_REF, 0, 1);
+      this.engGain?.gain.setTargetAtTime(ENGINE_LEVEL.gain * this.engineScale * vo.level * (0.1 + go * (0.16 + 0.3 * L + 0.14 * sv)), t, 0.06);
+    } else {
+      const f0 = fc * vo.revs;
+      this.oscA?.frequency.setTargetAtTime(f0, t, 0.02);
+      this.oscB?.frequency.setTargetAtTime(f0 * 1.0027, t, 0.02);
+      this.oscC?.frequency.setTargetAtTime(f0 * 0.9981, t, 0.02);
+      this.gA?.gain.setTargetAtTime(VOICE.a0 + VOICE.a1 * L, t, 0.03);
+      this.gB?.gain.setTargetAtTime(VOICE.b0 * (1 - L) + VOICE.b1, t, 0.03);
+      this.gC?.gain.setTargetAtTime(vo.half * (VOICE.c0 + VOICE.c1 * (1 - L) * (1 - 0.5 * rn) + VOICE.cCold * (1 - this.temp)), t, 0.04);
+      this.drive?.gain.setTargetAtTime(drive, t, 0.03);
+      const bright = vo.bright * (BRIGHT.base + BRIGHT.rpm * Math.pow(rn, 1.25) + BRIGHT.load * L * (0.3 + 0.7 * rn)) * (inside ? 0.5 : 1);
+      this.lp?.frequency.setTargetAtTime(bright, t, 0.04);
+      this.engNoiseBP?.frequency.setTargetAtTime(ENGINE_NOISE.f0 + ENGINE_NOISE.f1 * rn + 500 * (1 - this.temp), t, 0.05);
+      this.engNoiseG?.gain.setTargetAtTime(vo.noise * (ENGINE_NOISE.idle + ENGINE_NOISE.rpm * rn + ENGINE_NOISE.load * L * Math.pow(rn, 1.2) + ENGINE_NOISE.cold * (1 - this.temp)), t, 0.04);
+      const level = ENGINE_LEVEL.gain * vo.level * this.engineScale * (ENGINE_LEVEL.base + ENGINE_LEVEL.rpm * rn + ENGINE_LEVEL.load * L * (0.45 + 0.55 * rn)) * (inside ? 1.1 : 1);
+      this.engGain?.gain.setTargetAtTime(level, t, 0.035);
+    }
 
-    if (this.limiter) {
+    if (this.limiter && !vo.electric) {
       this.ensureLimiter();
       this.limDepth?.gain.setTargetAtTime(-0.85 * drive, t, 0.004);
     } else {
@@ -1638,8 +1791,8 @@ export class AudioEngine {
     src.playbackRate.value = rate;
     const g = ctx.createGain();
     this.envelope(g.gain, t, peak, attack, dur);
-    src.connect(g).connect(this.world);
-    if (wet && this.space) g.connect(this.space);
+    src.connect(g).connect(this.bus!.effects.dry);
+    if (wet) g.connect(this.bus!.effects.wet);
     src.start(t);
     src.stop(t + Math.min(buffer.duration / rate, dur + 0.05) + 0.02);
     this.voices++;
@@ -1647,20 +1800,20 @@ export class AudioEngine {
   }
 
   private clunk(t: number, strength: number) {
-    if (!this.world) return;
-    this.burst(this.world, t + 0.02, 0.06, 0.09 * strength, 'lowpass', 420, 160, 0.9, 0.004);
-    this.tone(this.world, t + 0.02, 120, 62, 0.07, 0.06 * strength, 'sine', 0.004);
+    if (!this.world || this.voice.electric) return;
+    this.burst(this.bus!.engine.dry, t + 0.02, 0.06, 0.09 * strength, 'lowpass', 420, 160, 0.9, 0.004);
+    this.tone(this.bus!.engine.dry, t + 0.02, 120, 62, 0.07, 0.06 * strength, 'sine', 0.004);
   }
 
   private pop(t: number) {
     if (!this.world) return;
     const a = 0.5 + Math.random() * 0.5;
-    this.burst(this.world, t, 0.045 + Math.random() * 0.03, 0.3 * a, 'bandpass', 380 + Math.random() * 500, 170, 1.1, 0.002);
-    this.tone(this.world, t, 135, 58, 0.07, 0.12 * a, 'sine', 0.002);
+    this.burst(this.bus!.engine.dry, t, 0.045 + Math.random() * 0.03, 0.3 * a, 'bandpass', 380 + Math.random() * 500, 170, 1.1, 0.002);
+    this.tone(this.bus!.engine.dry, t, 135, 58, 0.07, 0.12 * a, 'sine', 0.002);
   }
 
   private starter(t: number) {
-    if (!this.ctx || !this.world) return;
+    if (!this.ctx || !this.world || this.voice.electric) return;
     const ctx = this.ctx;
     const dur = this.startDur;
     const end = t + dur + 0.06;
@@ -1683,12 +1836,12 @@ export class AudioEngine {
     const lg = ctx.createGain();
     lg.gain.value = 0.05;
     lfo.connect(lg).connect(g.gain);
-    o.connect(bp).connect(g).connect(this.world);
+    o.connect(bp).connect(g).connect(this.bus!.engine.dry);
     o.start(t);
     o.stop(end);
     lfo.start(t);
     lfo.stop(end);
-    this.burst(this.world, t, dur, 0.1, 'bandpass', 1400, 1100, 1.2, 0.03);
+    this.burst(this.bus!.engine.dry, t, dur, 0.1, 'bandpass', 1400, 1100, 1.2, 0.03);
     this.voices++;
     o.onended = () => this.voices--;
   }

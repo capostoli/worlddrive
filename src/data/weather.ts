@@ -1,4 +1,5 @@
 import type { Condition, WeatherNow } from '../types';
+import type { WeatherSettings } from '../settings';
 import { clockInZone } from '../utils';
 
 const WMO_LABEL: Record<number, string> = {
@@ -32,6 +33,11 @@ const WMO_LABEL: Record<number, string> = {
   99: 'Thunderstorm & hail',
 };
 
+/** How heavy each WMO code is, on the game's 0..1 scale. Codes not listed are ordinary for their kind. */
+const WMO_INTENSITY: Record<number, number> = {
+  1: 0.25, 51: 0.25, 55: 0.8, 61: 0.25, 65: 0.85, 71: 0.25, 75: 0.85, 77: 0.2, 80: 0.35, 82: 0.95, 85: 0.35, 86: 0.8, 96: 0.75, 99: 0.95,
+};
+
 export function conditionFromWmo(code: number): Condition {
   if (code === 0) return 'clear';
   if (code === 1 || code === 2) return 'partly';
@@ -57,40 +63,53 @@ export function conditionLabel(cond: Condition): string {
   }[cond];
 }
 
+const GRIP_LOSS: Partial<Record<Condition, number>> = { snow: 0.34, thunder: 0.24, rain: 0.18, drizzle: 0.1, fog: 0.06 };
+
 export function weatherGrip(w: WeatherNow | null): number {
-  if (!w) return 1;
-  switch (w.condition) {
-    case 'snow':
-      return 0.66;
-    case 'thunder':
-      return 0.76;
-    case 'rain':
-      return 0.82;
-    case 'drizzle':
-      return 0.9;
-    case 'fog':
-      return 0.94;
-    default:
-      return 1;
-  }
+  if (!w || w.dryGrip) return 1;
+  // Light weather costs about two thirds of the normal grip loss, extreme weather a third more.
+  return 1 - (GRIP_LOSS[w.condition] ?? 0) * (1 + (w.intensity - 0.5) * 0.7);
 }
 
 export function weatherDrivingNote(w: WeatherNow | null): string {
-  if (!w) return 'Dry roads · full grip';
+  const lost = Math.round((1 - weatherGrip(w)) * 100);
+  if (!w || (!lost && !w.dryGrip)) return 'Dry roads · full grip';
+  if (w.dryGrip) return 'Full grip, whatever the weather';
   switch (w.condition) {
-    case 'snow':
-      return 'Snow on the road · grip −34%';
-    case 'thunder':
-      return 'Thunderstorms · wet roads, grip −24%';
-    case 'rain':
-      return 'Wet roads · grip −18%';
-    case 'drizzle':
-      return 'Damp roads · grip −10%';
-    case 'fog':
-      return 'Low visibility · take it steady';
-    default:
-      return 'Dry roads · full grip';
+    case 'snow': return `Snow on the road · grip −${lost}%`;
+    case 'thunder': return `Thunderstorms · wet roads, grip −${lost}%`;
+    case 'rain': return `Wet roads · grip −${lost}%`;
+    case 'drizzle': return `Damp roads · grip −${lost}%`;
+    default: return 'Low visibility · take it steady';
   }
+}
+
+export function intensityWord(i: number): string {
+  return i < 0.2 ? 'Very light' : i < 0.4 ? 'Light' : i <= 0.6 ? 'Normal' : i <= 0.8 ? 'Heavy' : 'Extreme';
+}
+
+const surfaceOf = (c: Condition): WeatherNow['surface'] => (c === 'snow' ? 'snowy' : c === 'rain' || c === 'drizzle' || c === 'thunder' ? 'wet' : 'dry');
+
+/** The weather the game should show: the live reading, or the player's own on top of it. */
+export function applyWeatherSettings(live: WeatherNow, s: WeatherSettings): WeatherNow {
+  const dryGrip = s.grip === 'dry';
+  if (!s.custom) return { ...live, intensity: live.intensity ?? 0.5, dryGrip };
+  const word = intensityWord(s.intensity);
+  const graded = s.condition !== 'clear' && s.condition !== 'partly' && s.condition !== 'overcast' && word !== 'Normal';
+  const label = conditionLabel(s.condition);
+  return {
+    ...live,
+    condition: s.condition,
+    label: graded ? `${word} ${label.toLowerCase()}` : label,
+    intensity: s.intensity,
+    windKmh: Math.round(s.windKmh),
+    tempC: s.tempC,
+    feelsC: s.tempC,
+    precip: 0,
+    surface: surfaceOf(s.condition),
+    source: 'custom',
+    dryGrip,
+  };
 }
 
 export function estimateWeather(tz: string, lat: number, lon: number): WeatherNow {
@@ -124,6 +143,7 @@ export function estimateWeather(tz: string, lat: number, lon: number): WeatherNo
     localTime: '',
     timezone: tz || 'UTC',
     source: 'estimate',
+    intensity: 0.5,
     surface,
   };
 }
@@ -165,11 +185,12 @@ function fromOpenMeteo(res: OpenMeteoResponse): WeatherNow {
     localTime: c.time || '',
     timezone: tz,
     source: 'live',
+    intensity: WMO_INTENSITY[code] ?? 0.5,
     surface,
   };
 }
 
-const WX_CACHE_KEY = 'worlddrive.weather.v1';
+const WX_CACHE_KEY = 'worlddrive.weather.v2';
 const WX_TTL = 10 * 60 * 1000;
 
 function readCache(): Record<string, { t: number; w: WeatherNow }> {

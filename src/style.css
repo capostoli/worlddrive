@@ -462,7 +462,7 @@ kbd {
 }
 .hud-weather .wx-ico { color: var(--mustard); }
 .hud-weather b { font-family: var(--mono); font-size: 12.5px; font-weight: 700; }
-.hud-weather .hud-wx-label { color: rgba(255, 246, 232, 0.72); font-size: 11.5px; }
+.hud-weather .hud-wx-label { color: rgba(255, 246, 232, 0.72); font-size: 11.5px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
 
 /* Mission card */
 .mission-card {
@@ -567,6 +567,9 @@ body.is-touch .hud-attrib { display: none; }
   z-index: 7; white-space: nowrap; transition: opacity 0.6s ease; pointer-events: none;
 }
 .hud-hints.is-dim { opacity: 0; }
+.hud-hints span { transition: opacity 0.3s ease; }
+.hud-hints .is-used { opacity: 0.35; }
+.hud-hints.is-coach { background: rgba(13, 30, 27, 0.9); border-color: rgba(233, 168, 32, 0.5); color: var(--cream); }
 .hud-hints span { display: inline-flex; align-items: center; gap: 4px; }
 .hud-hints kbd { border-color: rgba(255, 246, 232, 0.28); background: rgba(255, 246, 232, 0.08); color: var(--cream); font-size: 8px; min-width: 17px; height: 17px; padding: 0 4px; }
 
@@ -717,6 +720,124 @@ body.is-touch .speedo-flags { position: absolute; left: 50%; top: -24px; transfo
 .btn-ghost { background: transparent; color: rgba(20, 51, 45, 0.7); padding: 0 10px; }
 .btn-ghost:hover { background: rgba(20, 51, 45, 0.06); color: var(--ink); }
 
+/* ============================================================
+   CUSTOMIZE PANEL
+   ============================================================ */
+.header-btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px 0 11px; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid var(--line-strong); background: transparent; color: var(--ink); font-size: 12.5px; font-weight: 700; letter-spacing: -0.01em;
+  transition: background 0.15s ease;
+}
+.header-btn:hover { background: rgba(20, 51, 45, 0.07); }
+.cc-more { border: none; background: none; padding: 2px 0; cursor: pointer; font-size: 11.5px; font-weight: 700; color: var(--coral-deep); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(217, 67, 29, 0.35); white-space: nowrap; }
+.cc-more:hover { text-decoration-color: currentColor; }
+.header-btn:focus-visible, .cc-more:focus-visible { outline: 2px solid var(--coral); outline-offset: 3px; border-radius: 999px; }
+.cc-sky-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+.cz-overlay { position: fixed; z-index: 60; overflow: hidden; }
+.cz-overlay .cz-card { padding: 0; }
+.cz-card { width: min(1000px, 100%); height: min(720px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+.cz-head { padding: 20px 28px 0; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.cz-card .cz-head h2 { font-size: 30px; margin: 0 40px 12px 0; }
+.cz-tabs { display: flex; gap: 4px; }
+.cz-tabs button {
+  display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px 11px; border: none; background: none; cursor: pointer;
+  font-size: 13px; font-weight: 700; color: rgba(20, 51, 45, 0.66); border-bottom: 3px solid transparent; margin-bottom: -1px;
+}
+.cz-tabs button:hover { color: var(--ink); }
+.cz-tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--coral); }
+.cz-tabs button:focus-visible { outline: 2px solid var(--coral); outline-offset: -3px; border-radius: 8px; }
+.cz-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.cz-body.is-car { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); overflow: hidden; }
+.cz-stage { position: relative; background: radial-gradient(90% 80% at 40% 26%, #2f665c, #14332d 62%, #0b2320); min-height: 0; }
+.cz-canvas, .cz-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cz-canvas canvas { cursor: grab; touch-action: pan-y; }
+.cz-canvas canvas:active { cursor: grabbing; }
+.cz-stage .btn { position: absolute; left: 18px; bottom: 18px; color: var(--cream); border-color: rgba(255, 246, 232, 0.4); }
+.cz-stage .btn:hover { background: rgba(255, 246, 232, 0.12); }
+.cz-controls { padding: 4px 28px 24px; }
+.is-car .cz-controls { overflow-y: auto; overscroll-behavior: contain; padding: 4px 24px 24px; }
+.cz-controls.is-wide { max-width: 720px; margin: 0 auto; }
+.cz-group { padding: 18px 0 16px; }
+.cz-group + .cz-group { border-top: 1px solid var(--line); }
+.cz-group h3 { margin: 0 0 10px; font-family: var(--serif); font-size: 19px; font-weight: 640; letter-spacing: -0.015em; }
+.cz-row { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 6px 14px; align-items: center; padding: 6px 0; }
+.is-car .cz-row { grid-template-columns: minmax(0, 1fr); }
+.cz-label b { display: block; font-size: 12.5px; font-weight: 700; }
+.cz-label span { display: block; font-size: 11.5px; line-height: 1.35; color: rgba(20, 51, 45, 0.68); margin-top: 1px; }
+.cz-choices { display: flex; flex-wrap: wrap; gap: 5px; }
+.cz-choices button, .cz-keys button {
+  border: 1.5px solid var(--line-strong); background: transparent; color: var(--ink); border-radius: 10px; padding: 7px 11px; cursor: pointer;
+  font-size: 12.5px; font-weight: 600; line-height: 1.1; transition: background 0.12s ease, border-color 0.12s ease;
+}
+.cz-choices button:hover:not(:disabled), .cz-keys button:hover, .cz-conditions button:hover { background: rgba(20, 51, 45, 0.07); }
+.cz-choices button:disabled { opacity: 0.4; cursor: default; }
+.cz-choices button.is-active, .cz-choices button.is-active:hover:not(:disabled), .cz-conditions button.is-active, .cz-conditions button.is-active:hover { background: var(--ink); border-color: var(--ink); color: var(--cream); }
+.cz-overlay :is(.cz-choices, .cz-keys, .cz-conditions, .cz-presets) button:focus-visible, .cz-plate:focus-visible, .cz-hex:focus-within { outline: 2px solid var(--coral); outline-offset: 2px; }
+.cz-presets { display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px; }
+.cz-presets button { border: 2px solid transparent; border-radius: 12px; padding: 2px; background: none; cursor: pointer; }
+.cz-presets button[aria-pressed='true'] { border-color: var(--ink); }
+.cz-presets i { display: block; height: 32px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(20, 51, 45, 0.22); }
+.cz-name { margin: 6px 0 4px; font-size: 12.5px; font-weight: 600; color: rgba(20, 51, 45, 0.72); }
+.cz-note { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: rgba(20, 51, 45, 0.72); }
+.cz-swatches, .cz-trio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cz-trio span { font-size: 12.5px; margin: 0 10px 0 -2px; }
+.cz-swatches .swatch { width: 28px; height: 28px; }
+.cz-swatches .swatch.is-none { background: linear-gradient(135deg, transparent 46%, var(--coral) 46% 54%, transparent 54%), var(--paper-card); }
+/* "Any colour" well: a rainbow ring around the current colour. */
+.cz-hex { position: relative; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; background: radial-gradient(circle, var(--c) 0 48%, var(--paper-card) 50% 56%, transparent 58%), conic-gradient(#e2483a, #e9a820, #59a14f, #2a8fa3, #5a5fc0, #c04f94, #e2483a); }
+.cz-hex input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cz-plate { width: 150px; height: 40px; text-align: center; text-transform: uppercase; font-size: 19px; font-weight: 800; letter-spacing: 0.06em; color: #17201d; background: #f6f2e6; border: 2.5px solid #1c2522; border-radius: 8px; }
+.cz-small { height: 34px; padding: 0 14px; font-size: 12.5px; }
+.cz-group > .cz-small { margin-top: 8px; }
+.cz-slider { display: grid; grid-template-columns: 132px minmax(0, 1fr) 82px; gap: 14px; align-items: center; min-height: 34px; font-size: 12.5px; font-weight: 700; }
+.cz-slider output { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.cz-slider input { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 0; background: none; cursor: pointer; }
+.cz-slider input::-webkit-slider-runnable-track { height: 5px; border-radius: 5px; background: linear-gradient(var(--ink), var(--ink)) 0 / var(--fill, 0%) 100% no-repeat, rgba(20, 51, 45, 0.18); }
+.cz-slider input::-moz-range-track { height: 5px; border-radius: 5px; background: rgba(20, 51, 45, 0.18); }
+.cz-slider input::-moz-range-progress { height: 5px; border-radius: 5px; background: var(--ink); }
+.cz-slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; background: var(--coral); border: 2.5px solid var(--paper-card); box-shadow: 0 0 0 1px rgba(20, 51, 45, 0.3); }
+.cz-slider input::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--coral); border: 2.5px solid var(--paper-card); box-shadow: 0 0 0 1px rgba(20, 51, 45, 0.3); }
+.cz-slider input:focus-visible { outline: 2px solid var(--coral); outline-offset: 1px; border-radius: 8px; }
+.cz-conditions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 8px 0 10px; }
+.cz-conditions button { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 11px 6px 9px; border: 1.5px solid var(--line-strong); border-radius: 12px; background: transparent; color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+.cz-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; }
+.cz-keys > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; font-weight: 600; padding: 3px 0; }
+.cz-keys button { min-width: 74px; font-weight: 700; }
+.cz-keys button.is-active { border-color: var(--coral); color: var(--coral-deep); }
+.cz-foot { flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; border-top: 1px solid var(--line); position: relative; z-index: 2; }
+
+body.is-customizing .hud { visibility: hidden; }
+body.is-customizing #fx-canvas { display: none; }
+/* Over a paused drive the panel docks to the right and leaves the street in view. */
+.cz-overlay.is-ingame { justify-content: flex-end; background: linear-gradient(90deg, transparent 30%, rgba(5, 14, 13, 0.45)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.is-ingame .cz-card { width: min(500px, 100%); height: 100%; margin: 0; }
+.is-ingame .cz-body.is-car { display: flex; flex-direction: column; }
+.is-ingame .cz-stage { flex: 0 0 200px; }
+.is-ingame .cz-row { grid-template-columns: minmax(0, 1fr); }
+.is-ingame .cz-slider { grid-template-columns: 112px minmax(0, 1fr) 70px; }
+@media (max-width: 860px) {
+  .cz-overlay { padding: 10px; }
+  .cz-card, .is-ingame .cz-card { width: 100%; height: 100%; }
+  .cz-head { padding: 16px 16px 0; }
+  .cz-card .cz-head h2 { font-size: 25px; margin-bottom: 8px; }
+  .cz-tabs button { flex: 1; justify-content: center; padding: 9px 4px 10px; font-size: 12.5px; gap: 5px; }
+  .cz-body.is-car { display: flex; flex-direction: column; }
+  .cz-stage, .is-ingame .cz-stage { flex: 0 0 min(200px, 28vh); }
+  .cz-controls, .is-car .cz-controls { padding: 2px 16px 18px; }
+  .cz-row { grid-template-columns: minmax(0, 1fr); }
+  .cz-choices button { padding: 10px 12px; }
+  .cz-slider { grid-template-columns: 104px minmax(0, 1fr) 66px; min-height: 42px; gap: 10px; }
+  .cz-foot { padding: 10px 14px; }
+}
+@media (max-width: 480px) {
+  .cz-tabs .ico { display: none; }
+  .cz-keys { grid-template-columns: 1fr; }
+  .cz-conditions { grid-template-columns: repeat(2, 1fr); }
+  .header-btn span { display: none; }
+  .header-btn { padding: 0 10px; }
+}
+
 /* Finish certificate */
 .finish-card { width: min(610px, 100%); text-align: center; padding-top: 24px; }
 .finish-card .eyebrow { justify-content: center; margin-top: 8px; }
@@ -795,12 +916,20 @@ body.is-touch .speedo-flags { position: absolute; left: 50%; top: -24px; transfo
 /* ============================================================
    RESPONSIVE
    ============================================================ */
+/* The top row is mission card in the middle, buttons on the right: neither may reach the other. */
+@media (max-width: 1560px) {
+  .hud-weather .hud-wx-label { display: none; }
+  .mission-card { width: min(490px, calc(100vw - 820px)); }
+}
 @media (max-width: 1280px) {
   .home-main { grid-template-columns: minmax(330px, 356px) minmax(0, 1fr); }
   .home-rail { padding-left: 24px; padding-right: 22px; }
   .city-card { grid-template-columns: minmax(200px, 1.1fr) minmax(180px, 0.95fr) auto; gap: 15px; padding: 16px 16px 16px 20px; }
   .cc-action { min-width: 184px; }
-  .hud-hints { display: none; }
+}
+/* Too narrow to fit between the speedometer and the minimap: sit just above them instead. */
+@media (max-width: 1070px) {
+  .hud-hints { bottom: 186px; }
 }
 @media (max-width: 1180px) {
   .live-pill .live-src, .live-pill .live-sep { display: none; }
@@ -809,8 +938,9 @@ body.is-touch .speedo-flags { position: absolute; left: 50%; top: -24px; transfo
   .cc-sky { flex-direction: row; align-items: center; gap: 8px; }
   .cc-start { flex: 1; min-width: 190px; max-width: 260px; }
   .cc-meta { text-align: left; }
-  .mission-card { width: min(450px, calc(100vw - 590px)); min-width: 310px; }
-  .hud-wx-label { display: none; }
+  .mission-card { width: min(450px, calc(100vw - 620px)); min-width: 280px; }
+  .hud-sky-btn span, .hud-cam-btn span { display: none; }
+  .hud-sky-btn, .hud-cam-btn { width: 42px; padding: 0; }
 }
 @media (max-width: 1020px) {
   .home { overflow-y: auto; display: block; }

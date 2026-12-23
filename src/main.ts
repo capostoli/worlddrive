@@ -6,17 +6,18 @@ import './style.css';
 
 import { CITIES, getCityMeta, loadRawCity, loadWeatherForCities, loadWeatherForCity } from './data/cities';
 import { geocodePlace, fetchLiveCityData } from './data/customCity';
-import { estimateWeather, weatherDrivingNote, conditionLabel } from './data/weather';
-import { Game, type CameraMode, type DriveSummary, type GameCallbacks, type SkyMode } from './game/engine';
+import { applyWeatherSettings, estimateWeather, weatherDrivingNote } from './data/weather';
+import { Game, type CameraMode, type DriveSummary, type GameCallbacks } from './game/engine';
 import { CityWorld } from './game/world';
-import { CAR_PAINTS } from './game/carModel';
 import { createPaintPreview, type PaintPreviewController } from './game/paintPreview';
 import { loadSurfaceAssets } from './game/surfaceAssets';
 import { AudioEngine } from './game/audio';
+import { createCustomizer, type CustomizeController } from './ui/customize';
+import { OPTIONS, PAINT_PRESETS, keyLabel, loadSettings, saveSettings, type SkyMode } from './settings';
 import { createWorldMap, type WorldMapController } from './ui/worldMap';
 import { icon, weatherIcon as wxIcon } from './ui/icons';
 import type { CityMeta, HudState, RawCityData, SaveData, WeatherNow } from './types';
-import { clamp, clockInZone, escapeHtml, formatDistance, formatTime } from './utils';
+import { clamp, clockInZone, escapeHtml, formatDistance, formatTemp, formatTime, setImperial, speedUnit, toLongDistance, toSpeed } from './utils';
 import { LANDMARKS } from './game/landmarks/registry';
 
 /* ---------------------------------- DOM ---------------------------------- */
@@ -64,6 +65,7 @@ const turnText = $id('turn-text');
 const turnDist = $id('turn-dist');
 const speedoRoad = $id('speedo-road');
 const speedoNum = $id('speedo-num');
+const speedoUnit = $id('speedo-unit');
 const speedoGear = $id('speedo-gear');
 const speedoFill = $id('speedo-fill');
 const driftChip = $id('drift-chip');
@@ -82,6 +84,10 @@ const pauseWeatherLine = $id('pause-weather-line');
 const pauseSkyNote = $id('pause-sky-note');
 const pauseSkyToggle = $id('pause-sky-toggle');
 const pauseSoundToggle = $id('pause-sound-toggle');
+const pauseKeys = $id('pause-keys');
+const btnPauseCustomize = $id<HTMLButtonElement>('btn-pause-customize');
+const btnCustomize = $id<HTMLButtonElement>('btn-customize');
+const btnGarage = $id<HTMLButtonElement>('btn-garage');
 const btnResume = $id<HTMLButtonElement>('btn-resume');
 const btnRestart = $id<HTMLButtonElement>('btn-restart');
 const btnPauseExit = $id<HTMLButtonElement>('btn-pause-exit');
@@ -117,7 +123,7 @@ function loadSave(): SaveData {
         ...DEFAULT_SAVE,
         ...raw,
         stamps: raw.stamps && typeof raw.stamps === 'object' ? raw.stamps : {},
-        paint: clamp(Number(raw.paint) || 0, 0, CAR_PAINTS.length - 1),
+        paint: clamp(Math.floor(Number(raw.paint)) || 0, 0, 4),
         muted: Boolean(raw.muted),
       };
     }
@@ -131,22 +137,33 @@ function persistSave() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* ignore */ }
 }
 
+const settings = loadSettings(save.paint);
+setImperial(settings.drive.units === 'imperial');
+/** The first drive of a night-time visitor is lit at golden hour; true while that borrowed light is on. */
+let borrowedSky = false;
+function persistSettings() {
+  saveSettings(borrowedSky ? { ...settings, weather: { ...settings.weather, sky: 'live' } } : settings);
+}
+
 const CITY_ACCENTS: Record<string, string> = {
   'new-york': '#F2552C', paris: '#E9A820', london: '#1C7C74', tokyo: '#D94F70', sydney: '#2A8FA3',
   rio: '#E9A820', reykjavik: '#4B7DA6', 'cape-town': '#D98A2B', rome: '#C8553D', singapore: '#1C7C74',
 };
 
 const audio = new AudioEngine(save.muted);
+audio.configure(settings.sound);
 const cityWeather: Record<string, WeatherNow> = {};
 for (const c of CITIES) cityWeather[c.id] = estimateWeather(c.tz, c.lat, c.lon);
 
 let selectedCityId = CITIES.find((c) => !save.stamps[c.id])?.id || CITIES[0].id;
-let skyMode: SkyMode = 'live';
+let customizer: CustomizeController | null = null;
 let worldMap: WorldMapController | null = null;
 let game: Game | null = null;
 let currentMeta: CityMeta | null = null;
 let currentRaw: RawCityData | null = null;
+/** The weather being driven in, and the live reading underneath any custom weather. */
 let currentWeather: WeatherNow | null = null;
+let liveWeather: WeatherNow | null = null;
 let paused = false;
 let searchBusy = false;
 let launchSeq = 0;
@@ -178,8 +195,7 @@ function localClock(weather: WeatherNow | null | undefined, meta: CityMeta | nul
   return clockInZone(tz);
 }
 function isLiveDay(): boolean {
-  if (currentWeather) return currentWeather.source === 'live' ? currentWeather.isDay : currentWeather.isDay;
-  return true;
+  return currentWeather?.isDay ?? true;
 }
 function fallbackWeather(meta: CityMeta): WeatherNow {
   return estimateWeather(meta.tz, meta.lat, meta.lon);
@@ -196,6 +212,8 @@ function bindStaticIcons() {
   setHtml(missionPin, icon('pin', 18));
   setHtml(turnIcon, icon('straight', 19));
   setHtml($id('touch-reset'), icon('reset', 20));
+  setHtml($id('touch-horn'), icon('sound-on', 20));
+  setHtml(btnCustomize, `${icon('car', 17)}<span>Customize</span>`);
   const tc: Record<string, string> = { left: icon('chevron-left', 26), right: icon('chevron-right', 26), throttle: icon('chevron-up', 28), brake: icon('chevron-down', 24), handbrake: icon('handbrake', 20) };
   document.querySelectorAll<HTMLButtonElement>('[data-control]').forEach((b) => {
     const name = b.dataset.control || '';
@@ -205,77 +223,110 @@ function bindStaticIcons() {
 
 /* ------------------------------ Paint shop ------------------------------ */
 
-function drawPaintPreview(idx: number) {
-  const ctx = paintPreview.getContext('2d');
-  if (!ctx) return;
-  const p = CAR_PAINTS[clamp(idx, 0, CAR_PAINTS.length - 1)];
-  const W = paintPreview.width, H = paintPreview.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.save();
-  ctx.translate(W / 2 - 2, H / 2 + 2);
-  ctx.rotate(-0.08);
-  ctx.scale(27, 27);
-
-  // shadow
-  ctx.fillStyle = 'rgba(20, 32, 28, 0.26)';
-  ctx.beginPath(); ctx.roundRect(-2.0, -0.74, 4.6, 1.9, 0.62); ctx.fill();
-  // wheels
-  ctx.fillStyle = '#15171b';
-  for (const [wx, wy] of [[1.45, -0.93], [1.45, 0.93], [-1.42, -0.93], [-1.42, 0.93]] as [number, number][]) {
-    ctx.beginPath(); ctx.roundRect(wx - 0.37, wy - 0.17, 0.74, 0.34, 0.1); ctx.fill();
-  }
-  // body path
-  const body = new Path2D();
-  const L = 2.26, Wd = 0.97;
-  body.moveTo(-L + 0.55, -Wd); body.lineTo(L - 0.9, -Wd);
-  body.quadraticCurveTo(L - 0.28, -Wd * 0.94, L + 0.06, -Wd * 0.5);
-  body.quadraticCurveTo(L + 0.16, 0, L + 0.06, Wd * 0.5);
-  body.quadraticCurveTo(L - 0.28, Wd * 0.94, L - 0.9, Wd);
-  body.lineTo(-L + 0.55, Wd);
-  body.quadraticCurveTo(-L - 0.08, Wd * 0.86, -L - 0.06, 0);
-  body.quadraticCurveTo(-L - 0.08, -Wd * 0.86, -L + 0.55, -Wd);
-  body.closePath();
-  const grad = ctx.createLinearGradient(0, -Wd, 0, Wd);
-  grad.addColorStop(0, p.light); grad.addColorStop(0.42, p.main); grad.addColorStop(1, p.dark);
-  ctx.fillStyle = grad; ctx.fill(body);
-  ctx.save(); ctx.clip(body);
-  ctx.globalAlpha = p.stripeAlpha; ctx.fillStyle = p.stripe;
-  ctx.fillRect(-2.3, -0.29, 4.8, 0.17); ctx.fillRect(-2.3, 0.12, 4.8, 0.17);
-  ctx.restore();
-  // glass
-  ctx.fillStyle = '#14212f';
-  ctx.beginPath(); ctx.moveTo(0.2, -0.68); ctx.lineTo(0.86, -0.57); ctx.quadraticCurveTo(0.98, 0, 0.86, 0.57); ctx.lineTo(0.2, 0.68); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(-0.98, -0.62); ctx.lineTo(-1.55, -0.52); ctx.quadraticCurveTo(-1.67, 0, -1.55, 0.52); ctx.lineTo(-0.98, 0.62); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.roundRect(-0.9, -0.79, 1.0, 0.14, 0.06); ctx.fill();
-  ctx.beginPath(); ctx.roundRect(-0.9, 0.65, 1.0, 0.14, 0.06); ctx.fill();
-  ctx.strokeStyle = 'rgba(20, 16, 12, 0.5)'; ctx.lineWidth = 0.06; ctx.stroke(body);
-  // lights
-  ctx.fillStyle = '#fff2c6';
-  ctx.beginPath(); ctx.ellipse(2.16, -0.64, 0.13, 0.2, 0.25, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(2.16, 0.64, 0.13, 0.2, -0.25, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#ff5a45';
-  ctx.beginPath(); ctx.roundRect(-2.22, -0.78, 0.12, 0.32, 0.05); ctx.fill();
-  ctx.beginPath(); ctx.roundRect(-2.22, 0.46, 0.12, 0.32, 0.05); ctx.fill();
-  ctx.restore();
+function renderPaintShop() {
+  const c = settings.car;
+  const at = PAINT_PRESETS.findIndex((p) => p.paint === c.paint && p.roof === c.roof && p.stripe === c.stripe);
+  paintSwatches.innerHTML = PAINT_PRESETS.slice(0, 5).map((p, i) =>
+    `<button type="button" class="swatch" data-paint="${i}" style="background:${p.paint}" title="${escapeHtml(p.name)}" aria-label="${escapeHtml(p.name)}" aria-pressed="${i === at}"></button>`,
+  ).join('');
+  setText(paintName, PAINT_PRESETS[at]?.name ?? 'Your own mix');
+  paintPreview3D?.update(c);
 }
 
-function renderPaintShop() {
-  paintSwatches.innerHTML = CAR_PAINTS.map((p, i) =>
-    `<button type="button" class="swatch" data-paint="${i}" style="background:${p.main}" title="${escapeHtml(p.name)}" aria-label="${escapeHtml(p.name)}" aria-pressed="${i === save.paint}"></button>`,
-  ).join('');
-  paintSwatches.querySelectorAll<HTMLButtonElement>('.swatch').forEach((b) => {
-    b.addEventListener('click', () => {
-      save.paint = Number(b.dataset.paint) || 0;
-      persistSave();
-      audio.unlock();
-      audio.click();
-      renderPaintShop();
-      if (game) game.setPaint(save.paint);
-    });
-  });
-  setText(paintName, CAR_PAINTS[save.paint]?.name || '');
-  if (paintPreview3D) paintPreview3D.setPaint(save.paint);
-  else drawPaintPreview(save.paint);
+/* ------------------------------ Customize panel ------------------------------ */
+
+function openCustomizer(tab: 'car' | 'sound' | 'weather' | 'drive') {
+  audio.unlock(); audio.click();
+  // In a drive the panel docks to the side, so the car and the weather change in plain view.
+  pauseOverlay.hidden = true;
+  customizer?.open(tab);
+  if (game && paused) {
+    document.body.classList.add('is-customizing');
+    game.setViewShift(window.innerWidth > 860 ? 250 : 0);
+  }
+}
+
+function onSettingsChanged(tab: 'car' | 'sound' | 'weather' | 'drive') {
+  if (tab === 'weather') {
+    if (borrowedSky && settings.weather.sky !== 'golden') borrowedSky = false;
+    settings.weather.skyChosen = true;
+    refreshDriveWeather();
+    updateSkyUI();
+  } else if (tab === 'sound') {
+    audio.configure(settings.sound);
+  } else if (tab === 'car') {
+    renderPaintShop();
+  } else {
+    setImperial(settings.drive.units === 'imperial');
+    renderKeyHelp();
+    refreshMap();
+    if (currentWeather) setWeatherChip(currentWeather);
+  }
+  persistSettings();
+  if (!screenHome.hidden) renderCityCard(false);
+}
+
+/** Re-apply the weather settings on top of the live reading, also in the middle of a drive. */
+function refreshDriveWeather() {
+  if (!liveWeather) return;
+  currentWeather = applyWeatherSettings(liveWeather, settings.weather);
+  if (game) game.weather = currentWeather;
+  setWeatherChip(currentWeather);
+}
+
+function setSky(mode: SkyMode) {
+  settings.weather.sky = mode;
+  settings.weather.skyChosen = true;
+  borrowedSky = false;
+  persistSettings();
+  updateSkyUI();
+}
+
+/** Key prompts in the HUD and the pause menu always show the player's own keys. */
+function renderKeyHelp() {
+  const k = settings.drive.keys;
+  const kbd = (...codes: string[]) => codes.map((c) => `<kbd>${escapeHtml(keyLabel(c))}</kbd>`).join('');
+  setHtml(hudHints, `
+    <span data-coach="throttle">${kbd(k.throttle, k.left, k.brake, k.right)} drive</span>
+    <span data-coach="handbrake">${kbd(k.handbrake)} handbrake</span>
+    <span data-coach="camera">${kbd(k.camera)} camera</span>
+    <span data-coach="horn">${kbd(k.horn)} horn</span>
+    <span>${kbd(k.recover)} recover</span>
+    <span>${kbd('Esc')} pause</span>`);
+  setHtml(pauseKeys, `
+    <div>${kbd(k.throttle)} / <kbd>↑</kbd><span>Accelerate</span></div>
+    <div>${kbd(k.brake)} / <kbd>↓</kbd><span>Brake · reverse</span></div>
+    <div>${kbd(k.left, k.right)} / <kbd>←</kbd><kbd>→</kbd><span>Steer</span></div>
+    <div>${kbd(k.handbrake)}<span>Handbrake drift</span></div>
+    <div>${kbd(k.camera)}<span>Cycle camera · drag to look</span></div>
+    <div>${kbd(k.recover)}<span>Recover onto nearest road</span></div>
+    <div>${kbd(k.horn)}<span>Horn</span></div>
+    <div><kbd>Esc</kbd><span>Pause / resume</span></div>`);
+}
+
+const COACHED = ['throttle', 'handbrake', 'camera', 'horn'] as const;
+const coached = new Set<string>();
+function startCoach() {
+  coached.clear();
+  hudHints.querySelectorAll('.is-used').forEach((el) => el.classList.remove('is-used'));
+  const on = !settings.drive.learned;
+  hudHints.classList.toggle('is-coach', on);
+  hudHints.classList.remove('is-dim');
+  // Once the controls are known the prompt is only a short reminder.
+  if (!on) hintsTimer = window.setTimeout(() => hudHints.classList.add('is-dim'), 9000);
+}
+function coachKey(code: string) {
+  if (settings.drive.learned || !game || paused || game.phase !== 'driving') return;
+  const k = settings.drive.keys;
+  const used = code === 'ArrowUp' ? 'throttle' : COACHED.find((a) => k[a] === code);
+  if (!used || coached.has(used)) return;
+  coached.add(used);
+  hudHints.querySelector(`[data-coach="${used}"]`)?.classList.add('is-used');
+  if (coached.size === COACHED.length) {
+    settings.drive.learned = true;
+    persistSettings();
+    hintsTimer = window.setTimeout(() => hudHints.classList.add('is-dim'), 1600);
+  }
 }
 
 function updateCameraUI(mode: CameraMode) {
@@ -308,16 +359,17 @@ function renderPassport(freshId: string | null = null) {
   }).join('');
 }
 
-function skySegmentedHtml(prefix: string): string {
-  const mk = (val: SkyMode, label: string) => `<button type="button" data-sky="${val}" class="${skyMode === val ? 'is-active' : ''}" aria-pressed="${skyMode === val}">${label}</button>`;
+function skySegmentedHtml(): string {
+  const mk = (val: SkyMode, label: string) => `<button type="button" data-sky="${val}" class="${settings.weather.sky === val ? 'is-active' : ''}" aria-pressed="${settings.weather.sky === val}">${label}</button>`;
   return mk('live', 'Live sky') + mk('day', 'Daylight') + mk('night', 'Night');
 }
 
 function renderCityCard(animate = false) {
   const meta = getCityMeta(selectedCityId);
   if (!meta) return;
-  const w = cityWeather[meta.id] || fallbackWeather(meta);
-  const tz = w.source === 'live' ? w.timezone || meta.tz : meta.tz;
+  const live = cityWeather[meta.id] || fallbackWeather(meta);
+  const w = applyWeatherSettings(live, settings.weather);
+  const tz = live.source === 'live' ? live.timezone || meta.tz : meta.tz;
   const clock = clockInZone(tz);
   const stamped = save.stamps[meta.id];
   const accent = CITY_ACCENTS[meta.id] || 'var(--coral)';
@@ -331,8 +383,8 @@ function renderCityCard(animate = false) {
       </div>
       <div class="cc-title-row"><h2>${escapeHtml(meta.name)}</h2><span class="cc-code">${escapeHtml(meta.code)}</span></div>
       <div class="cc-weather-row">
-        <span class="cc-weather-chip">${wxIcon(w.condition, w.isDay, 18)}<b>${Math.round(w.tempC)}°C</b> ${escapeHtml(conditionLabel(w.condition))}</span>
-        <span class="cc-weather-note">${w.source === 'live' ? 'Live sky' : 'Offline estimate'} · ${escapeHtml(weatherDrivingNote(w))}</span>
+        <span class="cc-weather-chip">${wxIcon(w.condition, w.isDay, 18)}<b>${formatTemp(w.tempC)}</b> ${escapeHtml(w.label)}</span>
+        <span class="cc-weather-note">${w.source === 'live' ? 'Live sky' : w.source === 'custom' ? 'Your weather' : 'Offline estimate'} · ${escapeHtml(weatherDrivingNote(w))}</span>
       </div>
       <p class="cc-blurb">${escapeHtml(meta.blurb)}</p>
     </div>
@@ -345,8 +397,8 @@ function renderCityCard(animate = false) {
     </div>
     <div class="cc-action">
       <div class="cc-sky">
-        <span class="cc-sky-label">Lighting preview</span>
-        <div class="segmented" id="card-sky-toggle" role="group" aria-label="Lighting preview">${skySegmentedHtml('card')}</div>
+        <div class="cc-sky-head"><span class="cc-sky-label">Lighting${['live', 'day', 'night'].includes(settings.weather.sky) ? '' : ` · ${OPTIONS.sky[settings.weather.sky]}`}</span><button type="button" class="cc-more" id="card-weather-btn">Weather…</button></div>
+        <div class="segmented" id="card-sky-toggle" role="group" aria-label="Lighting">${skySegmentedHtml()}</div>
       </div>
       <button class="cc-start" id="start-drive-btn" type="button">
         <span>Start the engine</span><span class="start-arrow">${icon('arrow-right', 16)}</span>
@@ -357,11 +409,13 @@ function renderCityCard(animate = false) {
     audio.unlock(); audio.click();
     void startCity(meta);
   });
+  $id('card-weather-btn').addEventListener('click', () => openCustomizer('weather'));
   cityCardEl.querySelectorAll<HTMLButtonElement>('#card-sky-toggle button').forEach((b) => {
     b.addEventListener('click', () => {
-      skyMode = (b.dataset.sky as SkyMode) || 'live';
       audio.unlock(); audio.click();
-      updateSkyUI();
+      setSky((b.dataset.sky as SkyMode) || 'live');
+      renderCityCard(false);
+      cityCardEl.querySelector<HTMLButtonElement>(`#card-sky-toggle [data-sky="${b.dataset.sky}"]`)?.focus();
     });
   });
   if (animate) {
@@ -494,11 +548,17 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
   }
 }
 
-async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWorld, weather: WeatherNow, current: () => boolean): Promise<boolean> {
+async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWorld, live: WeatherNow, current: () => boolean): Promise<boolean> {
   if (game) { game.destroy(); game = null; }
   window.clearTimeout(hintsTimer);
+  if (borrowedSky && meta.id !== currentMeta?.id) { settings.weather.sky = 'live'; borrowedSky = false; }
+  // A first drive in the dark hides the landmarks, so it borrows evening light unless the player chose otherwise.
+  const lendLight = !save.totalDrives && !settings.weather.skyChosen && settings.weather.sky === 'live' && !live.isDay;
+  if (lendLight) { settings.weather.sky = 'golden'; settings.weather.skyChosen = true; borrowedSky = true; persistSettings(); }
   currentMeta = meta;
   currentRaw = raw;
+  liveWeather = live;
+  const weather = applyWeatherSettings(live, settings.weather);
   currentWeather = weather;
   paused = false;
   finishNextMeta = null;
@@ -510,7 +570,7 @@ async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWo
 
   // Static HUD bits
   setText(hudCityEl, meta.name);
-  setText(hudCitySubEl, `${meta.country} · ${localClock(weather, meta)} local`);
+  setText(hudCitySubEl, `${meta.country} · ${localClock(live, meta)} local`);
   setWeatherChip(weather);
   updateSoundUI();
   updateSkyUI();
@@ -533,25 +593,25 @@ async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWo
   (document.activeElement as HTMLElement | null)?.blur?.();
 
   const callbacks: GameCallbacks = {
-    onHud: (h) => updateHud(h, meta, weather),
+    onHud: (h) => updateHud(h, meta, live),
     onCountdown: (label) => updateCountdown(label),
     onToast: (t) => pushToast(t),
     onMissionAdvance: (p) => {
       if (!p.done) srAnnounce(`Postcard delivered. Next stop: ${world.missions[Math.min(p.index, world.missions.length - 1)]?.name || ''}`);
     },
-    onFinish: (summary) => handleFinish(summary, meta, weather),
+    onFinish: (summary) => handleFinish(summary, meta, currentWeather ?? weather),
     onCamera: (mode) => updateCameraUI(mode),
   };
-  game = new Game(gameCanvas, minimapCanvas, meta, world, weather, audio, { paintIdx: save.paint, skyMode }, callbacks);
+  game = new Game(gameCanvas, minimapCanvas, meta, world, weather, audio, settings, callbacks);
   const session = game;
   await session.prepare();
   // Another launch (or leaving to the atlas) may have replaced this session while shaders were compiling.
   if (!current() || game !== session) return false;
   session.start();
 
-  if (!document.body.classList.contains('is-touch')) {
-    hudHints.classList.remove('is-dim');
-    hintsTimer = window.setTimeout(() => hudHints.classList.add('is-dim'), 9000);
+  if (!document.body.classList.contains('is-touch')) startCoach();
+  if (lendLight) {
+    pushToast({ eyebrow: 'FIRST DRIVE', title: 'Golden hour, on us', body: `It is night in ${meta.name} right now. The lighting button brings back the live sky.` });
   }
   return true;
 }
@@ -559,15 +619,16 @@ async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWo
 /* ------------------------------- Weather UI ------------------------------- */
 
 function setWeatherChip(w: WeatherNow) {
-  const label = w.source === 'live' ? w.label : `${w.label} (est.)`;
-  hudWeatherEl.innerHTML = `${wxIcon(w.condition, w.isDay, 22)}<b>${Math.round(w.tempC)}°C</b><span class="hud-wx-label">${escapeHtml(label)}</span>`;
-  hudWeatherEl.title = `${w.label}, ${w.tempC}°C · feels ${w.feelsC}°C · wind ${w.windKmh} km/h · ${weatherDrivingNote(w)}${w.source === 'live' ? ' · live from Open-Meteo' : ' · offline estimate'}`;
+  const label = w.source === 'estimate' ? `${w.label} (est.)` : w.label;
+  hudWeatherEl.innerHTML = `${wxIcon(w.condition, w.isDay, 22)}<b>${formatTemp(w.tempC)}</b><span class="hud-wx-label">${escapeHtml(label)}</span>`;
+  hudWeatherEl.title = `${w.label}, ${formatTemp(w.tempC)} · feels ${formatTemp(w.feelsC)} · wind ${Math.round(toSpeed(w.windKmh))} ${speedUnit()} · ${weatherDrivingNote(w)}${w.source === 'live' ? ' · live from Open-Meteo' : w.source === 'custom' ? ' · your own weather' : ' · offline estimate'}`;
 }
 
 /* --------------------------------- HUD update --------------------------------- */
 
 function updateHud(h: HudState, meta: CityMeta, weather: WeatherNow) {
-  setText(speedoNum, String(h.speedKmh).padStart(3, '0'));
+  setText(speedoNum, String(Math.round(toSpeed(h.speedKmh))).padStart(3, '0'));
+  setText(speedoUnit, speedUnit());
   setText(speedoGear, h.gear);
   speedoFill.style.width = `${clamp((h.speedKmh / 140) * 100, 0, 100).toFixed(1)}%`;
   setText(speedoRoad, h.onRoad ? h.roadName.toUpperCase() : 'OFF-ROAD');
@@ -603,18 +664,18 @@ function updateHud(h: HudState, meta: CityMeta, weather: WeatherNow) {
   setText(missionRoad, `${localClock(weather, meta)} local`);
 
   const ins = h.instruction;
-  const iconName = ins.type === 'left' ? 'turn-left' : ins.type === 'right' ? 'turn-right' : ins.type === 'arrive' ? 'arrive' : ins.type === 'rejoin' ? 'navigate' : ins.type === 'flag' ? 'flag' : 'straight';
+  const iconName = ins.type === 'left' ? 'turn-left' : ins.type === 'right' ? 'turn-right' : ins.type === 'uturn' ? 'uturn' : ins.type === 'arrive' ? 'arrive' : ins.type === 'rejoin' ? 'navigate' : ins.type === 'flag' ? 'flag' : 'straight';
   setHtml(turnIcon, icon(iconName, 19));
   setText(turnText, ins.text);
   let distTxt = '';
-  if (ins.type === 'left' || ins.type === 'right') distTxt = `in ${formatDistance(ins.distance)}`;
+  if (ins.type === 'left' || ins.type === 'right') distTxt = ins.distance < 12 ? 'NOW' : `in ${formatDistance(ins.distance)}`;
   else if (ins.type === 'arrive') distTxt = ins.distance > 25 ? formatDistance(ins.distance) : 'ARRIVE';
   else if (ins.type === 'rejoin') distTxt = 'OFF ROUTE';
   else if (ins.distance > 0) distTxt = formatDistance(ins.distance);
   setText(turnDist, distTxt);
   missionCardEl.classList.toggle('is-turn', ins.type === 'left' || ins.type === 'right');
   missionCardEl.classList.toggle('is-arrive', ins.type === 'arrive');
-  missionCardEl.classList.toggle('is-rejoin', ins.type === 'rejoin');
+  missionCardEl.classList.toggle('is-rejoin', ins.type === 'rejoin' || ins.type === 'uturn');
 
   setText(hudCitySubEl, `${meta.country} · ${localClock(weather, meta)} local`);
 }
@@ -681,42 +742,31 @@ function setMuted(m: boolean) {
   updateSoundUI();
 }
 
-function effectiveDay(): boolean {
-  if (skyMode === 'day') return true;
-  if (skyMode === 'night') return false;
-  return isLiveDay();
-}
-
 function updateSkyUI() {
-  if (game) game.setSkyMode(skyMode);
-  const day = effectiveDay();
-  setHtml(btnSky, `${icon(day ? 'sun' : 'moon', 18)}<span>${skyMode === 'live' ? 'LIVE' : skyMode === 'day' ? 'DAY' : 'NIGHT'}</span>`);
-  btnSky.classList.toggle('is-day', skyMode === 'day');
-  btnSky.title = skyMode === 'live'
-    ? 'Lighting: live local sky — click to preview another time of day (weather grip stays real)'
-    : 'Lighting: preview override — click to return to the live local sky';
-  const mark = (root: ParentNode | null) => {
+  const mode = settings.weather.sky;
+  const day = mode === 'live' ? isLiveDay() : mode !== 'night' && mode !== 'dusk';
+  setHtml(btnSky, `${icon(day ? 'sun' : 'moon', 18)}<span>${mode === 'golden' ? 'GOLDEN' : OPTIONS.sky[mode].toUpperCase()}</span>`);
+  btnSky.classList.toggle('is-day', mode === 'day');
+  btnSky.title = mode === 'live'
+    ? 'Lighting: live local sky. Click to preview another time of day (weather and grip stay the same)'
+    : `Lighting: ${OPTIONS.sky[mode].toLowerCase()}. Click to return to the live local sky`;
+  for (const root of [pauseSkyToggle, cityCardEl.querySelector('#card-sky-toggle')]) {
     root?.querySelectorAll<HTMLButtonElement>('button[data-sky]').forEach((b) => {
-      const on = b.dataset.sky === skyMode;
+      const on = b.dataset.sky === mode;
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', String(on));
     });
-  };
-  mark(pauseSkyToggle);
-  mark(cityCardEl.querySelector('#card-sky-toggle'));
+  }
   if (currentWeather && currentMeta) {
-    const liveDay = currentWeather.isDay;
-    setText(pauseSkyNote, skyMode === 'live'
-      ? `Live local sky · ${liveDay ? 'daytime' : 'night'} in ${currentMeta.name}`
-      : skyMode === 'day' ? 'Daylight preview · grip stays live' : 'Night-lights preview · grip stays live');
+    setText(pauseSkyNote, mode === 'live'
+      ? `Live local sky · ${currentWeather.isDay ? 'daytime' : 'night'} in ${currentMeta.name}`
+      : `${OPTIONS.sky[mode]} · grip stays the same`);
   }
 }
 
 function cycleSky() {
-  if (skyMode === 'live') skyMode = isLiveDay() ? 'night' : 'day';
-  else skyMode = 'live';
   audio.unlock(); audio.click();
-  updateSkyUI();
+  setSky(settings.weather.sky === 'live' ? (isLiveDay() ? 'night' : 'day') : 'live');
 }
 
 /* --------------------------------- Pause --------------------------------- */
@@ -725,16 +775,20 @@ function openPause() {
   if (!game || paused || game.phase === 'finished' || game.finishing) return;
   paused = true;
   game.setPaused(true);
-  setText(pauseCity, currentMeta?.name || '');
-  pauseWeatherLine.textContent = currentWeather && currentMeta
-    ? `${currentWeather.label}, ${Math.round(currentWeather.tempC)}°C in ${currentMeta.name} — ${weatherDrivingNote(currentWeather)}.`
-    : 'Take a breath. The streets aren’t going anywhere.';
-  updateSoundUI();
-  updateSkyUI();
+  refreshPauseText();
   pauseOverlay.hidden = false;
   setHtml(btnPause, icon('play', 19));
   btnPause.title = 'Resume';
   window.setTimeout(() => btnResume.focus(), 40);
+}
+
+function refreshPauseText() {
+  setText(pauseCity, currentMeta?.name || '');
+  pauseWeatherLine.textContent = currentWeather && currentMeta
+    ? `${currentWeather.label}, ${formatTemp(currentWeather.tempC)} in ${currentMeta.name} — ${weatherDrivingNote(currentWeather)}.`
+    : 'Take a breath. The streets aren’t going anywhere.';
+  updateSoundUI();
+  updateSkyUI();
 }
 
 function closePause(restoreFocus = true) {
@@ -776,7 +830,7 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
   setText(finishCode, (meta.code || meta.name.slice(0, 3)).toUpperCase());
   setText(finishCity, meta.name);
   if (finishNextMeta && !meta.custom) {
-    const realSky = `${weather.source === 'live' ? 'Live' : 'Estimated'} weather: ${weather.label.toLowerCase()}, ${Math.round(weather.tempC)}°C.`;
+    const realSky = `${weather.source === 'live' ? 'Live' : weather.source === 'custom' ? 'Your own' : 'Estimated'} weather: ${weather.label.toLowerCase()}, ${formatTemp(weather.tempC)}.`;
     finishCopy.textContent = isBest
       ? `Three postcards delivered in a new best time. ${realSky} Another stamp for the atlas.`
       : `Three postcards delivered. Your best in ${meta.name} still stands at ${formatTime(save.stamps[summary.cityId].time)} — the atlas keeps the stamp.`;
@@ -787,14 +841,13 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
   }
 
   const avgKmh = summary.timeSec > 0 ? (summary.distanceM / summary.timeSec) * 3.6 : 0;
-  const distTxt = (summary.distanceM / 1000).toFixed(2);
-  const driftTxt = summary.driftM >= 1000 ? `${(summary.driftM / 1000).toFixed(2)}` : `${Math.round(summary.driftM)}`;
-  const driftUnit = summary.driftM >= 1000 ? 'km' : 'm';
+  const [distTxt, distUnit] = toLongDistance(summary.distanceM);
+  const [driftTxt, driftUnit] = summary.driftM >= 1000 ? toLongDistance(summary.driftM) : formatDistance(summary.driftM).split(' ');
   const styleSub = summary.styleScore >= 12000 ? 'street legend' : summary.styleScore >= 6000 ? 'flow state' : summary.styleScore >= 3000 ? 'smooth operator' : summary.styleScore >= 1000 ? 'finding the flow' : 'chain up drifts & near misses';
   finishStats.innerHTML = `
     <div class="finish-stat"><div class="fs-label">Time</div><div class="fs-value">${formatTime(summary.timeSec)}</div><div class="fs-sub">${isBest ? (prev ? 'NEW BEST' : 'FIRST STAMP') : `BEST ${formatTime(save.stamps[summary.cityId].time)}`}</div></div>
-    <div class="finish-stat"><div class="fs-label">Distance</div><div class="fs-value">${distTxt}<small>km</small></div><div class="fs-sub">${Math.round(avgKmh)} km/h avg</div></div>
-    <div class="finish-stat"><div class="fs-label">Top speed</div><div class="fs-value">${Math.round(summary.topSpeedKmh)}<small>km/h</small></div><div class="fs-sub">${summary.resets === 0 ? '0 resets · clean' : `${summary.resets} reset${summary.resets === 1 ? '' : 's'}`}</div></div>
+    <div class="finish-stat"><div class="fs-label">Distance</div><div class="fs-value">${distTxt}<small>${distUnit}</small></div><div class="fs-sub">${Math.round(toSpeed(avgKmh))} ${speedUnit()} avg</div></div>
+    <div class="finish-stat"><div class="fs-label">Top speed</div><div class="fs-value">${Math.round(toSpeed(summary.topSpeedKmh))}<small>${speedUnit()}</small></div><div class="fs-sub">${summary.resets === 0 ? '0 resets · clean' : `${summary.resets} reset${summary.resets === 1 ? '' : 's'}`}</div></div>
     <div class="finish-stat"><div class="fs-label">Drifting</div><div class="fs-value">${driftTxt}<small>${driftUnit}</small></div><div class="fs-sub">${summary.driftM > 90 ? 'tyre whisperer' : summary.driftM > 25 ? 'sideways fun' : 'grip kept'}</div></div>
     <div class="finish-stat finish-stat-style"><div class="fs-label">Style</div><div class="fs-value">${summary.styleScore.toLocaleString('en-US')}</div><div class="fs-sub">${styleSub}</div></div>`;
   finishLandmarks.innerHTML = summary.landmarks.map((l) =>
@@ -827,6 +880,8 @@ function goHome(selectNext = true) {
   currentMeta = null;
   currentRaw = null;
   currentWeather = null;
+  liveWeather = null;
+  if (borrowedSky) { settings.weather.sky = 'live'; borrowedSky = false; }
   paused = false;
   screenGame.hidden = true;
   screenHome.hidden = false;
@@ -905,8 +960,34 @@ function bindEvents() {
   refreshMap();
   renderCityCard(false);
   renderPassport();
-  paintPreview3D = createPaintPreview(paintPreview);
+  paintPreview3D = createPaintPreview(paintPreview, settings.car);
   renderPaintShop();
+  renderKeyHelp();
+  // Keyboard focus stays on the swatch: only the pressed state changes.
+  paintSwatches.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.swatch');
+    if (!b) return;
+    const i = Number(b.dataset.paint), p = PAINT_PRESETS[i];
+    settings.car.paint = p.paint; settings.car.roof = p.roof; settings.car.stripe = p.stripe;
+    audio.unlock(); audio.click();
+    onSettingsChanged('car');
+    paintSwatches.querySelector<HTMLButtonElement>(`[data-paint="${i}"]`)?.focus();
+  });
+  customizer = createCustomizer($id('app'), {
+    settings, audio,
+    onChange: onSettingsChanged,
+    onClose: () => {
+      document.body.classList.remove('is-customizing');
+      game?.setViewShift(0);
+      if (game && paused) { pauseOverlay.hidden = false; refreshPauseText(); }
+    },
+    inGame: () => game !== null && paused,
+    muted: () => save.muted,
+    setMuted,
+  });
+  btnCustomize.addEventListener('click', () => openCustomizer('car'));
+  btnGarage.addEventListener('click', () => openCustomizer('car'));
+  btnPauseCustomize.addEventListener('click', () => openCustomizer('car'));
   bindStaticIcons();
   updateSoundUI();
   updateSkyUI();
@@ -951,9 +1032,8 @@ function bindEvents() {
   btnPauseExit.addEventListener('click', () => { audio.click(); goHome(); });
   pauseSkyToggle.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
     b.addEventListener('click', () => {
-      skyMode = (b.dataset.sky as SkyMode) || 'live';
       audio.unlock(); audio.click();
-      updateSkyUI();
+      setSky((b.dataset.sky as SkyMode) || 'live');
     });
   });
   pauseSoundToggle.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
@@ -1004,6 +1084,13 @@ function bindEvents() {
     game?.resetCar();
   });
   touchReset.addEventListener('contextmenu', (e) => e.preventDefault());
+  const touchHorn = $id<HTMLButtonElement>('touch-horn');
+  touchHorn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    audio.unlock();
+    game?.soundHorn();
+  });
+  touchHorn.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // Global keyboard shortcuts for pause / mute (works even while engine has focus)
   window.addEventListener('keydown', (e) => {
@@ -1013,12 +1100,16 @@ function bindEvents() {
       if (e.code === 'Escape' && !loaderCancel.hidden) { e.preventDefault(); loaderCancel.click(); }
       return;
     }
+    // The Customize panel handles its own keys.
+    if (customizer?.isOpen) return;
     if (screenGame.hidden) return;
-    if (e.code === 'Escape' || e.code === 'KeyP') {
+    coachKey(e.code);
+    const keys = settings.drive.keys;
+    if (e.code === 'Escape' || e.code === keys.pause) {
       if (!finishOverlay.hidden) return;
       e.preventDefault();
       togglePause();
-    } else if (e.code === 'KeyM') {
+    } else if (e.code === keys.mute && !e.repeat) {
       setMuted(!save.muted);
     }
   }, { capture: true });
@@ -1041,7 +1132,11 @@ if (new URLSearchParams(window.location.search).has('debug')) {
     get cameraModeUI() { return cameraModeUI; },
     startCity,
     goHome,
-    setSky(mode: SkyMode) { skyMode = mode; updateSkyUI(); },
+    settings,
+    audio,
+    applySettings: onSettingsChanged,
+    openCustomizer,
+    setSky,
     /** Photo-mode camera for automated landmark audit screenshots. */
     setFreeCamera(pos: [number, number, number], target: [number, number, number], fov = 55, hideHud = true) {
       if (!game) return false;
@@ -1069,15 +1164,9 @@ if (new URLSearchParams(window.location.search).has('debug')) {
     /** All landmarks defined for every city (for QA/audit tooling). */
     landmarkRegistry: LANDMARKS.map((l) => ({ id: l.id, city: l.city, name: l.name, kind: l.kind })),
     setWeather(condition: WeatherNow['condition']) {
-      if (!currentWeather || !game) return;
-      const labels: Record<WeatherNow['condition'], string> = {
-        clear: 'Clear', partly: 'Partly cloudy', overcast: 'Overcast', fog: 'Fog',
-        drizzle: 'Light drizzle', rain: 'Rain', snow: 'Snow', thunder: 'Thunderstorm',
-      };
-      const surface: WeatherNow['surface'] = condition === 'snow' ? 'snowy' : ['rain', 'drizzle', 'thunder'].includes(condition) ? 'wet' : 'dry';
-      currentWeather = { ...currentWeather, condition, label: labels[condition], surface };
-      game.weather = currentWeather;
-      setWeatherChip(currentWeather);
+      settings.weather.custom = true;
+      settings.weather.condition = condition;
+      refreshDriveWeather();
     },
   };
 }
