@@ -2,10 +2,30 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const meta = JSON.parse(readFileSync(join(ROOT, 'src/data/cities.json'), 'utf8'));
 const dir = join(ROOT, 'public/data/cities');
 let fail = 0;
+
+// Load the game's own world builder, so routes are checked with exactly the graph players drive on.
+globalThis.Path2D ??= class { moveTo() {} lineTo() {} closePath() {} rect() {} arc() {} addPath() {} };
+const vite = await createServer({
+  root: ROOT, configFile: false, appType: 'custom', logLevel: 'error',
+  server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
+});
+const { CityWorld } = await vite.ssrLoadModule('/src/game/world.ts');
+/** Every mission leg must be drivable without going the wrong way up a one-way street. */
+function wrongWayLegs(raw) {
+  const world = new CityWorld(raw);
+  const bad = [];
+  let from = world.spawnNode;
+  for (const stop of world.missions) {
+    if (!world.findRoute(from, stop.node)) bad.push(`no legal route to ${stop.name}`);
+    from = stop.node;
+  }
+  return bad;
+}
 
 function pointInPoly(x, y, pts) {
   let inside = false;
@@ -59,6 +79,7 @@ for (const m of meta) {
   }
   // landmarks inside radius
   for (const lm of raw.landmarks || []) if (Math.hypot(lm.x, lm.y) > raw.radius) errs.push(`landmark ${lm.n} outside radius`);
+  errs.push(...wrongWayLegs(raw));
   // roads/buildings sizes
   if (raw.buildings.length < 500) errs.push(`few buildings (${raw.buildings.length})`);
   if (raw.roads.length < 100) errs.push(`few roads (${raw.roads.length})`);
@@ -67,5 +88,6 @@ for (const m of meta) {
 }
 const extra = [...files].filter((f) => !meta.some((m) => `${m.id}.json` === f));
 if (extra.length) console.log('extra files:', extra.join(', '));
+await vite.close();
 if (fail) { console.error(`\n${fail} city snapshot(s) failed validation`); process.exit(1); }
 console.log('\nAll 10 city snapshots valid.');

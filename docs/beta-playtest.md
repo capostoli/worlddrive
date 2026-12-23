@@ -1,0 +1,83 @@
+# WorldDrive beta playtest: New York and Rome
+
+22 December 2026 · production build · 30 minutes per city · 17.1 km (New York), 14.9 km (Rome)
+
+**Verdict: a beautiful city renderer with a weak game inside it. Not ready to ship.** The navigation sends players head-on into traffic, the scoring rewards sitting in the resulting jam, and the landmarks you drive to are barely shown.
+
+## Update: the four P0s are fixed
+
+Same scripted driver, plus a 4-minute traffic soak per city run on the old and new code.
+
+| | Before | After |
+| --- | --- | --- |
+| Mission legs routed the wrong way | 10 of 30 | 0 of 30 |
+| Traffic samples with overlapping cars, by city | 48–96% | 0–8% |
+| Ambient cars driving the wrong way | in every city | none |
+| New York, cautious run | 8:49, 6 resets, 19,200 "street legend" | 4:32, 1 reset, 4,650 |
+| New York, fast run | 4:45, 3 resets, 18,300 | 2:39, 1 reset, 7,731 |
+| Rome, all three postcards | never finished | 7:31, 4 resets, 2,812 |
+
+The rank bars were raised after the New York runs ("street legend" now needs 12,000). PAYDAY 2 was closed for the "after" drives, which may account for some of the lap-time gains. With the GPU free the game held about 165 fps on high quality, so treat item 12 as unproven on real low-end hardware.
+
+Side effects to know about: a few streets were reopened to two-way traffic so stops can be reached legally, and some legs are longer as a result of obeying one-way streets (Rome to the Pantheon is now 3.4 km, was 2.6 km). Occasional queues of 30–50 seconds still happen. `R` now picks the side of a divided road that leads onward.
+
+Everything below is the original report.
+
+## How it was tested
+
+- A scripted driver used real key presses; I reviewed sampled screenshots and the event log. It is clumsier than a human, so treat stuck counts and lap times as indicative. Items marked **[proven]** were also confirmed in code or by a direct test.
+- PAYDAY 2 was sharing the GPU, so frame rates are not a fair benchmark. The game dropped itself to "low" quality.
+- To keep game time equal to real time at low fps, the test harness sub-stepped the simulation in memory. No game source was changed.
+- **Not tested:** sound, touch, gamepad, daylight, rain or snow, live city search, the other eight cities (except their routes).
+
+## P0: fix before anyone else plays
+
+1. **Missions route you the wrong way up one-way streets. [proven]** 69% of New York's first leg (1,073 of 1,549 m) runs against traffic. It affects 10 of 30 mission legs in 7 of 10 cities; one 2.5 km leg in Rio is wrong-way throughout. If no legal route exists, `engine.ts:813` drops one-way rules for the *whole* route. In Rome the legal leg took 3 min, the wrong-way leg nearly 7.
+   **Fix:** penalise wrong-way edges heavily instead of ignoring direction; move spawns and drop-offs that have no legal route; fail `validate:data` on any wrong-way leg.
+2. **Traffic jams solid and cars merge into each other. [proven]** Cars were stationary for up to 84 s. Some pair of traffic cars had centres under 2 m apart in 63% of New York samples and 91% of Rome samples. The following gap is a fixed 5.6 m between centres (`traffic.ts:475`), whatever the vehicle length, so buses swallow cars.
+   **Fix:** use real vehicle lengths, reserve junctions, and re-route or despawn off-screen cars stuck for more than about 10 s.
+3. **Some traffic is forced to drive the wrong way. [proven]** On roads under 6.6 m, `allowed()` (`traffic.ts:210`) ignores the one-way tag. 5 of Rome's 34 cars were doing this at once.
+   **Fix:** check `oneway` before the narrow-road rule.
+4. **Style scoring rewards bad driving. [proven]** An 8:49 New York run with 6 resets scored 19,200, "street legend". A 4:45 run scored 18,300. Rome reached 56,350 without finishing. The top rank needs only 6,000. Across both hours: 498 near misses, 1 drift. A near miss needs only 15 km/h and 3.25–5.6 m between centres, which is ordinary passing.
+   **Fix:** require real closing speed and body-to-body clearance, exclude stopped cars, penalise crashes and resets, and re-tune the ranks.
+
+## P1: major
+
+5. **Turn prompts vanish at the turn. [proven]** Inside the last 10 m, "Turn left onto 7th Avenue" becomes "Continue on West 57th Street" (`engine.ts:1003`). Logged 10 times. **Fix:** hold the prompt until the junction is cleared.
+6. **No U-turn guidance.** After the Colosseum the route starts behind you, but the HUD says "Turn left onto Via Panisperna in 1.0 km". **Fix:** add a "Turn around" instruction, or plan from the car's heading.
+7. **Landmarks have no payoff. [proven]** Delivery fires within 19 m of a road point, at any speed, with no stop and no camera move. The Colosseum toast appeared over a view of queued cars; the Pantheon was in none of the arrival frames. **Fix:** frame the landmark for 2–3 s and make the postcard an actual photo.
+8. **There is no game after the first run.** No timer pressure, targets, medals, unlocks, delivery variety or failure. Bonus landmarks give nothing when reached. **Fix:** par times with bronze/silver/gold, randomised deliveries, and rewards for discoveries.
+9. **Slow PCs get slow motion and better times. [proven]** Frames are capped at 34 ms (`engine.ts:253`). At about 11 fps, 8.0 real seconds counted as 3.0 on the mission clock. **Fix:** fixed-timestep simulation with catch-up.
+10. **Typical laptops never show the controls. [proven]** Key hints are hidden at 1280 px wide and below; "How it works" is hidden at 840 px high and below. Only the pause menu lists the keys. **Fix:** a first-drive prompt that stays until each key is used.
+11. **The chase camera ignores vehicles and trees. [proven]** It avoids buildings only. In jams, a bus or van hides your car. **Fix:** fade or avoid blockers.
+12. **"Low" quality is not low. [proven]** It still draws about 3–3.5 million triangles. Going from 1418×802 to 640×360 gave only 18 → 26 fps, so geometry looks like the limit. **Fix:** cut distant geometry, parked cars and props on low.
+
+## P2: polish and credibility
+
+13. **Street furniture is a ghost. [proven]** 58 of 60 street lamps could be driven straight through. Trees and food carts have no collision code either, while parked cars stop you dead. **Fix:** solid trees, breakaway props.
+14. **Crashes have no consequence.** No damage, no time penalty, and `R` is free. New York used 17 recoveries, Rome 22.
+15. **HUD collision at 1280 px.** The weather chip covers the mission progress bars. The card also takes the top centre of the view, where the road and landmarks are.
+16. **Labels overlap.** "Grand Central Terminal" and "Empire State Building" print over each other, as do "NEAR MISS" and "FLOW LOST".
+17. **The hood camera slides backwards with speed. [proven]** From 0.50 m ahead of centre at rest to 0.63 m behind it at 120 km/h, at 60 fps. **Fix:** lock its position to the car.
+18. **Streets feel copy-pasted.** Both cities are walls of similar lit shopfronts. At 00:33 Rome has daytime crowds and open shops.
+19. **Evening players always get a dark city.** Live time makes the first impression murky and hides the landmarks. **Fix:** default the first drive to daylight or golden hour.
+20. **Rome's opening shot is blocked** by a huge traffic light filling the left of the frame.
+21. **Settings are thin. [proven]** Sound is on/off only; no volume, key remapping, graphics quality or units option in the menus.
+22. **The README is out of date. [proven]** It says up to 14 cars (it is 34), that traffic ignores lights (it obeys them), and that routing is undirected (it is not, until the fallback).
+
+## What works
+
+- The atlas, passport and finish card look finished and distinctive.
+- Real street names, signage and night lighting give a strong first minute.
+- No JavaScript exceptions were captured, and memory stayed flat over four restarts.
+
+## Fix order
+
+1, 3 and 2 first: they are one connected failure and probably cause much of the frustration. Then 4 and 5, which look like small changes. Then 7 and 8, which decide whether anyone plays twice.
+
+## Evidence
+
+| | |
+| --- | --- |
+| ![Bus jam hiding the player](beta-playtest/nyc-bus-jam.jpg) Bus jam on the first New York leg | ![Street legend finish card](beta-playtest/nyc-street-legend.jpg) 6 resets, "street legend" |
+| ![Colosseum delivery](beta-playtest/rome-colosseum-delivery.jpg) The Colosseum "payoff" | ![Wrong-way route in Rome](beta-playtest/rome-wrong-way.jpg) The Rome route, facing oncoming traffic |

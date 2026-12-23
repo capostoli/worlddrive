@@ -93,6 +93,10 @@ const ARRIVAL_RADIUS = 19;
 const MAX_FWD = 37.5; // m/s (~135 km/h)
 const MAX_OFFROAD = 14.5;
 const MAX_REVERSE = 11.5;
+/** Impacts softer than this (m/s, about 9 km/h) are parking nudges: no style penalty. */
+const CRASH_IMPACT = 2.4;
+/** Style lost for a manual recovery or a splash. */
+const RECOVERY_PENALTY = 250;
 
 export class Game {
   readonly canvas: HTMLCanvasElement;
@@ -138,6 +142,7 @@ export class Game {
   flowT = 0;
   popups: ScorePopup[] = [];
   private driftChainT = 0;
+  private crashCooldown = 0;
 
   car: CarState;
   route: Route | null = null;
@@ -367,6 +372,7 @@ export class Game {
     this.edgeWarnT = Math.max(0, this.edgeWarnT - dt);
     if (this.edgeWarnT === 0) this.edgeToastArmed = true;
     this.routeCooldown = Math.max(0, this.routeCooldown - dt);
+    this.crashCooldown = Math.max(0, this.crashCooldown - dt);
     this.updatePopups(dt);
     if (this.flowT > 0 && this.phase === 'driving' && !this.paused) {
       this.flowT -= dt;
@@ -631,7 +637,7 @@ export class Game {
       this.shake = Math.min(13, this.shake + wallImpact * 0.85);
       this.audio.crash(wallImpact / 14);
       this.spawnSparks(nx - wallNx * 1.35, ny - wallNy * 1.35, Math.min(9, Math.round(wallImpact * 0.6)));
-      if (wallImpact > 5.2) this.breakFlow(true);
+      this.crashPenalty(wallImpact);
     }
     car.x = nx; car.y = ny;
 
@@ -644,7 +650,7 @@ export class Game {
         this.shake = Math.min(13, this.shake + worst.impact * 0.8);
         this.audio.crash(worst.impact / 14);
         this.spawnSparks(worst.x, worst.y, Math.min(8, Math.round(worst.impact * 0.55)));
-        if (worst.impact > 4.4) this.breakFlow(true);
+        this.crashPenalty(worst.impact);
       }
     }
 
@@ -715,9 +721,10 @@ export class Game {
 
     // Near-miss style bonuses for threading past ambient traffic.
     if (this.phase === 'driving' && !this.finishing) {
-      const misses = this.traffic.detectNearMisses(car, Math.abs(car.vf));
-      for (const t of misses) {
-        this.awardStyle('NEAR MISS', 150, (car.x + t.x) * 0.5, (car.y + t.y) * 0.5, '#8fe3d0');
+      // The faster and tighter the pass, the more it is worth.
+      for (const m of this.traffic.detectNearMisses(car)) {
+        const base = Math.round(40 + m.closing * 5 + (1 - m.gap) * 70);
+        this.awardStyle('NEAR MISS', base, (car.x + m.car.x) * 0.5, (car.y + m.car.y) * 0.5, '#8fe3d0');
         this.audio.whoosh();
       }
     }
@@ -765,7 +772,23 @@ export class Game {
     this.addPopup(`${label} +${pts}`, x, y, color);
   }
 
-  /** Break the chain after a heavy crash, splash or manual reset. */
+  /** Take style points away, never below zero. */
+  private loseStyle(label: string, points: number) {
+    const lost = Math.min(this.styleScore, points);
+    if (lost > 0) this.addPopup(`${label} −${lost}`, this.car.x, this.car.y, '#ff9a82');
+    this.styleScore -= lost;
+  }
+
+  /** Any real knock ends the flow chain and costs style in proportion to how hard it was. */
+  private crashPenalty(impact: number) {
+    if (impact < CRASH_IMPACT) return;
+    this.breakFlow(false);
+    if (this.crashCooldown > 0) return; // one accident, one penalty, however long the scrape
+    this.crashCooldown = 0.9;
+    this.loseStyle('CRASH', Math.round((60 + impact * 22) / 10) * 10);
+  }
+
+  /** Break the chain after a crash, splash or manual reset. */
   breakFlow(showPopup = true) {
     const had = this.flowChain > 0 || this.styleMult > 1;
     this.flowChain = 0;
@@ -905,7 +928,8 @@ export class Game {
     this.splashT = 1.15;
     this.splashResetScheduled = true;
     this.resets++;
-    this.breakFlow(true);
+    this.breakFlow(false);
+    this.loseStyle('SPLASH', RECOVERY_PENALTY);
     this.car.vx = 0; this.car.vy = 0; this.car.vf = 0; this.car.vr = 0;
     this.audio.splash();
     this.shake = Math.max(this.shake, 5);
@@ -925,7 +949,7 @@ export class Game {
   /** Manual reset (R key / touch button): hop to the nearest comfortable street in the drivable network. */
   resetCar() {
     if (this.phase !== 'driving' || this.finishing || this.splashT > 0) return;
-    const node = this.world.nearestComfortableNode(this.car.x, this.car.y);
+    const node = this.world.recoveryNode(this.car.x, this.car.y, this.currentTarget()?.node ?? -1);
     if (node < 0) return;
     const nx = this.world.nodeX[node], ny = this.world.nodeY[node];
     // Prefer heading toward the current target if close, else align with previous heading via an adjacent road edge
@@ -951,6 +975,7 @@ export class Game {
     this.roadInfo = this.world.nearestRoad(nx, ny);
     this.resets++;
     this.breakFlow(false);
+    this.loseStyle('RECOVERY', RECOVERY_PENALTY);
     this.recalcRoute();
     // Face along the first route segment, not merely "roughly towards" the landmark — dual carriageways and
     // curving old towns otherwise tempt the player (and autopilots) into an impossible U-turn.

@@ -8,6 +8,10 @@ export const AREA_KINDS = ['grass', 'forest', 'park', 'garden', 'pitch', 'sand',
 /** Multiplier on edge length for routing: prefer main roads slightly, penalise alleys/service lanes. */
 const CLASS_COST = [0.9, 0.9, 0.92, 0.95, 1.0, 1.05, 1.15, 1.35, 1.05, 1.0];
 const MIN_COST = 0.9;
+/** Cost multiplier for driving against a one-way street, used only when no legal route exists. */
+const WRONG_WAY_COST = 12;
+/** A stop or spawn may shift this much further away to sit on a street that can be driven to and from legally. */
+const LEGAL_SNAP_SLACK = 25;
 
 export interface Road {
   idx: number;
@@ -285,6 +289,10 @@ export class CityWorld {
   spawnY = 0;
   spawnHeading = 0;
   compSizes: number[] = [];
+  /** 1 for nodes that can legally be driven both to and from everywhere else in the core street network. */
+  coreNode: Uint8Array = new Uint8Array(0);
+  /** One-way streets reopened to two-way traffic because the map edge cut the loop they belonged to. */
+  reopenedRoads: number[] = [];
 
   // Spatial indices
   private roadGrid = new Map<number, number[]>(); // seg index list
@@ -304,8 +312,9 @@ export class CityWorld {
     this.buildSpatial();
     this.computePlayRadius();
     this.buildGraph(raw);
-    this.buildParkedCars(raw);
     this.resolveLandmarks(raw);
+    this.connectOneWayNetwork();
+    this.buildParkedCars(raw);
   }
 
   /**
@@ -745,14 +754,147 @@ export class CityWorld {
     }
   }
 
-  /** Nearest node in the drivable component that sits on a comfortable street (not a 4m service alley or ramp). */
-  nearestComfortableNode(x: number, y: number): number {
-    return this.nearestDropoffNode(x, y);
+  /**
+   * Clipping OpenStreetMap at the city radius cuts one-way loops that close outside the map, which can leave the
+   * spawn or a postcard stop reachable only by driving against traffic. Shift the spawn or stop a few metres when
+   * that is enough; otherwise reopen the shortest severed stretch as a two-way street. The road itself changes,
+   * so navigation, traffic, parking, signs and lane paint all agree about it.
+   */
+  private connectOneWayNetwork() {
+    this.coreNode = this.computeCoreNodes();
+    if (!this.coreNode[this.spawnNode]) {
+      const node = this.nearestDropoffNode(this.spawnX, this.spawnY, true);
+      if (node >= 0 && Math.hypot(this.nodeX[node] - this.spawnX, this.nodeY[node] - this.spawnY) <= LEGAL_SNAP_SLACK) {
+        this.spawnNode = node;
+        this.spawnX = this.nodeX[node];
+        this.spawnY = this.nodeY[node];
+      }
+    }
+    for (const lm of this.landmarks) {
+      if (this.coreNode[lm.node]) continue;
+      const node = this.nearestDropoffNode(lm.x, lm.y, true);
+      if (node < 0) continue;
+      const dist = Math.hypot(this.nodeX[node] - lm.x, this.nodeY[node] - lm.y);
+      if (dist > lm.roadDist + LEGAL_SNAP_SLACK) continue;
+      lm.node = node; lm.roadX = this.nodeX[node]; lm.roadY = this.nodeY[node]; lm.roadDist = dist;
+    }
+    for (const node of [this.spawnNode, ...this.landmarks.map((l) => l.node)]) {
+      if (this.coreNode[node]) continue;
+      this.reopenPath(node, true);
+      this.reopenPath(node, false);
+      this.coreNode = this.computeCoreNodes();
+    }
   }
 
-  private nearestDropoffNode(x: number, y: number): number {
+  /** Largest strongly connected part of the main component, following one-way streets (iterative Kosaraju). */
+  private computeCoreNodes(): Uint8Array {
+    const n = this.nodeX.length;
+    const seen = new Uint8Array(n);
+    const order: number[] = [];
+    const stack: number[] = [];
+    const cursor: number[] = [];
+    for (const start of this.allNodesInMain) {
+      if (seen[start]) continue;
+      seen[start] = 1;
+      stack.push(start); cursor.push(0);
+      while (stack.length) {
+        const top = stack.length - 1;
+        const edges = this.adj[stack[top]];
+        if (cursor[top] >= edges.length) { order.push(stack.pop()!); cursor.pop(); continue; }
+        const e = edges[cursor[top]++];
+        if (e.oneway < 0 || seen[e.to]) continue;
+        seen[e.to] = 1;
+        stack.push(e.to); cursor.push(0);
+      }
+    }
+    const assigned = new Uint8Array(n);
+    let best: number[] = [];
+    for (let i = order.length - 1; i >= 0; i--) {
+      if (assigned[order[i]]) continue;
+      assigned[order[i]] = 1;
+      const group = [order[i]];
+      for (let k = 0; k < group.length; k++) {
+        // Travelling an edge backwards is legal exactly when its twin does not run with a one-way street.
+        for (const e of this.adj[group[k]]) {
+          if (e.oneway > 0 || assigned[e.to]) continue;
+          assigned[e.to] = 1;
+          group.push(e.to);
+        }
+      }
+      if (group.length > best.length) best = group;
+    }
+    const core = new Uint8Array(n);
+    for (const u of best) core[u] = 1;
+    return core;
+  }
+
+  /** Reopen the fewest metres of one-way street that let `node` be left (`outbound`) or reached legally. */
+  private reopenPath(node: number, outbound: boolean) {
+    const n = this.nodeX.length;
+    const dist = new Float64Array(n).fill(Infinity);
+    const came = new Int32Array(n).fill(-1);
+    const closed = new Uint8Array(n);
+    const open = new MinHeap();
+    dist[node] = 0;
+    open.push(0, node);
+    let end = -1;
+    while (open.size) {
+      const u = open.pop()!.val;
+      if (closed[u]) continue;
+      closed[u] = 1;
+      if (this.coreNode[u]) { end = u; break; }
+      for (const e of this.adj[u]) {
+        const against = outbound ? e.oneway < 0 : e.oneway > 0;
+        const d = dist[u] + e.len * (against ? 1 : 0.02);
+        if (d < dist[e.to]) { dist[e.to] = d; came[e.to] = u; open.push(d, e.to); }
+      }
+    }
+    const roads = new Set<number>();
+    for (let v = end; v >= 0 && came[v] >= 0; v = came[v]) {
+      const options = this.adj[came[v]].filter((e) => e.to === v);
+      if (options.some((e) => (outbound ? e.oneway >= 0 : e.oneway <= 0))) continue;
+      if (options.length) roads.add(options.reduce((a, b) => (b.len < a.len ? b : a)).roadIdx);
+    }
+    if (!roads.size) return;
+    for (const idx of roads) { this.roads[idx].oneway = false; this.reopenedRoads.push(idx); }
+    for (const list of this.adj) for (const e of list) if (roads.has(e.roadIdx)) e.oneway = 0;
+  }
+
+  /** Nearest node in the drivable component that sits on a comfortable street (not a 4m service alley or ramp). */
+  nearestComfortableNode(x: number, y: number): number {
+    const any = this.nearestDropoffNode(x, y);
+    const legal = this.nearestDropoffNode(x, y, true);
+    if (legal < 0 || any < 0) return any;
+    const d = (i: number) => Math.hypot(this.nodeX[i] - x, this.nodeY[i] - y);
+    return d(legal) <= d(any) + LEGAL_SNAP_SLACK * 2 ? legal : any;
+  }
+
+  /**
+   * Where to put the player back on the road. The nearest spot can be the far side of a divided road, which points
+   * away from the next stop and costs a long legal detour, so weigh every spot close by on its route onward too.
+   */
+  recoveryNode(x: number, y: number, target: number): number {
+    let best = this.nearestComfortableNode(x, y);
+    if (best < 0 || target < 0) return best;
+    const dist = (i: number) => Math.hypot(this.nodeX[i] - x, this.nodeY[i] - y);
+    const onward = (i: number) => this.findRoute(i, target)?.length ?? Infinity;
+    const nearest = dist(best);
+    let bestScore = onward(best) + nearest * 3;
+    const options = this.allNodesInMain
+      .filter((i) => i !== best && this.coreNode[i] === 1 && dist(i) < nearest + 40 && this.adj[i].some((e) => e.cls <= 5 && e.w >= 6.2))
+      .sort((a, b) => dist(a) - dist(b))
+      .slice(0, 10);
+    for (const i of options) {
+      const score = onward(i) + dist(i) * 3;
+      if (score < bestScore) { bestScore = score; best = i; }
+    }
+    return best;
+  }
+
+  private nearestDropoffNode(x: number, y: number, coreOnly = false): number {
     let good = -1, goodD = Infinity;
     for (const i of this.allNodesInMain) {
+      if (coreOnly && !this.coreNode[i]) continue;
       const dx = this.nodeX[i] - x, dy = this.nodeY[i] - y;
       const d2 = dx * dx + dy * dy;
       if (d2 >= goodD * goodD) continue;
@@ -763,6 +905,7 @@ export class CityWorld {
       if (ok) { good = i; goodD = Math.sqrt(d2); }
     }
     if (good >= 0 && goodD <= 430) return good;
+    if (coreOnly) return -1;
     return this.nearestReachableNode(x, y);
   }
 
@@ -925,8 +1068,9 @@ export class CityWorld {
 
   /**
    * A* over the real road graph. Returns null if unreachable.
-   * One-way streets are respected (edges that run against them are skipped) unless `allowWrongWay` is set,
-   * which callers use as a fallback so a clipped map can never leave a destination unreachable.
+   * One-way streets are respected (edges that run against them are skipped) unless `allowWrongWay` is set. Callers
+   * use that as a fallback when the player has wandered onto a severed street: wrong-way edges then cost so much
+   * that the route rejoins the legal network by the shortest possible stretch.
    */
   findRoute(from: number, to: number, allowWrongWay = false): Route | null {
     if (from < 0 || to < 0) return null;
@@ -951,7 +1095,7 @@ export class CityWorld {
       for (const e of this.adj[u]) {
         if (closed[e.to]) continue;
         if (!allowWrongWay && e.oneway < 0) continue;
-        const ng = g[u] + e.cost;
+        const ng = g[u] + (e.oneway < 0 ? e.cost * WRONG_WAY_COST : e.cost);
         if (ng < g[e.to]) {
           g[e.to] = ng;
           came[e.to] = u;

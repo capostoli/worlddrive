@@ -33,7 +33,16 @@ export interface TrafficCar {
   nearMissCooldown: number;
   hitCooldown: number;
   zest: number;
+  /** Seconds spent held up by the player's car (drives the horn). */
   blocked: number;
+  /** Seconds spent queueing for a junction, and spent stationary for any reason other than a red light. */
+  waiting: number;
+  stuck: number;
+  /** Near-miss tracking while the player is alongside: closest body gap so far and the closing speed there. */
+  passGap: number;
+  passSpeed: number;
+  /** Set when the player touched this car during the current pass, which voids the near miss. */
+  passHit: boolean;
   /** Bézier joining the previous edge's lane to this one (second half of a junction turn). */
   inCurve: LaneCurve | null;
   /** Bézier joining this edge's lane to the next one (first half of a junction turn). */
@@ -60,7 +69,12 @@ interface TEdge {
   /** Kerbside parking on the left / right of a→b. */
   parkL: boolean;
   parkR: boolean;
+  /** Lane centre (metres to the right of a→b) for each legal direction; null when traffic may not go that way. */
+  laneFwd: number | null;
+  laneBack: number | null;
 }
+
+export interface NearMiss { car: TrafficCar; gap: number; closing: number }
 
 export interface TrafficCollision {
   x: number;
@@ -116,6 +130,39 @@ const BUS_COLORS: Record<string, number[]> = {
 
 export const TRAFFIC_COUNT = 34;
 
+/** Bumper-to-bumper gap kept in a stationary queue (metres). */
+const QUEUE_GAP = 1.5;
+/** Two lanes on one street need their centres at least this far apart, or traffic treats it as one lane. */
+const MIN_LANE_SEP = 2.3;
+/** A near miss needs this body-to-body gap (m) or less, this player speed and this closing speed (m/s). */
+const NEAR_MISS_GAP = 1.0, NEAR_MISS_SPEED = 9.7, NEAR_MISS_CLOSING = 7;
+/** Player hull half-length and half-width (metres). */
+const PLAYER_HL = 2.18, PLAYER_HW = 0.94;
+
+/** Gap in metres between two oriented boxes (0 when they overlap), by separating axes plus corner distance. */
+function boxGap(
+  ax: number, ay: number, ah: number, ahl: number, ahw: number,
+  bx: number, by: number, bh: number, bhl: number, bhw: number,
+): number {
+  let best = Infinity;
+  let overlap = true;
+  const side = (px: number, py: number, ph: number, phl: number, phw: number, qx: number, qy: number, qh: number, qhl: number, qhw: number) => {
+    const c = Math.cos(qh), n = Math.sin(qh), pc = Math.cos(ph), pn = Math.sin(ph);
+    let minF = Infinity, maxF = -Infinity, minR = Infinity, maxR = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      const lf = k < 2 ? phl : -phl, lr = k % 2 ? phw : -phw;
+      const dx = px + pc * lf - pn * lr - qx, dy = py + pn * lf + pc * lr - qy;
+      const f = dx * c + dy * n, r = -dx * n + dy * c;
+      minF = Math.min(minF, f); maxF = Math.max(maxF, f); minR = Math.min(minR, r); maxR = Math.max(maxR, r);
+      best = Math.min(best, Math.hypot(Math.max(0, Math.abs(f) - qhl), Math.max(0, Math.abs(r) - qhw)));
+    }
+    if (minF > qhl || maxF < -qhl || minR > qhw || maxR < -qhw) overlap = false;
+  };
+  side(ax, ay, ah, ahl, ahw, bx, by, bh, bhl, bhw);
+  side(bx, by, bh, bhl, bhw, ax, ay, ah, ahl, ahw);
+  return overlap ? 0 : best;
+}
+
 function weightedIndex(weights: number[], r: number): number {
   let total = 0;
   for (const w of weights) total += w;
@@ -126,6 +173,9 @@ function weightedIndex(weights: number[], r: number): number {
   }
   return weights.length - 1;
 }
+
+/** What the traffic needs to know about the player's car. */
+export interface PlayerPose { x: number; y: number; heading: number }
 
 /**
  * Ambient city traffic: lightweight kinematic cars that follow the real OSM road graph, keep to the correct
@@ -138,14 +188,16 @@ export class TrafficSystem {
   private readonly leftHanded: boolean;
   private readonly edges: TEdge[] = [];
   private readonly nodeEdges: number[][] = [];
+  /** 1 for each directed lane (2 × edge + 0 for a→b, 1 for b→a) traffic can use without ever hitting a dead end. */
+  private laneLive: Uint8Array = new Uint8Array(0);
+  /** Cars currently inside, or committed to, each junction. */
+  private readonly junctions = new Map<number, TrafficCar[]>();
   private readonly active: boolean;
   private readonly cityId: string;
   private readonly variantCount: number;
   private readonly mix: number[];
   /** Optional live traffic-signal controller (set by the game once the street furniture exists). */
   signalQuery: SignalQuery | null = null;
-  private prevPx: number | null = null;
-  private prevPy = 0;
 
   constructor(world: CityWorld, meta: CityMeta, count = TRAFFIC_COUNT, variantCount = TRAFFIC_VARIANT_COUNT) {
     this.world = world;
@@ -155,6 +207,14 @@ export class TrafficSystem {
     this.mix = CITY_MIX[this.cityId] || DEFAULT_MIX;
     const nodeCount = world.nodeX.length;
     this.nodeEdges = Array.from({ length: nodeCount }, () => []);
+    // Streets with room for one lane carry traffic one way; along the mission route, make that the player's way.
+    const missionWay = new Set<number>();
+    let from = world.spawnNode;
+    for (const stop of world.missions) {
+      const nodes = world.findRoute(from, stop.node)?.nodes ?? [];
+      for (let i = 1; i < nodes.length; i++) missionWay.add(nodes[i - 1] * nodeCount + nodes[i]);
+      from = stop.node;
+    }
     for (let u = 0; u < nodeCount; u++) {
       if (world.nodeComp[u] !== world.mainComp) continue;
       for (const e of world.adj[u]) {
@@ -171,27 +231,40 @@ export class TrafficSystem {
           oneway: e.oneway,
           parkL: e.fwd ? road.parkL : road.parkR,
           parkR: e.fwd ? road.parkR : road.parkL,
+          laneFwd: null, laneBack: null,
         });
+        const along = missionWay.has(u * nodeCount + e.to), against = missionWay.has(e.to * nodeCount + u);
+        this.assignLanes(this.edges[idx], along === against ? e.fwd : along);
         this.nodeEdges[u].push(idx);
         this.nodeEdges[e.to].push(idx);
       }
     }
-    this.active = this.edges.length > 10;
+    this.findCirculation();
+    this.active = this.edges.length > 10 && this.laneLive.some((v) => v === 1);
     if (!this.active) return;
+    // The renderer allocates its meshes from this list, so the cast is complete from the start: when the streets
+    // around the spawn are full, the rest begin further out and are recycled towards the player.
     for (let i = 0; i < count; i++) {
-      const variant = weightedIndex(this.mix, Math.random());
-      const car: TrafficCar = {
-        edge: 0, dir: 1, nextEdge: 0, nextDir: 1, s: 0, speed: 0,
-        x: world.spawnX, y: world.spawnY, heading: 0, vx: 0, vy: 0,
-        colorIdx: this.pickColor(variant), variant, scale: 0.94 + Math.random() * 0.12,
-        len: TRAFFIC_VARIANT_INFO[variant]?.length ?? 4.1, wid: TRAFFIC_VARIANT_INFO[variant]?.width ?? 1.84,
-        braking: false, stun: 0, nearMissCooldown: 0, hitCooldown: 0,
-        zest: 0.86 + Math.random() * 0.28, blocked: 0,
-        inCurve: null, outCurve: null,
-      };
-      this.assignCar(car, world.spawnX, world.spawnY, 58, 205, true);
-      this.cars.push(car);
+      if (!this.addCar(world.spawnX, world.spawnY, 45, 235) && !this.addCar(world.spawnX, world.spawnY, 235, 2500)) break;
     }
+  }
+
+  /** Add one car to the cast, if there is a clear stretch of street for it. */
+  private addCar(px: number, py: number, minR: number, maxR: number): boolean {
+    const variant = weightedIndex(this.mix, Math.random());
+    const car: TrafficCar = {
+      edge: 0, dir: 1, nextEdge: 0, nextDir: 1, s: 0, speed: 0,
+      x: px, y: py, heading: 0, vx: 0, vy: 0,
+      colorIdx: this.pickColor(variant), variant, scale: 0.94 + Math.random() * 0.12,
+      len: TRAFFIC_VARIANT_INFO[variant]?.length ?? 4.1, wid: TRAFFIC_VARIANT_INFO[variant]?.width ?? 1.84,
+      braking: false, stun: 0, nearMissCooldown: 0, hitCooldown: 0,
+      zest: 0.86 + Math.random() * 0.28, blocked: 0,
+      waiting: 0, stuck: 0, passGap: Infinity, passSpeed: 0, passHit: false,
+      inCurve: null, outCurve: null,
+    };
+    if (!this.assignCar(car, px, py, minR, maxR)) return false;
+    this.cars.push(car);
+    return true;
   }
 
   /** Livery for a body style: taxis and buses wear their city's colours, vans/trucks are mostly white. */
@@ -206,80 +279,125 @@ export class TrafficSystem {
 
   /** True when a car may travel along `idx` in direction `dir`. */
   private allowed(idx: number, dir: 1 | -1): boolean {
-    const e = this.edges[idx];
-    if (e.w < 6.6) return dir === 1; // too narrow for two lanes: treat as one-way so cars never meet head-on
-    return e.oneway === 0 || e.oneway === dir;
+    return this.laneLive[idx * 2 + (dir === 1 ? 0 : 1)] === 1;
   }
 
-  /** Try to place a car on a random drivable edge in an annulus around (px, py). */
-  private assignCar(car: TrafficCar, px: number, py: number, minR: number, maxR: number, initial = false): void {
-    if (!this.edges.length) return;
-    for (let attempt = 0; attempt < 140; attempt++) {
-      const idx = attempt < 80
-        ? Math.floor(Math.random() * this.edges.length)
-        : (Math.floor(Math.random() * this.edges.length) + attempt * 37) % this.edges.length;
+  /**
+   * Work out where traffic drives on this street. One-way streets use the middle of whatever carriageway kerbside
+   * parking leaves. Two-way streets get a lane each way when two cars really fit side by side; narrower ones carry
+   * ambient traffic in one direction only (`forward` = a→b) so cars never meet head-on.
+   */
+  private assignLanes(e: TEdge, forward: boolean): void {
+    const half = e.w / 2;
+    const clearR = half - (e.parkR ? 3.3 : 1.25);
+    const clearL = half - (e.parkL ? 3.3 : 1.25);
+    const mid = (clearR - clearL) / 2;
+    const single = clamp(mid, Math.min(mid, -clearL + 1.1), Math.max(mid, clearR - 1.1));
+    if (e.oneway !== 0) {
+      if (e.oneway > 0) e.laneFwd = single; else e.laneBack = single;
+      return;
+    }
+    // Offsets are measured to the right of a→b; keep-right traffic going a→b sits on the positive side.
+    let right = clamp(clearR - 1.2, 0, 3.05), left = -clamp(clearL - 1.2, 0, 3.05);
+    if (right - left < MIN_LANE_SEP && clearL + clearR >= MIN_LANE_SEP + 1.8) {
+      right = mid + MIN_LANE_SEP / 2; left = mid - MIN_LANE_SEP / 2;
+    }
+    if (right - left >= MIN_LANE_SEP - 1e-6) {
+      e.laneFwd = this.leftHanded ? left : right;
+      e.laneBack = this.leftHanded ? right : left;
+    } else if (forward) e.laneFwd = single;
+    else e.laneBack = single;
+  }
+
+  /**
+   * Keep traffic on lanes it can drive along forever. The directed lanes are grouped into strongly connected sets,
+   * where a lane leads to every legal exit except its own reverse. Those circuits, plus every lane that feeds into
+   * one, are live; the rest only run into the clipped map edge or a cul-de-sac and stay empty.
+   */
+  private findCirculation(): void {
+    const n = this.edges.length * 2;
+    const lane = (l: number) => { const e = this.edges[l >> 1]; return l & 1 ? e.laneBack : e.laneFwd; };
+    const exits: number[][] = Array.from({ length: n }, () => []);
+    const entries: number[][] = Array.from({ length: n }, () => []);
+    for (let l = 0; l < n; l++) {
+      if (lane(l) === null) continue;
+      const e = this.edges[l >> 1];
+      const node = l & 1 ? e.a : e.b;
+      for (const idx of this.nodeEdges[node]) {
+        const next = idx * 2 + (this.edges[idx].a === node ? 0 : 1);
+        if (next === (l ^ 1) || lane(next) === null) continue;
+        exits[l].push(next); entries[next].push(l);
+      }
+    }
+    const seen = new Uint8Array(n);
+    const order: number[] = [];
+    for (let s0 = 0; s0 < n; s0++) {
+      if (seen[s0]) continue;
+      seen[s0] = 1;
+      const stack = [s0], cursor = [0];
+      while (stack.length) {
+        const top = stack.length - 1;
+        if (cursor[top] >= exits[stack[top]].length) { order.push(stack.pop()!); cursor.pop(); continue; }
+        const v = exits[stack[top]][cursor[top]++];
+        if (!seen[v]) { seen[v] = 1; stack.push(v); cursor.push(0); }
+      }
+    }
+    this.laneLive = new Uint8Array(n);
+    const live: number[] = [];
+    const done = new Uint8Array(n);
+    for (let i = order.length - 1; i >= 0; i--) {
+      if (done[order[i]]) continue;
+      done[order[i]] = 1;
+      const group = [order[i]];
+      for (let k = 0; k < group.length; k++) for (const v of entries[group[k]]) if (!done[v]) { done[v] = 1; group.push(v); }
+      let metres = 0;
+      for (const l of group) metres += this.edges[l >> 1].len;
+      if (group.length < 4 || metres < 400) continue;
+      for (const l of group) { this.laneLive[l] = 1; live.push(l); }
+    }
+    for (let k = 0; k < live.length; k++) {
+      for (const v of entries[live[k]]) if (!this.laneLive[v]) { this.laneLive[v] = 1; live.push(v); }
+    }
+  }
+
+  private halfLen(c: TrafficCar): number { return (c.len / 2) * c.scale; }
+  private halfWid(c: TrafficCar): number { return (c.wid / 2) * c.scale; }
+
+  /** Try to place a car on a random drivable edge in an annulus around (px, py). False when nowhere is clear. */
+  private assignCar(car: TrafficCar, px: number, py: number, minR: number, maxR: number): boolean {
+    for (let attempt = 0; attempt < 160; attempt++) {
+      const idx = Math.floor(Math.random() * this.edges.length);
       const e = this.edges[idx];
       const d = Math.hypot(e.mx - px, e.my - py);
-      if (d < (attempt < 80 ? minR : 36) || d > maxR) continue;
-      // keep distance from other cars and the player
+      if (d < minR || d > maxR) continue;
       let dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
       if (!this.allowed(idx, dir)) dir = dir === 1 ? -1 : 1;
       if (!this.allowed(idx, dir)) continue;
       const s = e.len * (0.15 + Math.random() * 0.6);
-      const p = this.pointOnEdge(e, dir, s, 0);
-      if (Math.hypot(p.x - px, p.y - py) < 34) continue;
-      let clear = true;
-      const spacing = initial ? 10 : 12;
-      for (const other of this.cars) {
-        if (other === car) continue;
-        if (Math.hypot(other.x - p.x, other.y - p.y) < spacing) { clear = false; break; }
-      }
-      if (!clear) continue;
+      const p = this.pointOnEdge(e, dir, s);
+      if (Math.hypot(p.x - px, p.y - py) < minR * 0.7) continue;
+      const hl = this.halfLen(car);
+      if (this.cars.some((o) => o !== car && Math.hypot(o.x - p.x, o.y - p.y) < hl + this.halfLen(o) + 16)) continue;
+      this.leaveJunctions(car);
       car.edge = idx;
       car.dir = dir;
       car.s = s;
       car.speed = 4 + Math.random() * 4;
-      car.stun = 0;
+      car.stun = 0; car.blocked = 0; car.waiting = 0; car.stuck = 0;
+      car.passGap = Infinity; car.passHit = false;
       car.inCurve = null;
       this.planNext(car);
       this.syncPose(car);
       car.vx = Math.cos(car.heading) * car.speed;
       car.vy = Math.sin(car.heading) * car.speed;
-      return;
+      return true;
     }
-    // Absolute fallback: any edge, sensible position.
-    const idx = Math.floor(Math.random() * this.edges.length);
-    const e = this.edges[idx];
-    car.edge = idx;
-    car.dir = e.oneway === -1 ? -1 : 1;
-    car.s = e.len * 0.4;
-    car.speed = 0;
-    car.stun = 0;
-    car.inCurve = null;
-    this.planNext(car);
-    this.syncPose(car);
-    car.vx = 0;
-    car.vy = 0;
+    return false;
   }
 
-  /**
-   * Signed lateral offset (metres to the right of the direction of travel) of the driving lane.
-   * Kerbside parking eats 3.3 m of each side, so narrow streets end up with a single centre lane.
-   */
+  /** Signed lateral offset (metres to the right of the direction of travel) of the driving lane. */
   private laneOffset(e: TEdge, dir: 1 | -1): number {
-    const half = e.w / 2;
-    const clearR = half - (e.parkR ? 3.3 : 1.25);
-    const clearL = half - (e.parkL ? 3.3 : 1.25);
-    const rh = !this.leftHanded;
-    if (e.oneway !== 0) {
-      // One-way: use the middle of whatever carriageway is left (offset measured to the right of a→b).
-      const mid = (clearR - clearL) / 2;
-      return clamp(mid, -clearL + 1.1, clearR - 1.1) * dir;
-    }
-    // dir = 1 travels a→b and (in right-hand traffic) keeps to its right.
-    const near = dir === 1 ? (rh ? clearR : clearL) : (rh ? clearL : clearR);
-    const base = clamp(near - 1.2, 0, 3.05);
-    return base * dir * (rh ? 1 : -1);
+    return ((dir === 1 ? e.laneFwd : e.laneBack) ?? 0) * dir;
   }
 
   private edgeDir(e: TEdge, dir: 1 | -1): { fx: number; fy: number; sx: number; sy: number } {
@@ -291,10 +409,10 @@ export class TrafficSystem {
     return { fx, fy, sx: dir === 1 ? ax : bx, sy: dir === 1 ? ay : by };
   }
 
-  private pointOnEdge(e: TEdge, dir: 1 | -1, s: number, laneBias = 1): { x: number; y: number; heading: number; fx: number; fy: number } {
+  private pointOnEdge(e: TEdge, dir: 1 | -1, s: number): { x: number; y: number; heading: number; fx: number; fy: number } {
     const { fx, fy, sx, sy } = this.edgeDir(e, dir);
     const rx = -fy, ry = fx;
-    const off = this.laneOffset(e, dir) * laneBias;
+    const off = this.laneOffset(e, dir);
     return {
       x: sx + fx * s + rx * off,
       y: sy + fy * s + ry * off,
@@ -307,7 +425,6 @@ export class TrafficSystem {
     const e = this.edges[car.edge];
     const endNode = car.dir === 1 ? e.b : e.a;
     const list = this.nodeEdges[endNode];
-    if (!list || !list.length) { car.nextEdge = car.edge; car.nextDir = car.dir === 1 ? -1 : 1; car.outCurve = null; return; }
     const { fx, fy } = this.edgeDir(e, car.dir);
     let total = 0;
     const weights: number[] = [];
@@ -329,17 +446,13 @@ export class TrafficSystem {
     }
     let chosen = list[0];
     let chosenDir: 1 | -1 = dirs[0];
-    if (total <= 0) {
-      // Dead end: turn around on the same edge (or take the first legal exit).
-      const legal = list.findIndex((idx, i) => this.allowed(idx, dirs[i]));
-      if (legal >= 0) { chosen = list[legal]; chosenDir = dirs[legal]; }
-      else { chosen = car.edge; chosenDir = car.dir === 1 ? -1 : 1; }
-    } else {
-      let r = Math.random() * total;
-      for (let i = 0; i < list.length; i++) {
-        r -= weights[i];
-        if (r <= 0) { chosen = list[i]; chosenDir = dirs[i]; break; }
-      }
+    // Every live lane has at least one live exit, so `total` is always positive.
+    let r = Math.random() * total;
+    for (let i = 0; i < list.length; i++) {
+      if (weights[i] <= 0) continue;
+      chosen = list[i]; chosenDir = dirs[i];
+      r -= weights[i];
+      if (r <= 0) break;
     }
     car.nextEdge = chosen;
     car.nextDir = chosenDir;
@@ -360,24 +473,35 @@ export class TrafficSystem {
   }
 
   private syncPose(car: TrafficCar): void {
+    this.poseAhead(car, 0, car);
+  }
+
+  /** Pose of `car` after driving `ahead` more metres along its planned path (this street, then the next one). */
+  private poseAhead(car: TrafficCar, ahead: number, out: { x: number; y: number; heading: number }): void {
     const e = this.edges[car.edge];
+    const s = car.s + ahead;
     const k = car.outCurve;
-    if (k && car.s > e.len - k.dOut) {
-      const t = 0.5 * clamp((car.s - (e.len - k.dOut)) / k.dOut, 0, 1);
-      this.poseOnCurve(car, k, t);
+    if (s > e.len) {
+      const over = s - e.len;
+      if (k && over < k.dIn) { this.poseOnCurve(out, k, 0.5 + 0.5 * (over / k.dIn)); return; }
+      const q = this.pointOnEdge(this.edges[car.nextEdge], car.nextDir, over);
+      out.x = q.x; out.y = q.y; out.heading = q.heading;
+      return;
+    }
+    if (k && s > e.len - k.dOut) {
+      this.poseOnCurve(out, k, 0.5 * clamp((s - (e.len - k.dOut)) / k.dOut, 0, 1));
       return;
     }
     const kin = car.inCurve;
-    if (kin && car.s < kin.dIn) {
-      const t = 0.5 + 0.5 * clamp(car.s / kin.dIn, 0, 1);
-      this.poseOnCurve(car, kin, t);
+    if (kin && s < kin.dIn) {
+      this.poseOnCurve(out, kin, 0.5 + 0.5 * clamp(s / kin.dIn, 0, 1));
       return;
     }
-    const p = this.pointOnEdge(e, car.dir, car.s);
-    car.x = p.x; car.y = p.y; car.heading = p.heading;
+    const p = this.pointOnEdge(e, car.dir, s);
+    out.x = p.x; out.y = p.y; out.heading = p.heading;
   }
 
-  private poseOnCurve(car: TrafficCar, k: LaneCurve, t: number): void {
+  private poseOnCurve(car: { x: number; y: number; heading: number }, k: LaneCurve, t: number): void {
     const u = 1 - t;
     car.x = u * u * k.p0x + 2 * u * t * k.cx + t * t * k.p1x;
     car.y = u * u * k.p0z + 2 * u * t * k.cz + t * t * k.p1z;
@@ -386,23 +510,124 @@ export class TrafficSystem {
     if (Math.abs(dx) + Math.abs(dy) > 1e-5) car.heading = Math.atan2(dy, dx);
   }
 
+  /* ------------------------------- Junctions ------------------------------- */
+
+  private leaveJunctions(car: TrafficCar): void {
+    for (const [node, list] of this.junctions) {
+      const i = list.indexOf(car);
+      if (i < 0) continue;
+      list.splice(i, 1);
+      if (!list.length) this.junctions.delete(node);
+    }
+  }
+
+  /** True when two cars' paths through a junction would bring their bodies together. */
+  private pathsConflict(a: LaneCurve, b: LaneCurve, reach: number): boolean {
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6, u = 1 - t;
+      const ax = u * u * a.p0x + 2 * u * t * a.cx + t * t * a.p1x, az = u * u * a.p0z + 2 * u * t * a.cz + t * t * a.p1z;
+      for (let j = 0; j <= 6; j++) {
+        const q = j / 6, v = 1 - q;
+        const bx = v * v * b.p0x + 2 * v * q * b.cx + q * q * b.p1x, bz = v * v * b.p0z + 2 * v * q * b.cz + q * q * b.p1z;
+        if (Math.hypot(ax - bx, az - bz) < reach) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Claim the junction at the end of the car's street. Refused while a conflicting car is inside it. */
+  private claimJunction(car: TrafficCar, node: number): boolean {
+    const list = this.junctions.get(node);
+    if (!list) { this.junctions.set(node, [car]); return true; }
+    if (list.includes(car)) return true;
+    for (const o of list) {
+      const theirs = this.junctionCurve(o, node);
+      if (!theirs || !car.outCurve) continue;
+      // Following the same car out of the same lane is ordinary car-following, not a conflict.
+      if (theirs.p0x === car.outCurve.p0x && theirs.p0z === car.outCurve.p0z) continue;
+      if (this.pathsConflict(car.outCurve, theirs, this.halfWid(car) + this.halfWid(o) + 0.35)) return false;
+    }
+    list.push(car);
+    return true;
+  }
+
+  private junctionCurve(car: TrafficCar, node: number): LaneCurve | null {
+    const e = this.edges[car.edge];
+    return (car.dir === 1 ? e.b : e.a) === node ? car.outCurve : car.inCurve;
+  }
+
+  /** Free road (metres) from the start of the car's next street to the tail of the last car on it. */
+  private roomAfterJunction(car: TrafficCar): number {
+    let room = Infinity;
+    for (const o of this.cars) {
+      if (o === car || o.edge !== car.nextEdge || o.dir !== car.nextDir) continue;
+      room = Math.min(room, o.s - this.halfLen(o) + (o.speed > 2.5 ? 6 : 0));
+    }
+    return room;
+  }
+
+  private readonly probe = { x: 0, y: 0, heading: 0 };
+
+  /** Metres the car can drive along its path before its nose reaches another vehicle's body, up to `range`. */
+  private freePath(c: TrafficCar, range: number, player: PlayerPose, stop: { player: boolean }): number {
+    const hl = this.halfLen(c), hw = this.halfWid(c);
+    let free = range;
+    stop.player = false;
+    const near: { x: number; y: number; heading: number; hl: number; hw: number; player: boolean }[] = [];
+    const reach = range + hl + 8;
+    for (const o of this.cars) {
+      if (o === c || Math.abs(o.x - c.x) > reach || Math.abs(o.y - c.y) > reach) continue;
+      near.push({ x: o.x, y: o.y, heading: o.heading, hl: this.halfLen(o), hw: this.halfWid(o), player: false });
+    }
+    if (Math.abs(player.x - c.x) < reach && Math.abs(player.y - c.y) < reach) {
+      near.push({ x: player.x, y: player.y, heading: player.heading, hl: PLAYER_HL, hw: PLAYER_HW, player: true });
+    }
+    if (!near.length) return free;
+    const p = this.probe;
+    for (let d = 0; d < free; d += 1) {
+      this.poseAhead(c, hl + d, p);
+      for (const o of near) {
+        const dx = p.x - o.x, dy = p.y - o.y;
+        const cf = Math.cos(o.heading), sf = Math.sin(o.heading);
+        const lf = Math.abs(dx * cf + dy * sf), lr = Math.abs(-dx * sf + dy * cf);
+        // Spread our half width over the other body's axes by relative heading.
+        const cr = Math.abs(Math.cos(p.heading - o.heading)), sr = Math.abs(Math.sin(p.heading - o.heading));
+        if (lf >= o.hl + hw * sr + 0.1 || lr >= o.hw + hw * cr + 0.1) continue;
+        // A body already level with our own nose centre and mostly behind it is beside us, not ahead.
+        if (d === 0 && (o.x - c.x) * Math.cos(c.heading) + (o.y - c.y) * Math.sin(c.heading) < 0) continue;
+        free = d;
+        stop.player = o.player;
+        break;
+      }
+    }
+    return free;
+  }
+
   /** Advance every ambient car. Call once per driving frame. */
-  update(dt: number, player: { x: number; y: number }): void {
+  update(dt: number, player: PlayerPose): void {
     if (!this.active) return;
-    const playerMoving = this.prevPx !== null && Math.hypot(player.x - this.prevPx, player.y - this.prevPy) / Math.max(dt, 1e-3) > 1.0;
-    this.prevPx = player.x; this.prevPy = player.y;
+    const pfx = Math.cos(player.heading), pfy = Math.sin(player.heading);
+    const stop = { player: false };
     // Targets are evaluated before motion so spacing checks use the previous frame's poses (stable and cheap).
     for (const c of this.cars) {
       c.nearMissCooldown = Math.max(0, c.nearMissCooldown - dt);
       c.hitCooldown = Math.max(0, c.hitCooldown - dt);
       c.stun = Math.max(0, c.stun - dt);
+      const pDist = Math.hypot(player.x - c.x, player.y - c.y);
+
+      // Keep the cast around the player so traffic never feels empty, and quietly retire a car that has been
+      // hemmed in for a while once it is out of sight.
+      const ahead = (c.x - player.x) * pfx + (c.y - player.y) * pfy;
+      const unseen = pDist > 150 || (pDist > 32 && ahead < -0.35 * pDist);
+      if (pDist > 255 || (c.stuck > 9 && unseen)) {
+        if (this.assignCar(c, player.x, player.y, 145, 235)) continue;
+      }
       if (c.stun > 0) continue;
+
       let guard = 0;
       while (guard++ < 4) {
-        const e = this.edges[c.edge];
-        const remaining = e.len - c.s;
-        if (remaining > 0.08) break;
-        const over = -remaining;
+        const over = c.s - this.edges[c.edge].len;
+        if (over < -0.08) break;
         c.edge = c.nextEdge;
         c.dir = c.nextDir;
         c.s = clamp(over, 0, this.edges[c.edge].len);
@@ -410,11 +635,9 @@ export class TrafficSystem {
         this.planNext(c);
       }
       const e = this.edges[c.edge];
+      const hl = this.halfLen(c);
       const remaining = e.len - c.s;
-      const { fx, fy, rx, ry } = (() => {
-        const d = this.edgeDir(e, c.dir);
-        return { fx: d.fx, fy: d.fy, rx: -d.fy, ry: d.fx };
-      })();
+      const { fx, fy } = this.edgeDir(e, c.dir);
       const out = c.outCurve;
       const dOut = out ? out.dOut : 0;
 
@@ -423,73 +646,72 @@ export class TrafficSystem {
       // Ease off for the junction ahead: slower the sharper the turn.
       let turnSpeed = target;
       if (out) {
-        const cur = this.edgeDir(e, c.dir);
         const nd = this.edgeDir(this.edges[c.nextEdge], c.nextDir);
-        const dot = cur.fx * nd.fx + cur.fy * nd.fy;
+        const dot = fx * nd.fx + fy * nd.fy;
         turnSpeed = 3.0 + ((dot + 1) / 2) * 8.5;
         const distToCurve = remaining - dOut;
         if (distToCurve < 17) target = Math.min(target, turnSpeed + clamp(distToCurve / 17, 0, 1) * 3.4);
       }
       if (c.inCurve && c.s < c.inCurve.dIn) target = Math.min(target, turnSpeed + 1.2);
 
+      let holdForLight = false;
       // Traffic signals: stop before the junction arc unless already committed to it.
-      if (this.signalQuery && out && c.s < e.len - dOut + 0.6) {
-        const stopS = e.len - dOut - 2.2;
+      const stopS = e.len - dOut - hl - 0.4;
+      const committed = c.s > stopS + 0.8;
+      if (this.signalQuery && out && !committed) {
         const probe = this.pointOnEdge(e, c.dir, Math.max(0, Math.min(c.s + 6, e.len)));
         const st = this.signalQuery(probe.x, probe.y, Math.atan2(fy, fx), 42);
         if (st === 'red' || (st === 'amber' && !(c.s > stopS - 6.5 && c.speed > 5.5))) {
-          if (c.s < stopS + 0.8) target = Math.min(target, Math.max(0, (stopS - c.s - 0.6) * 0.9));
+          target = Math.min(target, Math.max(0, (stopS - c.s) * 0.9));
+          holdForLight = stopS - c.s < 30;
         }
       }
 
-      // Yield / brake for the player when they are directly ahead in our lane corridor.
-      // Keep the stop corridor tight, and never wait forever: after a short pause, creep past
-      // instead of creating a polite stand-off in a narrow street.
-      const pdx = player.x - c.x, pdy = player.y - c.y;
-      const pAhead = pdx * fx + pdy * fy;
-      const pLat = Math.abs(pdx * rx + pdy * ry);
-      const pDist = Math.hypot(pdx, pdy);
-      let yielding = false;
-      if (pDist < 24) {
-        if (pAhead > 1.2 && pAhead < 6.4 && pLat < 1.55) { target = 0; yielding = true; }
-        else if (pAhead > 1.2 && pAhead < 17 && pLat < 2.35) target = Math.min(target, Math.max(2.8, (pAhead - 4.6) * 0.85));
-        else if (pDist < 5.6) target = Math.min(target, 3.6);
-      }
-      if (yielding) {
-        c.blocked += dt;
-        // Creep past a player who is merely dawdling, but never shove a car that is standing still.
-        if (c.blocked > 1.9 && playerMoving) { target = 2.4; yielding = false; }
-      } else if (pDist > 8 || pLat > 2.2) {
-        c.blocked = 0;
-      }
-
-      // Simple car-following against the other ambient cars.
-      for (const o of this.cars) {
-        if (o === c) continue;
-        const dx = o.x - c.x, dy = o.y - c.y;
-        const ahead = dx * fx + dy * fy;
-        const lat = Math.abs(dx * rx + dy * ry);
-        // Only follow traffic going the same way; oncoming cars in the next lane must never deadlock us.
-        const sameWay = fx * Math.cos(o.heading) + fy * Math.sin(o.heading) > -0.3;
-        if (sameWay && ahead > 1.2 && ahead < 10.5 && lat < 1.9) {
-          target = Math.min(target, Math.max(0, (ahead - 5.6) * 0.95));
-          break;
+      // Junctions: claim the crossing before entering it, and never enter without room to leave.
+      const endNode = c.dir === 1 ? e.b : e.a;
+      const startNode = c.dir === 1 ? e.a : e.b;
+      let queueing = false;
+      if (out && this.nodeEdges[endNode].length > 2) {
+        const brake = 3 + c.speed * c.speed / 12;
+        if (committed) {
+          // Already on the crossing (or placed there): hold it so nobody else drives into us.
+          if (!this.claimJunction(c, endNode)) this.junctions.get(endNode)!.push(c);
+        } else if (stopS - c.s < brake) {
+          const need = Math.min(out.dIn + hl * 2 + 1, this.edges[c.nextEdge].len);
+          const clear = !holdForLight && (this.roomAfterJunction(c) > need || c.waiting > 14);
+          if (!clear || !this.claimJunction(c, endNode)) {
+            const held = this.junctions.get(endNode);
+            const i = held ? held.indexOf(c) : -1;
+            if (held && i >= 0) { held.splice(i, 1); if (!held.length) this.junctions.delete(endNode); }
+            target = Math.min(target, Math.max(0, (stopS - c.s) * 0.9));
+            queueing = true;
+          }
         }
       }
+      c.waiting = queueing && !holdForLight && c.speed < 0.5 ? c.waiting + dt : queueing ? c.waiting : 0;
+      // Release the junction behind us once the tail is clear of it.
+      const behind = this.junctions.get(startNode);
+      if (behind && c.s > (c.inCurve ? c.inCurve.dIn : 0) + hl) {
+        const i = behind.indexOf(c);
+        if (i >= 0) { behind.splice(i, 1); if (!behind.length) this.junctions.delete(startNode); }
+      }
+
+      // Follow whatever is really in our path (traffic or player), measured from bumper to bodywork.
+      const range = 5 + c.speed * 1.6;
+      const free = this.freePath(c, range, player, stop);
+      if (free < range) target = Math.min(target, Math.max(0, (free - QUEUE_GAP) * 0.95));
+      if (stop.player && free < 5) c.blocked += dt;
+      else c.blocked = Math.max(0, c.blocked - dt * 2);
 
       const rateUp = 4.2, rateDown = target < 0.5 ? 13 : 8.8;
       if (c.speed < target) c.speed = Math.min(target, c.speed + rateUp * dt);
       else c.speed = Math.max(target, c.speed - rateDown * dt);
       c.braking = target < 0.6 || c.speed > target + 0.9;
+      c.stuck = c.speed < 0.3 && !holdForLight ? c.stuck + dt : 0;
 
       c.s += c.speed * dt;
       this.syncPose(c);
       c.vx = Math.cos(c.heading) * c.speed; c.vy = Math.sin(c.heading) * c.speed;
-
-      // Keep the cast around the player so traffic never feels empty.
-      if (Math.hypot(c.x - player.x, c.y - player.y) > 255) {
-        this.assignCar(c, player.x, player.y, 145, 235, false);
-      }
     }
   }
 
@@ -542,6 +764,7 @@ export class TrafficSystem {
         }
         t.hitCooldown = 0.85;
         t.stun = 0.9;
+        t.passHit = true;
         t.speed *= 0.12;
         out.push({ x: t.x + nx * hw, y: t.y + ny * hw, nx, ny, impact, car: t });
         break;
@@ -550,17 +773,32 @@ export class TrafficSystem {
     return out;
   }
 
-  /** Detect close, fast passes that deserve a near-miss bonus. */
-  detectNearMisses(player: { x: number; y: number }, playerSpeed: number): TrafficCar[] {
-    const out: TrafficCar[] = [];
-    if (!this.active || playerSpeed < 4.2) return out;
+  /**
+   * Detect close, fast passes that deserve a near-miss bonus. A pass is tracked from the moment the bodies come
+   * within reach and judged once they separate, on the tightest gap reached. It must be quick, close to the other
+   * car's bodywork, past a moving vehicle, and free of contact.
+   */
+  detectNearMisses(player: PlayerPose & { vx: number; vy: number }): NearMiss[] {
+    const out: NearMiss[] = [];
+    if (!this.active) return out;
+    const speed = Math.hypot(player.vx, player.vy);
     for (const t of this.cars) {
-      if (t.nearMissCooldown > 0) continue;
-      const d = Math.hypot(t.x - player.x, t.y - player.y);
-      if (d > 3.25 && d < 5.6) {
-        t.nearMissCooldown = 5.5;
-        out.push(t);
+      const hl = this.halfLen(t), hw = this.halfWid(t);
+      const near = Math.hypot(t.x - player.x, t.y - player.y) < hl + 5;
+      const gap = near ? boxGap(player.x, player.y, player.heading, PLAYER_HL, PLAYER_HW, t.x, t.y, t.heading, hl, hw) : Infinity;
+      if (gap < NEAR_MISS_GAP + 0.6) {
+        if (gap < t.passGap) {
+          t.passGap = gap;
+          t.passSpeed = speed >= NEAR_MISS_SPEED && t.speed >= 1.5 ? Math.hypot(player.vx - t.vx, player.vy - t.vy) : 0;
+        }
+        continue;
       }
+      if (t.passGap === Infinity) { t.passHit = false; continue; }
+      const { passGap, passSpeed, passHit } = t;
+      t.passGap = Infinity; t.passSpeed = 0; t.passHit = false;
+      if (passHit || t.nearMissCooldown > 0 || passGap > NEAR_MISS_GAP || passSpeed < NEAR_MISS_CLOSING) continue;
+      t.nearMissCooldown = 5.5;
+      out.push({ car: t, gap: passGap, closing: passSpeed });
     }
     return out;
   }

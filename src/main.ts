@@ -790,7 +790,7 @@ function handleFinish(summary: DriveSummary, meta: CityMeta, weather: WeatherNow
   const distTxt = (summary.distanceM / 1000).toFixed(2);
   const driftTxt = summary.driftM >= 1000 ? `${(summary.driftM / 1000).toFixed(2)}` : `${Math.round(summary.driftM)}`;
   const driftUnit = summary.driftM >= 1000 ? 'km' : 'm';
-  const styleSub = summary.styleScore >= 6000 ? 'street legend' : summary.styleScore >= 3000 ? 'flow state' : summary.styleScore >= 1200 ? 'smooth operator' : summary.styleScore >= 400 ? 'finding the flow' : 'chain up drifts & near misses';
+  const styleSub = summary.styleScore >= 12000 ? 'street legend' : summary.styleScore >= 6000 ? 'flow state' : summary.styleScore >= 3000 ? 'smooth operator' : summary.styleScore >= 1000 ? 'finding the flow' : 'chain up drifts & near misses';
   finishStats.innerHTML = `
     <div class="finish-stat"><div class="fs-label">Time</div><div class="fs-value">${formatTime(summary.timeSec)}</div><div class="fs-sub">${isBest ? (prev ? 'NEW BEST' : 'FIRST STAMP') : `BEST ${formatTime(save.stamps[summary.cityId].time)}`}</div></div>
     <div class="finish-stat"><div class="fs-label">Distance</div><div class="fs-value">${distTxt}<small>km</small></div><div class="fs-sub">${Math.round(avgKmh)} km/h avg</div></div>

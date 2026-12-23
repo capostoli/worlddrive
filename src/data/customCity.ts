@@ -560,6 +560,7 @@ out geom;`;
       }
       if (!Array.isArray(el.geometry)) continue;
       const xy = el.geometry.map((g) => project(g.lat, g.lon));
+      if (t.oneway === '-1') xy.reverse(); // one-way against the drawn direction
       let nm = t.name || '';
       if (!nm && cls <= 2 && t.ref) nm = t.ref;
       const n = nameIdx(nm);

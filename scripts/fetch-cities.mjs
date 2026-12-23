@@ -522,6 +522,7 @@ function processCity(city, raw) {
       if (!Array.isArray(el.geometry)) continue;
       const xy = el.geometry.map((g) => project(g.lat, g.lon, lat0, lon0));
       if (xy.length < 2) continue;
+      if (t.oneway === '-1') xy.reverse(); // one-way against the drawn direction
       let nm = t.name || '';
       if (!nm && cls <= 2 && t.ref) nm = t.ref;
       const n = nameIdx(nm);
