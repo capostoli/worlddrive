@@ -2,7 +2,7 @@ import { geoNaturalEarth1, geoPath, geoGraticule10 } from 'd3-geo';
 import { feature } from 'topojson-client';
 import worldAtlas from 'world-atlas/countries-110m.json';
 import type { CityMeta, WeatherNow } from '../types';
-import { clockInZone, escapeHtml } from '../utils';
+import { clockInZone, escapeHtml, formatTemp } from '../utils';
 
 type Projection = ReturnType<typeof geoNaturalEarth1>;
 
@@ -115,7 +115,7 @@ export function createWorldMap(
       const rectY = py + dy - 11;
       const w = weather[city.id];
       const local = clockInZone(w?.source === 'live' ? w.timezone || city.tz : city.tz);
-      const wxTxt = w ? `${Math.round(w.tempC)}°C · ${w.label}${w.source === 'estimate' ? ' (estimate)' : ''}` : 'weather loading…';
+      const wxTxt = w ? `${formatTemp(w.tempC)} · ${w.label}${w.source === 'estimate' ? ' (estimate)' : ''}` : 'weather loading…';
       const tip = `${city.name}, ${city.country} · ${local} local · ${wxTxt}${done ? ' · Passport stamped' : ''}`;
       const pulse = selected
         ? `<circle class="pin-pulse" cx="${px}" cy="${py}" r="12" fill="none" stroke="#F2552C" stroke-width="2"/><circle class="pin-pulse pin-pulse-2" cx="${px}" cy="${py}" r="12" fill="none" stroke="#F2552C" stroke-width="2"/>`

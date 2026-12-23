@@ -136,8 +136,8 @@ const QUEUE_GAP = 1.5;
 const MIN_LANE_SEP = 2.3;
 /** A near miss needs this body-to-body gap (m) or less, this player speed and this closing speed (m/s). */
 const NEAR_MISS_GAP = 1.0, NEAR_MISS_SPEED = 9.7, NEAR_MISS_CLOSING = 7;
-/** Player hull half-length and half-width (metres). */
-const PLAYER_HL = 2.18, PLAYER_HW = 0.94;
+/** Player hull half-width (metres); the half-length depends on the chosen body. */
+const PLAYER_HW = 0.94;
 
 /** Gap in metres between two oriented boxes (0 when they overlap), by separating axes plus corner distance. */
 function boxGap(
@@ -183,6 +183,8 @@ export interface PlayerPose { x: number; y: number; heading: number }
  * avoid kerbside parking, slow for bends, obey traffic signals when a controller is attached and yield to the player.
  */
 export class TrafficSystem {
+  /** Half-length of the player's car in metres. */
+  playerHL = 2.18;
   readonly cars: TrafficCar[] = [];
   private readonly world: CityWorld;
   private readonly leftHanded: boolean;
@@ -580,7 +582,7 @@ export class TrafficSystem {
       near.push({ x: o.x, y: o.y, heading: o.heading, hl: this.halfLen(o), hw: this.halfWid(o), player: false });
     }
     if (Math.abs(player.x - c.x) < reach && Math.abs(player.y - c.y) < reach) {
-      near.push({ x: player.x, y: player.y, heading: player.heading, hl: PLAYER_HL, hw: PLAYER_HW, player: true });
+      near.push({ x: player.x, y: player.y, heading: player.heading, hl: this.playerHL, hw: PLAYER_HW, player: true });
     }
     if (!near.length) return free;
     const p = this.probe;
@@ -722,14 +724,14 @@ export class TrafficSystem {
   collidePlayer(car: { x: number; y: number; vx: number; vy: number; heading: number }): TrafficCollision[] {
     const out: TrafficCollision[] = [];
     if (!this.active) return out;
-    const R = 0.96, OFF = 1.12;
+    const R = 0.96, OFF = this.playerHL - 1.06;
     const cf = Math.cos(car.heading), sf = Math.sin(car.heading);
     for (const t of this.cars) {
       if (t.hitCooldown > 0) continue;
       const fx = Math.cos(t.heading), fy = Math.sin(t.heading);
       const rx = -fy, ry = fx;
       const hl = (t.len / 2) * t.scale, hw = (t.wid / 2) * t.scale;
-      for (const side of [1, -1]) {
+      for (const side of [1, -1, 0]) {
         const cx = car.x + cf * OFF * side, cy = car.y + sf * OFF * side;
         const dx = cx - t.x, dy = cy - t.y;
         const lf = dx * fx + dy * fy, lr = dx * rx + dy * ry;
@@ -785,7 +787,7 @@ export class TrafficSystem {
     for (const t of this.cars) {
       const hl = this.halfLen(t), hw = this.halfWid(t);
       const near = Math.hypot(t.x - player.x, t.y - player.y) < hl + 5;
-      const gap = near ? boxGap(player.x, player.y, player.heading, PLAYER_HL, PLAYER_HW, t.x, t.y, t.heading, hl, hw) : Infinity;
+      const gap = near ? boxGap(player.x, player.y, player.heading, this.playerHL, PLAYER_HW, t.x, t.y, t.heading, hl, hw) : Infinity;
       if (gap < NEAR_MISS_GAP + 0.6) {
         if (gap < t.passGap) {
           t.passGap = gap;

@@ -5,6 +5,8 @@ import { AudioEngine } from './audio';
 import { TrafficSystem } from './traffic';
 import { angleDelta, clamp, damp } from '../utils';
 import { weatherGrip } from '../data/weather';
+import { BODY_SPECS } from './carModel';
+import type { Action, BodyStyle, Settings, Setup, SkyMode } from '../settings';
 
 export interface ToastInfo {
   eyebrow?: string;
@@ -86,13 +88,26 @@ export interface Spark {
 }
 
 export type Phase = 'countdown' | 'driving' | 'finished';
-export type SkyMode = 'live' | 'day' | 'night';
+export type { SkyMode };
 
 const ARRIVAL_RADIUS = 19;
 // Collision uses the real oriented car hull (five 0.94 m discs along the 4.36 m body — see world.resolveCarBuildingCollision).
 const MAX_FWD = 37.5; // m/s (~135 km/h)
 const MAX_OFFROAD = 14.5;
 const MAX_REVERSE = 11.5;
+/** Longest slice of time the physics may take in one go, and the most real time one frame may catch up on. */
+const MAX_STEP = 1 / 40;
+const MAX_CATCH_UP = 0.25;
+
+interface Handling { accel: number; top: number; brake: number; grip: number; slide: number; steer: number; offroad: number; weather: number }
+/** Multipliers on the standard car. `slide` is grip under the handbrake; `weather` scales how much grip bad weather takes. */
+const HANDLING: Record<Setup, Handling> = {
+  touring: { accel: 1, top: 1, brake: 1, grip: 1, slide: 1, steer: 1, offroad: 1, weather: 1 },
+  sport: { accel: 1.16, top: 1.08, brake: 1.15, grip: 0.9, slide: 0.95, steer: 1.03, offroad: 0.9, weather: 1.15 },
+  drift: { accel: 1.06, top: 0.94, brake: 1, grip: 0.62, slide: 0.72, steer: 1.18, offroad: 0.95, weather: 1 },
+  rally: { accel: 1.02, top: 0.92, brake: 1.05, grip: 0.96, slide: 0.95, steer: 1.05, offroad: 1.5, weather: 0.4 },
+};
+
 /** Impacts softer than this (m/s, about 9 km/h) are parking nudges: no style penalty. */
 const CRASH_IMPACT = 2.4;
 /** Style lost for a manual recovery or a splash. */
@@ -108,8 +123,9 @@ export class Game {
   private renderer: Renderer;
 
   weather: WeatherNow;
-  skyMode: SkyMode;
-  paintIdx: number;
+  /** Shared with the menus, so changes made while paused apply at once. */
+  readonly settings: Settings;
+  private body: BodyStyle;
   phase: Phase = 'countdown';
   paused = false;
   finishing = false;
@@ -157,6 +173,7 @@ export class Game {
   private keys = new Set<string>();
   private virtual = { throttle: false, brake: false, left: false, right: false, handbrake: false };
   private steerTarget = 0;
+  private padHorn = false;
   private steer = 0;
   private routeCooldown = 0;
   private offRouteTimer = 0;
@@ -184,7 +201,7 @@ export class Game {
     world: CityWorld,
     weather: WeatherNow,
     audio: AudioEngine,
-    opts: { paintIdx: number; skyMode: SkyMode },
+    settings: Settings,
     callbacks: GameCallbacks,
   ) {
     this.canvas = canvas;
@@ -192,8 +209,9 @@ export class Game {
     this.world = world;
     this.weather = weather;
     this.audio = audio;
-    this.paintIdx = opts.paintIdx;
-    this.skyMode = opts.skyMode;
+    this.settings = settings;
+    this.body = settings.car.body;
+    world.setPlayerHull(BODY_SPECS[this.body].half);
     this.callbacks = callbacks;
     this.missions = world.missions;
     this.car = {
@@ -223,11 +241,11 @@ export class Game {
       }
     }
     this.traffic = new TrafficSystem(world, meta);
+    this.traffic.playerHL = BODY_SPECS[this.body].half;
     this.renderer = new Renderer(canvas, minimap, this);
     // Ambient traffic obeys the city's traffic signals once the street furniture exists.
     this.traffic.signalQuery = (x, z, heading, range) => this.renderer.signalState(x, z, heading, range);
-    this.audio.setWeather(this.weather ? weatherAmbience(this.weather) : 0);
-    this.lastAudioWeather = this.weather;
+    this.syncWeatherAudio();
     // The previous session's Game may have left the scene paused (startCity() pauses the old game *after* it
     // un-pauses the audio), which would keep this drive silent: world bus faded out and updateEngine() a no-op.
     this.audio.setPaused(false);
@@ -255,9 +273,11 @@ export class Game {
       this.raf = requestAnimationFrame(tick);
       const rawDt = (now - this.lastTime) / 1000;
       this.lastTime = now;
-      const dt = clamp(rawDt, 0, 0.034);
-      if (!this.paused) this.update(dt);
-      this.renderer.render(dt);
+      // A slow machine takes several short steps per frame, so the mission clock and the car keep real time.
+      const frame = clamp(rawDt, 0, MAX_CATCH_UP);
+      const steps = Math.max(1, Math.ceil(frame / MAX_STEP));
+      for (let i = 0; i < steps && !this.paused; i++) this.update(frame / steps);
+      this.renderer.render(frame);
     };
     this.raf = requestAnimationFrame(tick);
   }
@@ -280,12 +300,31 @@ export class Game {
     if (!p) this.lastTime = performance.now();
   }
 
-  setSkyMode(mode: SkyMode) {
-    this.skyMode = mode;
+  /** Apply a changed body to the collision hull (the renderer rebuilds the model by itself). */
+  syncBody() {
+    if (this.body === this.settings.car.body) return;
+    this.body = this.settings.car.body;
+    const { half } = BODY_SPECS[this.body];
+    this.world.setPlayerHull(half);
+    this.traffic.playerHL = half;
+    // A longer body can now reach into a wall it was parked against.
+    const free = this.world.resolveCarBuildingCollision(this.car.x, this.car.y, this.car.heading);
+    if (free.hit) { this.car.x = free.x; this.car.y = free.y; }
   }
 
-  setPaint(idx: number) {
-    this.paintIdx = ((idx % 5) + 5) % 5;
+  /** Move the picture this many pixels to the left, so a docked panel does not cover the car. */
+  setViewShift(px: number) {
+    this.renderer.viewShift = px;
+  }
+
+  sky(): Exclude<SkyMode, 'live'> {
+    const mode = this.settings.weather.sky;
+    return mode === 'live' ? (this.weather.isDay ? 'day' : 'night') : mode;
+  }
+
+  soundHorn() {
+    if (this.paused || this.phase === 'finished') return;
+    this.audio.playerHorn(this.settings.sound.horn);
   }
 
   cycleCamera() {
@@ -300,10 +339,10 @@ export class Game {
     this.virtual[name] = down;
   }
 
+  /** Daylight for the city: street lamps and windows take over at dusk. */
   isEffectiveDay(): boolean {
-    if (this.skyMode === 'day') return true;
-    if (this.skyMode === 'night') return false;
-    return this.weather.isDay;
+    const sky = this.sky();
+    return sky !== 'night' && sky !== 'dusk';
   }
 
   currentTarget(): GameLandmark | null {
@@ -317,11 +356,13 @@ export class Game {
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA')) return;
     if (this.paused) return;
     const code = e.code;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) e.preventDefault();
+    const keys = this.settings.drive.keys;
+    if (code.startsWith('Arrow') || code === 'Space' || (!e.ctrlKey && !e.metaKey && Object.values(keys).includes(code))) e.preventDefault();
     if (e.repeat) return;
-    if (code === 'KeyC') { this.cycleCamera(); return; }
+    if (code === keys.camera) { this.cycleCamera(); return; }
     this.keys.add(code);
-    if (code === 'KeyR') this.resetCar();
+    if (code === keys.recover) this.resetCar();
+    if (code === keys.horn) this.soundHorn();
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
@@ -333,10 +374,12 @@ export class Game {
   };
 
   private readInput(dt: number): InputState & { handbrake: boolean } {
-    let throttle = this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.virtual.throttle ? 1 : 0;
-    let brake = this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.virtual.brake ? 1 : 0;
-    let steer = (this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.virtual.right ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.virtual.left ? 1 : 0);
-    let handbrake = this.keys.has('Space') || this.virtual.handbrake;
+    const bound = this.settings.drive.keys;
+    const held = (a: Action, arrow = '') => this.keys.has(bound[a]) || (arrow !== '' && this.keys.has(arrow));
+    let throttle = held('throttle', 'ArrowUp') || this.virtual.throttle ? 1 : 0;
+    let brake = held('brake', 'ArrowDown') || this.virtual.brake ? 1 : 0;
+    let steer = (held('right', 'ArrowRight') || this.virtual.right ? 1 : 0) - (held('left', 'ArrowLeft') || this.virtual.left ? 1 : 0);
+    let handbrake = held('handbrake') || this.virtual.handbrake;
 
     // Gamepad (standard mapping)
     try {
@@ -350,6 +393,9 @@ export class Game {
         if (rt > 0.08) throttle = Math.max(throttle, rt);
         if (lt > 0.08) brake = Math.max(brake, lt);
         if (pad.buttons[0]?.pressed || pad.buttons[1]?.pressed) handbrake = true;
+        const horn = Boolean(pad.buttons[2]?.pressed);
+        if (horn && !this.padHorn) this.soundHorn();
+        this.padHorn = horn;
         break;
       }
     } catch {
@@ -477,13 +523,9 @@ export class Game {
     if (this.ambTimer <= 0) {
       this.ambTimer = 0.25;
       const w = this.weather;
-      if (w !== this.lastAudioWeather) {
-        // The weather can be swapped while driving (debug / QA): keep the audio's own weather state in step.
-        this.lastAudioWeather = w;
-        this.audio.setWeather(w ? weatherAmbience(w) : 0);
-      }
-      const rain = w ? (w.condition === 'thunder' ? 1 : w.condition === 'rain' ? 0.8 : w.condition === 'drizzle' ? 0.4 : 0) : 0;
-      this.audio.setAmbience({ city: 1, rain, wind: w ? Math.min(1, (w.windKmh || 8) / 60) : 0.15, night: !this.isEffectiveDay(), indoor: this.cameraMode === 'hood' });
+      // Weather can change mid-drive from the pause menu.
+      if (w !== this.lastAudioWeather) this.syncWeatherAudio();
+      this.audio.setAmbience({ city: 1, rain: 0, wind: Math.min(1, w.windKmh / 60), night: !this.isEffectiveDay(), indoor: this.cameraMode === 'hood' });
     }
     if (active) {
       // A driver stuck behind the player's car leans on the horn.
@@ -516,13 +558,24 @@ export class Game {
     if (this.hudTimer <= 0) { this.emitHud(true); this.hudTimer = 0.085; }
   }
 
+  private syncWeatherAudio() {
+    const w = this.weather;
+    this.lastAudioWeather = w;
+    const rain = { thunder: 1, rain: 0.8, drizzle: 0.4 }[w.condition as string] ?? 0;
+    // A breeze goes with wet weather, but the player's own wind setting is taken literally.
+    const breeze = w.source === 'custom' ? 0 : { thunder: 0.82, rain: 0.59, drizzle: 0.3, snow: 0.3 }[w.condition as string] ?? 0.1;
+    this.audio.setWeather({ rain: Math.min(1, rain * (0.6 + 0.8 * w.intensity)), wind: breeze, thunder: w.condition === 'thunder' });
+  }
+
   private stepPhysics(dt: number, input: InputState & { handbrake: boolean }) {
     const car = this.car;
+    const tune = HANDLING[this.settings.car.setup];
+    const maxFwd = MAX_FWD * tune.top, maxOffroad = MAX_OFFROAD * tune.offroad;
 
     // Steering geometry
     const speedAbs = Math.abs(car.vf);
     const onRoad = this.roadInfo.onRoad;
-    let maxSteer = 0.54 / (1 + Math.pow(speedAbs / 15.5, 1.45));
+    let maxSteer = (0.54 * tune.steer) / (1 + Math.pow(speedAbs / 15.5, 1.45));
     if (!onRoad) maxSteer *= 0.86;
     car.steerAngle = input.steer * maxSteer;
 
@@ -546,14 +599,14 @@ export class Game {
       if (vf < -0.6) {
         aLong += 22 * input.throttle; // braking out of reverse
       } else {
-        const ratio = clamp(vf / MAX_FWD, 0, 1.05);
+        const ratio = clamp(vf / maxFwd, 0, 1.05);
         const power = 1 - 0.68 * ratio * ratio;
-        aLong += 11.8 * input.throttle * power * (onRoad ? 1 : 0.68);
+        aLong += 11.8 * tune.accel * input.throttle * power * (onRoad ? 1 : Math.min(1, 0.68 * tune.offroad));
       }
     }
     if (input.brake > 0.01) {
       if (vf > 0.5) {
-        aLong -= 25 * input.brake;
+        aLong -= 25 * tune.brake * input.brake;
       } else if (vf > -MAX_REVERSE) {
         aLong -= 6.8 * input.brake * (1 - 0.45 * clamp(-vf / MAX_REVERSE, 0, 1));
       }
@@ -574,22 +627,22 @@ export class Game {
     // Off-road penalty
     if (!onRoad) {
       aLong -= sgn * Math.min(absV / Math.max(dt, 1e-4), 1.4 + 0.035 * absV);
-      if (absV > MAX_OFFROAD) aLong -= sgn * (absV - MAX_OFFROAD) * 3.2;
+      if (absV > maxOffroad) aLong -= sgn * (absV - maxOffroad) * 3.2;
     }
 
     vf += aLong * dt;
 
     // Stop tiny creep when neither pedal is pressed
     if (Math.abs(vf) < 0.16 && input.throttle < 0.02 && input.brake < 0.02) vf = 0;
-    if (vf > MAX_FWD) vf = MAX_FWD + (vf - MAX_FWD) * 0.2;
+    if (vf > maxFwd) vf = maxFwd + (vf - maxFwd) * 0.2;
     if (vf < -MAX_REVERSE) vf = Math.max(-MAX_REVERSE, vf + 20 * dt);
 
     // Lateral grip
-    const gripBase = weatherGrip(this.weather);
-    let gripRate = 9.2 * gripBase * (onRoad ? 1 : 0.7);
-    if (hb) gripRate = 1.55 * gripBase + 0.35;
+    const gripBase = 1 - (1 - weatherGrip(this.weather)) * tune.weather;
+    let gripRate = 9.2 * tune.grip * gripBase * (onRoad ? 1 : Math.min(0.95, 0.7 * tune.offroad));
+    if (hb) gripRate = (1.55 * gripBase + 0.35) * tune.slide;
     // Slight grip loss at very high speed
-    gripRate *= 1 - 0.18 * clamp(absV / MAX_FWD, 0, 1);
+    gripRate *= 1 - 0.18 * clamp(absV / maxFwd, 0, 1);
     vr *= Math.exp(-gripRate * dt);
 
     // Recompose velocity in world with old heading, then rotate the car body
@@ -1017,7 +1070,13 @@ export class Game {
     const s = clamp(prog.sAlong, 0, total);
     const remaining = total - s;
     const startSeg = Math.min(Math.max(prog.segIndex >> 1, 0), Math.max(0, n - 2));
-    for (let i = startSeg; i + 2 < n; i++) {
+    // The route leads off behind the car: say so, instead of naming a turn that is only reachable after turning round.
+    if (this.phase === 'driving' && n >= 2 && this.car.vf > -1) {
+      const along = Math.atan2(pts[(startSeg + 1) * 2 + 1] - pts[startSeg * 2 + 1], pts[(startSeg + 1) * 2] - pts[startSeg * 2]);
+      if (Math.abs(angleDelta(this.car.heading, along)) > 2.2) return { type: 'uturn', distance: 0, text: 'Turn around when you can' };
+    }
+    // Start one node back, so a turn stays on screen until the car is through the junction.
+    for (let i = Math.max(0, startSeg - 1); i + 2 < n; i++) {
       const inX = pts[(i + 1) * 2] - pts[i * 2], inY = pts[(i + 1) * 2 + 1] - pts[i * 2 + 1];
       const outX = pts[(i + 2) * 2] - pts[(i + 1) * 2], outY = pts[(i + 2) * 2 + 1] - pts[(i + 1) * 2 + 1];
       if (Math.hypot(inX, inY) < 0.05 || Math.hypot(outX, outY) < 0.05) continue;
@@ -1025,11 +1084,11 @@ export class Game {
       const dot = inX * outX + inY * outY;
       const ang = Math.atan2(cross, dot);
       const dToNode = prefix[i + 1] - s;
-      if (Math.abs(ang) > 0.52 && dToNode > 10) {
+      if (Math.abs(ang) > 0.52 && dToNode > -9) {
         const type: 'left' | 'right' = ang > 0 ? 'right' : 'left';
         const road = this.world.edgeRoadName(this.route.nodes[i + 1], this.route.nodes[i + 2]);
         return {
-          type, distance: dToNode, road: road || undefined,
+          type, distance: Math.max(0, dToNode), road: road || undefined,
           text: road ? `Turn ${type} onto ${road}` : `Turn ${type} ahead`,
         };
       }
@@ -1083,14 +1142,4 @@ export class Game {
     this.callbacks.onHud(hud);
   }
 
-}
-
-function weatherAmbience(w: WeatherNow): number {
-  switch (w.condition) {
-    case 'thunder': return 2.4;
-    case 'rain': return 1.8;
-    case 'snow': return 0.9;
-    case 'drizzle': return 0.8;
-    default: return 0.15;
-  }
 }

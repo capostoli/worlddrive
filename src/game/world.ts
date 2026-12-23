@@ -445,11 +445,18 @@ export class CityWorld {
     }
   }
 
+  /** Centres of the player's five collision discs along the car, set from the chosen body. */
+  private hullOffsets = [-1.24, -0.62, 0, 0.62, 1.24];
+  setPlayerHull(halfLength: number): void {
+    const end = Math.max(0.9, halfLength - 0.94);
+    this.hullOffsets = [-end, -end / 2, 0, end / 2, end];
+  }
+
   /** Resolve the hero hull against static parked cars (oriented boxes, two collision discs each). */
   resolveParkedCollision(x: number, y: number, heading: number): { x: number; y: number; hit: boolean; nx: number; ny: number } {
     if (!this.parkedCars.length) return { x, y, hit: false, nx: 0, ny: 0 };
     const R = 0.94;
-    const OFFSETS = [-1.24, -0.62, 0, 0.62, 1.24];
+    const OFFSETS = this.hullOffsets;
     const fx = Math.cos(heading), fy = Math.sin(heading);
     const PCELL = 14;
     let hit = false, hx = 0, hy = 0;
@@ -1119,7 +1126,7 @@ export class CityWorld {
    */
   resolveCarBuildingCollision(x: number, y: number, heading: number): { x: number; y: number; hit: boolean; nx: number; ny: number } {
     const R = 0.94;
-    const OFFSETS = [-1.24, -0.62, 0, 0.62, 1.24];
+    const OFFSETS = this.hullOffsets;
     const fx = Math.cos(heading), fy = Math.sin(heading);
     let hit = false, hx = 0, hy = 0;
     for (let pass = 0; pass < 5; pass++) {

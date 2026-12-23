@@ -21,6 +21,22 @@ The rank bars were raised after the New York runs ("street legend" now needs 12,
 
 Side effects to know about: a few streets were reopened to two-way traffic so stops can be reached legally, and some legs are longer as a result of obeying one-way streets (Rome to the Pantheon is now 3.4 km, was 2.6 km). Occasional queues of 30–50 seconds still happen. `R` now picks the side of a divided road that leads onward.
 
+## Update: ten more fixed
+
+Done alongside the Customize panel:
+
+- **5** Turn prompts stay up until the car is through the junction.
+- **6** "Turn around when you can" appears when the route starts behind the car.
+- **9** The simulation takes several short steps on slow frames, so the mission clock keeps real time down to 4 fps.
+- **10** A key prompt stays on screen until driving, handbrake, camera and horn have each been used once.
+- **15, 16** The HUD cards no longer collide at 1280 px; landmark labels and score popups no longer print over each other.
+- **17** The hood camera is fixed to the car.
+- **19** A first drive that would start at night is lit at golden hour instead.
+- **21** Volume, keys, graphics quality and units are all in the menus.
+- **22** README corrected.
+
+Still open: 7, 8, 11, 12, 13, 14, 18 and 20. Also seen, before and after this work: in Paris, a car waiting behind stopped traffic near Rue Coquillière can end up in a standoff with oncoming cars that never clears.
+
 Everything below is the original report.
 
 ## How it was tested

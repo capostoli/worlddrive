@@ -11,8 +11,12 @@ export interface WeatherNow {
   code: number;
   localTime: string; // ISO-ish local time from the weather service, e.g. 2026-12-17T21:30
   timezone: string;
-  source: 'live' | 'estimate';
+  source: 'live' | 'estimate' | 'custom';
+  /** 0 = light, 0.5 = normal, 1 = extreme. */
+  intensity: number;
   surface: 'dry' | 'wet' | 'snowy';
+  /** Set when the player has asked for full grip whatever the weather. */
+  dryGrip?: boolean;
 }
 
 export interface LandmarkMeta {
@@ -155,7 +159,6 @@ export interface SaveData {
   muted: boolean;
   totalDistance: number;
   totalDrives: number;
-  dayOverride?: boolean;
 }
 
 export interface InputState {
@@ -178,7 +181,7 @@ export interface HudState {
   targetSub?: string;
   targetDistM: number;
   delivered: number;
-  instruction: { type: 'left' | 'right' | 'straight' | 'arrive' | 'flag' | 'rejoin'; distance: number; road?: string; text: string };
+  instruction: { type: 'left' | 'right' | 'uturn' | 'straight' | 'arrive' | 'flag' | 'rejoin'; distance: number; road?: string; text: string };
   offRoute: boolean;
   localTime: string;
   weather: WeatherNow;

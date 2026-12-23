@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildCarModel, CAR_PAINTS, type BuiltCar } from './carModel';
+import { applyCarLook, buildCarModel, carShapeKey, disposeCarModel, type BuiltCar } from './carModel';
+import type { CarSettings } from '../settings';
 
 export interface PaintPreviewController {
-  setPaint(idx: number): void;
+  /** Show this configuration; the model is only rebuilt when its shape changes. */
+  update(s: CarSettings): void;
   dispose(): void;
 }
 
 /**
- * A tiny WebGL turntable for the home-page paint shop. Renders the same hero hatchback
- * used in-game so selecting a paint colour feels like walking around a real car.
+ * A WebGL turntable showing the player's car exactly as it is built in the game: small on the atlas, large in the
+ * garage, where `drag` lets the player turn it by hand.
  */
-export function createPaintPreview(canvas: HTMLCanvasElement): PaintPreviewController | null {
+export function createPaintPreview(canvas: HTMLCanvasElement, initial: CarSettings, drag = false): PaintPreviewController | null {
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
@@ -51,27 +53,45 @@ export function createPaintPreview(canvas: HTMLCanvasElement): PaintPreviewContr
     /* reflections are optional */
   }
 
-  const car: BuiltCar = buildCarModel(0, { plateText: 'WD 3D' });
-  car.headMat.emissiveIntensity = 0.35;
-  car.tailMat.emissiveIntensity = 0.9;
-  scene.add(car.root);
-
-  let paintIdx = 0;
-  const applyPaint = (idx: number) => {
-    paintIdx = ((idx % CAR_PAINTS.length) + CAR_PAINTS.length) % CAR_PAINTS.length;
-    const p = CAR_PAINTS[paintIdx];
-    car.bodyMat.color.set(p.main);
-    car.roofMat.color.set(p.roof);
-    car.stripeMat.color.set(p.stripe);
-    car.stripeMat.opacity = p.stripeAlpha;
-    car.stripeMat.transparent = p.stripeAlpha < 1;
-    car.stripeMat.needsUpdate = true;
+  let car: BuiltCar;
+  let shape = '';
+  /** Step back far enough for the whole car, whatever its length and the shape of the canvas. */
+  const frame = () => {
+    const k = Math.max(1, car.length / 4.5) * Math.max(1, 1.75 / camera.aspect);
+    camera.position.set(5.1 * k, 2.05 * k, 5.85 * k);
+    camera.lookAt(0, 0.68 + car.height * 0.06, 0);
   };
-  applyPaint(0);
+  const update = (s: CarSettings) => {
+    const key = carShapeKey(s);
+    if (key !== shape) {
+      if (shape) disposeCarModel(car);
+      shape = key;
+      car = buildCarModel(s);
+      car.headMat.emissiveIntensity = 0.35;
+      car.tailMat.emissiveIntensity = 0.9;
+      scene.add(car.root);
+      frame();
+    } else {
+      applyCarLook(car, s);
+    }
+  };
+  update(initial);
+
+  let spin = 0, spinV = 0, grabbed = false, lastX = 0, idle = 99;
+  const down = (e: PointerEvent) => { grabbed = true; lastX = e.clientX; canvas.setPointerCapture(e.pointerId); };
+  const move = (e: PointerEvent) => { if (grabbed) { spinV = (e.clientX - lastX) * 0.011; spin += spinV; lastX = e.clientX; idle = 0; } };
+  const up = () => { grabbed = false; };
+  if (drag) {
+    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+  }
 
   let raf = 0;
   let disposed = false;
   const start = performance.now();
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let lastResize = '';
 
   const tick = (now: number) => {
@@ -90,34 +110,29 @@ export function createPaintPreview(canvas: HTMLCanvasElement): PaintPreviewContr
       renderer.setPixelRatio(dpr);
       renderer.setSize(cw, ch, false);
       camera.aspect = cw / ch;
+      frame();
       camera.updateProjectionMatrix();
     }
 
     const t = (now - start) / 1000;
     // Slow showroom turntable that lingers on the front three-quarter view.
-    car.root.rotation.y = 0.1 + Math.sin(t * 0.42) * 0.72;
-    car.root.position.y = 0.03 + Math.sin(t * 1.4) * 0.018;
-    car.chassis.rotation.z = Math.sin(t * 0.8) * 0.006;
+    if (!grabbed) { spin += spinV; spinV *= 0.94; idle += 1 / 60; }
+    if (drag && idle > 4 && !still) spin += 0.004;
+    car.root.rotation.y = drag ? 0.35 + spin : still ? 0.35 : 0.1 + Math.sin(t * 0.42) * 0.72;
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(tick);
 
   return {
-    setPaint(idx: number) {
-      if (idx !== paintIdx) applyPaint(idx);
-    },
+    update,
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
-      scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.geometry) m.geometry.dispose();
-        const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
-        else if (mat) mat.dispose();
-      });
+      disposeCarModel(car);
       scene.environment?.dispose();
       renderer.dispose();
+      // Browsers cap live WebGL contexts, and the garage opens a fresh one each time.
+      renderer.forceContextLoss();
     },
   };
 }

@@ -12,11 +12,10 @@ import type { Condition } from '../types';
 import type { ParkedCar } from './world';
 import type { Game } from './engine';
 import { CityScene } from './city3d';
-import { CAR_PAINTS, TRAFFIC_VARIANT_COUNT, buildCarModel, animateCarModel, buildTrafficVariant, vehicleContact, type BuiltCar } from './carModel';
+import { BODY_SPECS, LAMPS, TRAFFIC_VARIANT_COUNT, applyCarLook, buildCarModel, animateCarModel, carShapeKey, disposeCarModel, buildTrafficVariant, vehicleContact, type BuiltCar } from './carModel';
 import { TRAFFIC_COLORS } from './traffic';
+import type { SkyMode } from '../settings';
 import { TAU, angleDelta, clamp, damp, lerp, rand, smoothstep } from '../utils';
-
-export { CAR_PAINTS };
 
 /* ================================================================ Theme ================================================================ */
 
@@ -55,7 +54,68 @@ interface ThemeCfg {
 const themeCache = new Map<string, ThemeCfg>();
 const col = (hex: string) => new THREE.Color(hex);
 
-function buildTheme(day: boolean, cond: Condition): ThemeCfg {
+type SkyPhase = Exclude<SkyMode, 'live'>;
+
+/** How much of a low sun still gets through each kind of weather. */
+const SUN_THROUGH: Record<Condition, number> = { clear: 1, partly: 0.92, snow: 0.5, overcast: 0.34, drizzle: 0.28, fog: 0.4, rain: 0.2, thunder: 0.12 };
+
+interface PhaseLook {
+  zenith: string; mid: string; horizon: string; cloud: string; sun: string; fog: string; hemiSky: string; ground: string; scatter: string;
+  sunDir: [number, number, number]; sunIntensity: number; hemiIntensity: number; exposure: number;
+}
+const PHASES: Record<'sunrise' | 'golden' | 'dusk', PhaseLook> = {
+  sunrise: {
+    zenith: '#3f6aa6', mid: '#a9a4bd', horizon: '#ffc3a0', cloud: '#ffdcd0', sun: '#ffbf8c', fog: '#e2bfb4', hemiSky: '#c3c2da', ground: '#76655d', scatter: '#ffb491',
+    sunDir: [-0.84, 0.2, 0.46], sunIntensity: 3.3, hemiIntensity: 0.46, exposure: 1.14,
+  },
+  golden: {
+    zenith: '#2f5f9e', mid: '#b29a8c', horizon: '#ffbd74', cloud: '#ffe0bd', sun: '#ffac5e', fog: '#e8c197', hemiSky: '#c6b9bd', ground: '#7d6048', scatter: '#ffa860',
+    sunDir: [0.82, 0.24, 0.5], sunIntensity: 4.2, hemiIntensity: 0.4, exposure: 1.14,
+  },
+  dusk: {
+    zenith: '#0d1b42', mid: '#35407c', horizon: '#c46d52', cloud: '#6b5470', sun: '#ff9a72', fog: '#473f5c', hemiSky: '#7481bd', ground: '#4a3d3c', scatter: '#000000',
+    sunDir: [0.88, -0.05, 0.42], sunIntensity: 0.3, hemiIntensity: 1.15, exposure: 1.34,
+  },
+};
+
+/** Theme for a time of day, weather and intensity: the day or night base, relit by the low sun and thickened by the weather. */
+function buildTheme(phase: SkyPhase, cond: Condition, intensity: number): ThemeCfg {
+  const step = Math.round(intensity * 20) / 20;
+  const key = `${phase}-${cond}-${step}`;
+  const hit = themeCache.get(key);
+  if (hit) return hit;
+  const src = buildBaseTheme(phase !== 'night' && phase !== 'dusk', cond);
+  const t: ThemeCfg = { ...src };
+  for (const k of Object.keys(t) as (keyof ThemeCfg)[]) {
+    const v = t[k];
+    if (typeof v === 'object') (t as unknown as Record<string, unknown>)[k] = v.clone();
+  }
+  // Doubles or halves the haze at the ends of the slider for fog, less for weather that is mostly precipitation.
+  const reach: Record<Condition, number> = { fog: 2.4, overcast: 1.6, thunder: 1.3, rain: 1.5, snow: 1.9, drizzle: 1.3, partly: 0, clear: 0 };
+  t.fogDensity *= Math.pow(2, (step - 0.5) * reach[cond]);
+  if (cond === 'partly') t.cloud += (step - 0.5) * 0.34;
+  if (phase !== 'day' && phase !== 'night') {
+    const p = PHASES[phase], k = SUN_THROUGH[cond];
+    const mix = (c: THREE.Color, hex: string, a = k) => c.lerp(_themeCol.set(hex), a);
+    // Even a grey sky darkens and cools at dusk, so dusk keeps a floor under the blend.
+    const wide = phase === 'dusk' ? Math.max(k, 0.55) : k;
+    mix(t.zenith, p.zenith, wide); mix(t.mid, p.mid, wide); mix(t.horizon, p.horizon); mix(t.cloudColor, p.cloud);
+    mix(t.sunColor, p.sun); mix(t.fogColor, p.fog, k * 0.85); mix(t.hemiSky, p.hemiSky, wide); mix(t.envGround, p.ground, k * 0.8);
+    mix(t.sunScatter, p.scatter, k * 0.5); mix(t.shaft, p.scatter, phase === 'dusk' ? 1 : k * 0.35);
+    t.sunDir.set(...p.sunDir).normalize();
+    t.sunIntensity = lerp(t.sunIntensity, p.sunIntensity, k);
+    t.hemiIntensity = lerp(t.hemiIntensity, p.hemiIntensity, k);
+    t.exposure = lerp(t.exposure, p.exposure, k);
+    t.headlights = true;
+    if (phase === 'dusk') { t.moon = 0; t.cityGlow = 0.35; t.fogDensity *= 0.8; }
+    else t.fogDensity *= phase === 'sunrise' ? 1.5 : 1.15;
+  }
+  themeCache.set(key, t);
+  return t;
+}
+const _themeCol = new THREE.Color();
+
+function buildBaseTheme(day: boolean, cond: Condition): ThemeCfg {
   const key = `${day ? 'd' : 'n'}-${cond}`;
   const hit = themeCache.get(key);
   if (hit) return hit;
@@ -934,7 +994,8 @@ interface TrafficGroup {
   shadow: THREE.InstancedMesh;
 }
 
-const UI_FONT = '"Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif';const LABEL_FONT = '700 9px "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace';
+const UI_FONT = '"Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif';
+const LABEL_FONT = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace';
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -945,6 +1006,9 @@ const _m1 = new THREE.Matrix4();
 const _s1 = new THREE.Vector3();
 const _c1 = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** Drops or flakes at the heaviest setting; normal weather draws half of them. */
+const PRECIP_MAX = 3400;
 
 export class Renderer {
   /** Optional look overrides from URL parameters (QA / tuning aid): ?exp=1.1&sun=3.6&hemi=0.5&env=0.9&envGain=0.8&tm=agx */
@@ -966,9 +1030,13 @@ export class Renderer {
   private lampArmReach = 2.0;
 
   private readonly city: CityScene;
-  private readonly playerCar: BuiltCar;
+  private playerCar: BuiltCar;
   private wheelSpin = { value: 0 };
-  private paintIdx = 0;
+  viewShift = 0;
+  private carShape = '';
+  private carLook = '';
+  /** Marks a material's reflectivity for screen-space reflections; null when that pass is off. */
+  private tagForReflections: ((m: THREE.Material, hero: boolean) => void) | null = null;
 
   private readonly sky: THREE.Mesh;
   private readonly skyMat: THREE.ShaderMaterial;
@@ -1097,7 +1165,7 @@ export class Renderer {
       const t = { exposure: num('exp'), sun: num('sun'), hemi: num('hemi'), env: num('env'), envGain: num('envGain'), toneMapping: params.get('tm') || undefined };
       if (Object.values(t).some((v) => v !== undefined)) Renderer.tuning = t;
     }
-    const q = params.get('quality');
+    const q = params.get('quality') ?? game.settings.drive.quality;
     const coarse = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
     if (q === 'low' || q === 'medium' || q === 'high') {
       this.quality = q; this.fixedQuality = true;
@@ -1184,8 +1252,9 @@ export class Renderer {
     }
 
     /* ------------------------------ Hero car ------------------------------ */
-    this.playerCar = buildCarModel(game.paintIdx, { plateText: 'WD 3D', headlights: true });
-    this.paintIdx = game.paintIdx;
+    this.playerCar = buildCarModel(game.settings.car, { headlights: true });
+    this.carShape = carShapeKey(game.settings.car);
+    this.carLook = JSON.stringify(game.settings.car);
     this.scene.add(this.playerCar.root);
 
     /* ------------------------------ Traffic visuals ------------------------------ */
@@ -1283,7 +1352,7 @@ export class Renderer {
 
     /* ------------------------------ Weather particles ------------------------------ */
     {
-      const N = 1700;
+      const N = PRECIP_MAX;
       const g = new THREE.BufferGeometry();
       const pos = new Float32Array(N * 3);
       const base = new Float32Array(N * 3);
@@ -1345,6 +1414,7 @@ export class Renderer {
             tagged.add(m);
             tagSurface(m, m instanceof THREE.MeshPhysicalMaterial ? 'roughness < .05 ? 0. : mix(.33,.16,smoothstep(.08,.3,roughness))' : '0.', hero);
           };
+          this.tagForReflections = tag;
           this.playerCar.root.traverse(o => {
             if (o instanceof THREE.Mesh) tag(o.material, true);
           });
@@ -1580,10 +1650,12 @@ export class Renderer {
   private applyTheme(force = false): void {
     const day = this.game.isEffectiveDay();
     const cond = this.game.weather.condition;
-    const key = `${day ? 'd' : 'n'}|${cond}`;
+    const phase = this.game.sky();
+    const { intensity } = this.game.weather;
+    const key = `${phase}|${cond}|${intensity.toFixed(2)}`;
     if (!force && key === this.themeKey) return;
     this.themeKey = key;
-    const cfg = buildTheme(day, cond);
+    const cfg = buildTheme(phase, cond, intensity);
     this.currentTheme = cfg;
     this.isNight = !day;
     this.isWet = cond === 'rain' || cond === 'thunder' || cond === 'drizzle';
@@ -1655,11 +1727,12 @@ export class Renderer {
       else if (cfg.headlights) l.intensity = 95;
       else l.intensity = 0;
       l.visible = l.intensity > 1;
-      l.color.set(this.isNight ? 0xffe3ae : 0xfff0cf);
+      l.color.set(LAMPS[this.game.settings.car.lamps].beam);
     }
     this.playerCar.headMat.emissiveIntensity = this.isNight ? 2.8 : 0.42;
+    this.playerCar.glow.material.opacity = this.isNight ? 0.85 : 0.4;
 
-    const envKey = `${day ? 'd' : 'n'}|${cond}`;
+    const envKey = `${phase}|${cond}|${cfg.cloud.toFixed(2)}`;
     if (envKey !== this.envKey || Renderer.tuning?.envGain !== undefined) {
       this.envKey = envKey;
       this.rebuildEnvironment(cfg);
@@ -1849,14 +1922,11 @@ export class Renderer {
     if (mode === 'hood') {
       // Just above the windscreen so the bonnet and stripes peek into the bottom of frame.
       desiredFov = 60 + speedF * 12;
-      const px = cx + Math.cos(car.heading) * 0.5;
-      const pz = cy + Math.sin(car.heading) * 0.5;
-      _v1.set(px, 1.74, pz);
-      this.camPos.lerp(_v1, damp(24, step));
-      const la = 24;
-      _v2.set(cx + Math.cos(car.heading) * la, 1.15, cy + Math.sin(car.heading) * la);
-      this.camLook.lerp(_v2, damp(16, step));
-      posRate = 30; lookRate = 20;
+      // Bolted to the body: any smoothing here would let the lens slide back over the roof as speed builds.
+      const { eyeX, eyeY } = BODY_SPECS[game.settings.car.body];
+      const hx = Math.cos(car.heading), hz = Math.sin(car.heading);
+      this.camPos.set(cx + hx * eyeX, eyeY, cy + hz * eyeX);
+      this.camLook.set(cx + hx * 24, 1.15 + (eyeY - 1.74) * 0.6, cy + hz * 24);
     } else if (mode === 'drone') {
       desiredFov = 50 + speedF * 5;
       const dist = (29 + speedF * 4) * this.zoom;
@@ -2113,9 +2183,11 @@ export class Renderer {
     u.uTime.value = this.precipTime;
     u.uKind.value = snow ? 1 : 0;
     const heavy = cond === 'thunder' || cond === 'rain';
+    const k = clamp(w.intensity, 0, 1);
+    this.precip.geometry.setDrawRange(0, Math.round(PRECIP_MAX * (0.12 + 0.76 * k)));
     u.uFall.value = snow ? 1 : heavy ? (cond === 'thunder' ? 1.28 : 1.05) : 0.72;
-    u.uOpacity.value = snow ? 0.96 : heavy ? (this.isNight ? 0.5 : 0.62) : 0.36;
-    u.uWind.value.set((w.windKmh || 8) * 0.06, (w.windKmh || 8) * 0.03 + (snow ? 0.25 : 0.1));
+    u.uOpacity.value = Math.min(1, (snow ? 0.96 : heavy ? (this.isNight ? 0.5 : 0.62) : 0.36) * (0.75 + 0.5 * k));
+    u.uWind.value.set(w.windKmh * 0.06, w.windKmh * 0.03 + (snow ? 0.25 : 0.1));
     const cp = this.camera.position;
     u.uCenter.value.set(cp.x, cp.y * 0.55 + 5, cp.z);
     u.uPR.value = this.dpr;
@@ -2226,11 +2298,13 @@ export class Renderer {
     const game = this.game;
     // Count every pass (shadow, beauty, GTAO, bloom, grade, output) in the diagnostic frame stats.
     this.renderer.info.reset();
-    const adt = game.paused ? 0 : Math.min(dt, 0.05);
+    const adt = game.paused ? 0 : Math.min(dt, 0.1);
     this.time += adt;
     this.checkResize();
     this.applyTheme();
     this.updateCamera(adt);
+    if (this.viewShift > 0) this.camera.setViewOffset(this.vw, this.vh, this.viewShift, 0, this.vw, this.vh);
+    else if (this.camera.view?.enabled) this.camera.clearViewOffset();
     this.updatePlayerCar(adt);
     this.city.update(adt, this.time, { x: game.car.x, y: game.car.y });
     this.camera.updateMatrixWorld();
@@ -2246,9 +2320,9 @@ export class Renderer {
     // Sky/fog and weather extras.
     const skyU = this.skyMat.uniforms;
     skyU.uTime.value = this.time;
-    if (this.isStorm) {
+    if (this.isStorm && game.settings.weather.lightning) {
       this.nextLightning -= adt;
-      if (this.nextLightning <= 0) { this.lightning = 1; this.nextLightning = 3.4 + Math.random() * 5.5; }
+      if (this.nextLightning <= 0) { this.lightning = 1; this.nextLightning = (3.4 + Math.random() * 5.5) * Math.pow(2, 1 - 2 * game.weather.intensity); }
       this.lightning = Math.max(0, this.lightning - adt * 3.4);
     } else {
       this.lightning = 0;
@@ -2295,22 +2369,39 @@ export class Renderer {
     this.trackPerf();
   }
 
+  /** Follow changes made in the garage while the drive is running. */
+  private syncPlayerCar(): void {
+    const s = this.game.settings.car;
+    const look = JSON.stringify(s);
+    if (look === this.carLook) return;
+    this.carLook = look;
+    const shape = carShapeKey(s);
+    if (shape === this.carShape) {
+      applyCarLook(this.playerCar, s);
+    } else {
+      this.carShape = shape;
+      disposeCarModel(this.playerCar);
+      this.playerCar = buildCarModel(s, { headlights: true });
+      this.playerCar.root.traverse((o) => {
+        if (o instanceof THREE.Mesh) this.tagForReflections?.(o.material as THREE.Material, true);
+      });
+      this.scene.add(this.playerCar.root);
+      this.game.syncBody();
+    }
+    this.applyTheme(true);
+  }
+
   private updatePlayerCar(dt: number): void {
     const game = this.game;
     const car = game.car;
+    this.syncPlayerCar();
     const model = this.playerCar;
-    if (game.paintIdx !== this.paintIdx) {
-      this.paintIdx = game.paintIdx;
-      const pp = CAR_PAINTS[((this.paintIdx % CAR_PAINTS.length) + CAR_PAINTS.length) % CAR_PAINTS.length];
-      model.bodyMat.color.set(pp.main);
-      model.roofMat.color.set(pp.roof);
-      model.stripeMat.color.set(pp.stripe);
-    }
     animateCarModel(model, {
       x: car.x, y: car.y, heading: car.heading, vf: car.vf, vr: car.vr, steerAngle: car.steerAngle,
       throttle: game.throttleVisual, brake: game.brakeVisual, handbrake: game.driftActive,
       offRoad: !game.roadInfo.onRoad, drift: game.driftIntensity, time: this.time + 10,
     }, dt, this.wheelSpin);
+    model.glow.visible = game.settings.car.glow !== '' && game.splashT <= 0;
     if (!this.isNight) {
       const braking = game.brakeVisual > 0.08 || (game.driftActive && Math.abs(car.vf) > 1);
       model.tailMat.emissiveIntensity = braking ? 2.4 : 0.55;
@@ -2381,6 +2472,7 @@ export class Renderer {
     }
 
     // Floating style popups.
+    const popupYs: { x: number; y: number }[] = [];
     for (const p of game.popups) {
       const lifeF = clamp(p.life / p.maxLife, 0, 1);
       const prog = 1 - lifeF;
@@ -2394,6 +2486,9 @@ export class Renderer {
       const scale = 0.82 + smoothstep(0, 0.18, prog) * 0.18;
       ctx.save();
       ctx.globalAlpha = a;
+      // Several awards at once stack upwards instead of printing over each other.
+      for (const o of popupYs) if (Math.abs(o.x - pos.x) < 190 && Math.abs(o.y - pos.y) < 25) pos.y = o.y - 25;
+      popupYs.push({ x: pos.x, y: pos.y });
       ctx.translate(pos.x, pos.y);
       ctx.scale(scale, scale);
       ctx.font = `800 19px ${UI_FONT}`;
@@ -2481,7 +2576,22 @@ export class Renderer {
     void adt;
   }
 
+  /** Boxes of the labels drawn so far this frame: [left, top, right, bottom]. */
+  private readonly labelBoxes: [number, number, number, number][] = [];
+
+  /** Slide a label down past any label it would cover, and return its top. `cap` is the caption space above it. */
+  private placeLabel(x: number, y: number, w: number, h: number, cap: number): number {
+    for (let pass = 0; pass < 6; pass++) {
+      const hit = this.labelBoxes.find((b) => x < b[2] + 4 && x + w > b[0] - 4 && y - cap < b[3] + 3 && y + h > b[1] - 3);
+      if (!hit) break;
+      y = hit[3] + 4 + cap;
+    }
+    this.labelBoxes.push([x, y - cap, x + w, y + h]);
+    return y;
+  }
+
   private drawPins(ctx: CanvasRenderingContext2D, night: boolean): void {
+    this.labelBoxes.length = 0;
     const game = this.game;
     const target = game.currentTarget();
     const w = this.vw, h = this.vh;
@@ -2541,7 +2651,7 @@ export class Renderer {
       const pillH = isTarget ? 27 : 23;
       let px = bx + r + 9;
       if (px + pillW > w - 10) px = bx - r - 9 - pillW;
-      const py = by - pillH / 2;
+      const py = this.placeLabel(px, by - pillH / 2, pillW, pillH, isTarget ? 13 : 0);
       ctx.fillStyle = isTarget ? coral : pillBg;
       ctx.strokeStyle = isTarget ? 'rgba(0,0,0,0.14)' : night ? 'rgba(200,220,245,0.25)' : 'rgba(20,37,31,0.2)';
       ctx.lineWidth = 1;
@@ -2603,7 +2713,7 @@ export class Renderer {
       const padX = 8, pillW = tw + padX * 2 + 10, pillH = 22;
       let px = pos.x + r + 8;
       if (px + pillW > w - 10) px = pos.x - r - 8 - pillW;
-      const py = pos.y - pillH / 2;
+      const py = this.placeLabel(px, pos.y - pillH / 2, pillW, pillH, dist < 190 ? 12 : 0);
       ctx.fillStyle = pillBg;
       ctx.strokeStyle = night ? 'rgba(210,224,244,0.28)' : 'rgba(20,37,31,0.18)';
       ctx.lineWidth = 1;

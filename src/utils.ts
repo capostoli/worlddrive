@@ -52,7 +52,19 @@ export function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
 
+let imperial = false;
+export function setImperial(on: boolean): void { imperial = on; }
+export const speedUnit = (): string => (imperial ? 'mph' : 'km/h');
+export const toSpeed = (kmh: number): number => (imperial ? kmh * 0.621371 : kmh);
+export const formatTemp = (c: number): string => (imperial ? `${Math.round(c * 1.8 + 32)}°F` : `${Math.round(c)}°C`);
+/** Longer distances as a number and its unit, for the finish card. */
+export const toLongDistance = (m: number): [string, string] => (imperial ? [(m / 1609.344).toFixed(2), 'mi'] : [(m / 1000).toFixed(2), 'km']);
+
 export function formatDistance(m: number): string {
+  if (imperial) {
+    if (m < 304.8) return `${Math.max(0, Math.round((m * 3.28084) / 20) * 20)} ft`;
+    return `${(m / 1609.344).toFixed(1)} mi`;
+  }
   if (m < 1000) return `${Math.max(0, Math.round(m / 5) * 5)} m`;
   return `${(m / 1000).toFixed(1)} km`;
 }

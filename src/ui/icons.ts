@@ -17,6 +17,7 @@ const P: Record<string, string> = {
   flag: '<path d="M5 21V4"/><path d="M5 4c4-2 7 2 11 0v10c-4 2-7-2-11 0"/>',
   'turn-left': '<path d="M19 20v-8a4 4 0 0 0-4-4H6"/><path d="m10 4-4 4 4 4"/>',
   'turn-right': '<path d="M5 20v-8a4 4 0 0 1 4-4h9"/><path d="m14 4 4 4-4 4"/>',
+  uturn: '<path d="M17 20V9a5 5 0 0 0-10 0v7"/><path d="m3 12.5 4 4 4-4"/>',
   straight: '<path d="M12 21V4"/><path d="m6 10 6-6 6 6"/>',
   arrive: '<path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
   pin: '<path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
