@@ -3268,10 +3268,18 @@ export class CityScene {
     /** Surveyed heights in decimetres; negative marks a palm. */
     const measured = this.world.raw.treeH;
     const byKind = new Map<TreeKind, number[]>();
+    /** Florida's own species, by surveyed height. Neighbours are planted alike, so the choice drifts from block to block. */
+    const native = (i: number, dm: number, roll: number): TreeKind => {
+      const [x, z] = treeXZ(i), h = Math.abs(dm) / 10, block = rand(Math.floor(x / 70) * 131 + Math.floor(z / 70) * 17 + 3);
+      const r = block * 0.72 + roll * 0.28;
+      if (dm < 0) return r < (h > 10 ? 0.3 : 0.62) ? 'sabal' : r < 0.82 ? 'palmA' : 'palmB';
+      if (r < (h > 15 ? 0.9 : h > 11 ? 0.62 : h > 8 ? 0.25 : 0)) return 'pine';
+      return roll < 0.62 ? 'plane' : roll < 0.85 ? 'linden' : 'locust';
+    };
     for (let i = 0; i < count; i++) {
       const roll = rand(i * 53 + this.seed), dm = measured?.[i];
       const kind: TreeKind = dm === undefined ? mix[Math.floor(roll * mix.length) % mix.length]
-        : dm < 0 ? (roll < 0.5 ? 'palmA' : 'palmB') : roll < 0.62 ? 'plane' : roll < 0.85 ? 'linden' : 'locust';
+        : native(i, dm, roll);
       const list = byKind.get(kind);
       if (list) list.push(i); else byKind.set(kind, [i]);
     }
@@ -3292,7 +3300,7 @@ export class CityScene {
       byKind.set('palmA', list);
     }
     for (const [kind, list] of byKind) {
-      const isPalm = kind === 'palmA' || kind === 'palmB';
+      const isPalm = kind === 'palmA' || kind === 'palmB' || kind === 'sabal', trunkH = kind === 'sabal' ? 6 : kind === 'pine' ? 13 : isPalm ? 7.5 : 4.6;
       // Below high quality, trees out of close view are only a few big leaf cards on a plain trunk.
       const sparse = near >= 80 ? 0 : near ? 150 : 65;
       for (const [part, thin] of [['bark', 0], ['leaf', 0], ['barkFar', 0], ['leafFar', 0], ['barkFar', 1], ['leafFar', 1]] as const) {
@@ -3302,7 +3310,7 @@ export class CityScene {
         // Whole blocks would flood the shadow map, so tiers whose distant trees cast shadows keep the culled list.
         const fixed = far && near >= 80;
         // Geometry lives in the shared asset store; clone the handle so disposing a city never frees another city's buffers.
-        const mesh = new THREE.InstancedMesh(!thin ? foliage.trees[kind][part].clone() : leafy ? thinOut(foliage.trees[kind][part], isPalm ? 2 : 4, isPalm ? 1.2 : 1.9) : plainTrunk(foliage.trees[kind][part], isPalm ? 7.5 : 4.6), leafy ? (fixed ? farLeaf : leafMat) : fixed ? (isPalm ? farPalmBark : farBark) : isPalm ? palmBark : bark, list.length);
+        const mesh = new THREE.InstancedMesh(!thin ? foliage.trees[kind][part].clone() : leafy ? thinOut(foliage.trees[kind][part], isPalm || kind === 'pine' ? 2 : 4, isPalm ? 1.2 : kind === 'pine' ? 1.45 : 1.9) : plainTrunk(foliage.trees[kind][part], trunkH), leafy ? (fixed ? farLeaf : leafMat) : fixed ? (isPalm ? farPalmBark : farBark) : isPalm ? palmBark : bark, list.length);
         mesh.name = `trees-${kind}-${part}`;
         mesh.frustumCulled = false; mesh.receiveShadow = true;
         // The sun's shadow box ends 74 m from the car, so distant trees only need to cast when there is no near level.
@@ -3317,8 +3325,8 @@ export class CityScene {
           const dm = i >= 0 ? measured?.[i] : undefined;
           if (dm !== undefined) {
             // Live oaks and ficus spread wider than they are tall; a palm's head stays the same size whatever its height.
-            tall = Math.abs(dm) / 10 / (kind === 'palmB' ? 11.6 : kind === 'linden' || kind === 'locust' ? 9 : 10);
-            w = isPalm ? 0.62 + tall * 0.3 : tall * (1.25 + rand(i * 29 + 11) * 0.35);
+            tall = Math.abs(dm) / 10 / (kind === 'palmB' ? 11.6 : kind === 'sabal' ? 8.2 : kind === 'pine' ? 14.8 : kind === 'linden' || kind === 'locust' ? 9 : 10);
+            w = kind === 'pine' ? 0.42 + tall * 0.62 : kind === 'sabal' ? 0.72 + tall * 0.28 : isPalm ? 0.62 + tall * 0.3 : tall * (1.25 + rand(i * 29 + 11) * 0.35);
           }
           mesh.setMatrixAt(k, mat4.compose(pos.set(x, 0, z), q.setFromEuler(eul), scl.set(w, tall, w)));
           if (leafy) mesh.setColorAt(k, white);
@@ -3335,23 +3343,33 @@ export class CityScene {
     const hedges = this.world.raw.hedges ?? [], at = [...hedges, ...(this.world.raw.scrub ?? [])], n = Math.floor(at.length / 3), wild = hedges.length / 3;
     if (!n) return;
     // The crown of a street tree, thinned, set on the ground and squashed to one metre each way.
-    const geo = thinOut(foliage.trees.linden.leafFar, this.detail === 'low' ? 4 : 2, this.detail === 'low' ? 2 : 1.55);
-    geo.computeBoundingBox();
-    const box = geo.boundingBox!, size = box.getSize(new THREE.Vector3());
-    geo.translate(-(box.min.x + box.max.x) / 2, -box.min.y - size.y * 0.16, -(box.min.z + box.max.z) / 2).scale(1.25 / size.x, 1.2 / size.y, 1.25 / size.z);
+    const mound = (geo: THREE.BufferGeometry, sink: number): THREE.BufferGeometry => {
+      geo.computeBoundingBox();
+      const box = geo.boundingBox!, size = box.getSize(new THREE.Vector3());
+      return geo.translate(-(box.min.x + box.max.x) / 2, -box.min.y - size.y * sink, -(box.min.z + box.max.z) / 2).scale(1.25 / size.x, 1.2 / size.y, 1.25 / size.z);
+    };
+    const clipped = mound(thinOut(foliage.trees.linden.leafFar, this.detail === 'low' ? 4 : 2, this.detail === 'low' ? 2 : 1.55), 0.16);
+    // Wild ground is mostly saw palmetto: the upper half of a sabal's head, sitting on the soil.
+    const palmetto = mound(thinOut(foliage.trees.sabal.leafFar, this.detail === 'low' ? 3 : 2, this.detail === 'low' ? 1.25 : 1.1), 0.42);
     const mat = makeLeafMaterial(foliage, { uTreeSnow: this.treeSnowUniform, uWindTime: this.windTime, uHero: { value: new THREE.Vector3() } }, 1.0);
     this.treeCrownMats.push(mat);
-    const mesh = new THREE.InstancedMesh(geo, mat, n);
-    mesh.name = 'hedges'; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = this.detail === 'high';
+    const isPalmetto = (i: number): boolean => i >= wild && rand(Math.floor(at[i * 3] / 18) * 57 + Math.floor(at[i * 3 + 1] / 18) * 91) < 0.6;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), white = new THREE.Color('#ffffff'), dusty = new THREE.Color();
-    for (let i = 0; i < n; i++) {
+    for (const [name, geo, own] of [['hedges', clipped, false], ['palmetto', palmetto, true]] as const) {
+      const list: number[] = [];
+      for (let i = 0; i < n; i++) if (isPalmetto(i) === own) list.push(i);
+      if (!list.length) continue;
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      mesh.name = name; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = this.detail === 'high';
+      list.forEach((i, k) => {
       // Wild clumps spread wider than clipped ones and vary from palmetto green to dry olive.
       const w = i < wild ? 1.55 + rand(i * 7 + 3) * 0.5 : 2.5 + rand(i * 7 + 3) * 1.5;
       m.compose(new THREE.Vector3(at[i * 3], 0, at[i * 3 + 1]), q.setFromAxisAngle(up, rand(i * 11 + 1) * Math.PI * 2), new THREE.Vector3(w, at[i * 3 + 2] * 1.05, w));
-      mesh.setMatrixAt(i, m); mesh.setColorAt(i, i < wild ? white : dusty.setRGB(0.86 + rand(i * 5 + 2) * 0.3, 0.92 + rand(i * 3 + 1) * 0.16, 0.74 + rand(i * 13 + 4) * 0.2));
+      mesh.setMatrixAt(k, m); mesh.setColorAt(k, i < wild ? white : dusty.setRGB(0.86 + rand(i * 5 + 2) * 0.3, 0.92 + rand(i * 3 + 1) * 0.16, 0.74 + rand(i * 13 + 4) * 0.2));
+      });
+      this.registerTrees(mesh, 0, this.detail === 'high' ? 150 : this.detail === 'medium' ? 100 : 60);
+      this.group.add(mesh);
     }
-    this.registerTrees(mesh, 0, this.detail === 'high' ? 150 : this.detail === 'medium' ? 100 : 60);
-    this.group.add(mesh);
   }
 
   private buildTrees(): void {

@@ -289,6 +289,7 @@ Landmark resolution is name-driven: `src/data/cities.json` lists aliases and loc
 python tools/assets/surfaces.py
 blender -b --factory-startup -P tools/assets/foliage_blender.py -- <tmp-dir>
 python tools/assets/trees.py <tmp-dir>
+python tools/assets/florida_trees.py
 ```
 
 No third-party textures or models are used. If an asset fails to load, the game falls back to its procedural version.
