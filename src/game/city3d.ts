@@ -3165,7 +3165,7 @@ export class CityScene {
 
   /** Clipped hedges and shrub beds: small leafy mounds, drawn only near the car. */
   private buildHedges(foliage: FoliageAssets): void {
-    const at = this.world.raw.hedges ?? [], n = Math.floor(at.length / 3);
+    const hedges = this.world.raw.hedges ?? [], at = [...hedges, ...(this.world.raw.scrub ?? [])], n = Math.floor(at.length / 3), wild = hedges.length / 3;
     if (!n) return;
     // The crown of a street tree, thinned, set on the ground and squashed to one metre each way.
     const geo = thinOut(foliage.trees.linden.leafFar, this.detail === 'low' ? 4 : 2, this.detail === 'low' ? 2 : 1.55);
@@ -3176,11 +3176,12 @@ export class CityScene {
     this.treeCrownMats.push(mat);
     const mesh = new THREE.InstancedMesh(geo, mat, n);
     mesh.name = 'hedges'; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = this.detail === 'high';
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), white = new THREE.Color('#ffffff');
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), white = new THREE.Color('#ffffff'), dusty = new THREE.Color();
     for (let i = 0; i < n; i++) {
-      const w = 1.55 + rand(i * 7 + 3) * 0.5;
+      // Wild clumps spread wider than clipped ones and vary from palmetto green to dry olive.
+      const w = i < wild ? 1.55 + rand(i * 7 + 3) * 0.5 : 2.5 + rand(i * 7 + 3) * 1.5;
       m.compose(new THREE.Vector3(at[i * 3], 0, at[i * 3 + 1]), q.setFromAxisAngle(up, rand(i * 11 + 1) * Math.PI * 2), new THREE.Vector3(w, at[i * 3 + 2] * 1.05, w));
-      mesh.setMatrixAt(i, m); mesh.setColorAt(i, white);
+      mesh.setMatrixAt(i, m); mesh.setColorAt(i, i < wild ? white : dusty.setRGB(0.86 + rand(i * 5 + 2) * 0.3, 0.92 + rand(i * 3 + 1) * 0.16, 0.74 + rand(i * 13 + 4) * 0.2));
     }
     this.registerTrees(mesh, 0, this.detail === 'high' ? 150 : this.detail === 'medium' ? 100 : 60);
     this.group.add(mesh);

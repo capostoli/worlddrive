@@ -7,7 +7,7 @@ import { LAMP_FRAG_PARS, lampLightChunk } from './facadeShader';
  * Two square photographs share one plane: a sharp one over the drivable area and a coarse one to the horizon.
  * Up close a 40 cm pixel is a blur, so lawns, sand and paving get their own fine texture keyed to the photo's colour.
  */
-export interface AerialGround { near: THREE.Texture; far: THREE.Texture; nearHalf: number; farHalf: number; tint?: number[] }
+export interface AerialGround { near: THREE.Texture; far: THREE.Texture; /** Living vegetation read from the infrared band, 0..1. */ veg: THREE.Texture; nearHalf: number; farHalf: number; tint?: number[] }
 
 const FAR_HALF = 7400, NEAR_PAD = 330;
 let loaded: { id: string; ground: AerialGround } | null = null;
@@ -17,18 +17,18 @@ export async function loadAerialGround(id: string, radius: number): Promise<void
   if (loaded?.id === id) return;
   const get = async (which: string) => {
     const t = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}data/ground/${id}-${which}.webp`);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 16;
+    if (which !== 'veg') { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; }
     return t;
   };
-  const [near, far] = await Promise.all([get('near'), get('far')]);
+  const [near, far, veg] = await Promise.all([get('near'), get('far'), get('veg')]);
   releaseAerialGround();
-  loaded = { id, ground: { near, far, nearHalf: radius + NEAR_PAD, farHalf: FAR_HALF } };
+  loaded = { id, ground: { near, far, veg, nearHalf: radius + NEAR_PAD, farHalf: FAR_HALF } };
 }
 
 export function releaseAerialGround(): void {
   loaded?.ground.near.dispose();
   loaded?.ground.far.dispose();
+  loaded?.ground.veg.dispose();
   loaded = null;
 }
 
@@ -146,7 +146,7 @@ export function makeAerialMaterial(g: AerialGround, detail: THREE.Texture, lamps
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, photoUniforms(g), lamps, stream?.uniforms, {
       uDetail: { value: detail }, uBlade: { value: grass?.map ?? detail }, uBladeN: { value: grass?.normalMap ?? detail },
-      uSlab: { value: paving?.map ?? detail }, uWet: wet,
+      uSlab: { value: paving?.map ?? detail }, uWet: wet, uVeg: { value: g.veg },
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPos;')
@@ -154,7 +154,7 @@ export function makeAerialMaterial(g: AerialGround, detail: THREE.Texture, lamps
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vPos;
-uniform sampler2D uDetail; uniform sampler2D uBlade; uniform sampler2D uBladeN; uniform sampler2D uSlab;
+uniform sampler2D uDetail; uniform sampler2D uBlade; uniform sampler2D uBladeN; uniform sampler2D uSlab; uniform sampler2D uVeg;
 uniform float uWet;
 ${PHOTO}
 ${stream ? SHARP : ''}
@@ -166,7 +166,10 @@ ${LAMP_FRAG_PARS}`)
   ${stream ? 'aCol = aerialSharp( aP, aCol );' : ''}
   float aSum = aCol.r + aCol.g + aCol.b + 1e-4;
   // Excess green separates lawns and hedges from sand, shell and concrete.
-  float aGreen = smoothstep( 0.028, 0.105, ( 2.0 * aCol.g - aCol.r - aCol.b ) / aSum );
+  float aGreen = smoothstep( 0.024, 0.085, ( 2.0 * aCol.g - aCol.r - aCol.b ) / aSum );
+  // Dormant grass is as brown as bare soil to the eye, but not in the infrared.
+  vec2 aV = aP / ( 2.0 * uPhotoHalf.x );
+  if ( max( abs( aV.x ), abs( aV.y ) ) < 0.495 ) aGreen = max( aGreen, 0.9 * texture2D( uVeg, vec2( aV.x + 0.5, 0.5 - aV.y ) ).r );
   float aNear = 1.0 - smoothstep( 25.0, 130.0, aDist );
   vec4 aD1 = texture2D( uDetail, aP / 13.0 ), aD2 = texture2D( uDetail, aP.yx / 2.9 + 0.31 );
   // Fine texture is applied as a ratio to its own average, so the photograph keeps its colour.
@@ -180,6 +183,8 @@ ${LAMP_FRAG_PARS}`)
   // The photograph is a sunlit scene, not a surface colour: take the sun back out and undo the haze.
   float aLum = dot( aCol, vec3( 0.2126, 0.7152, 0.0722 ) );
   aCol = max( vec3( 0.0 ), mix( vec3( aLum ), aCol, 1.0 + 0.22 * ( 1.0 - 0.4 * aGreen ) ) );
+  // The survey flew in the April dry season; bring the grass back to its summer green.
+  aCol = mix( aCol, vec3( min( aCol.r, aCol.g * 0.93 ) * 0.90, aCol.g * 1.16 + 0.012, min( aCol.b, aCol.g * 0.72 ) * 0.86 ), aGreen * 0.85 );
   // Haze turns dark pavement blue from the air.
   aCol = mix( aCol, dot( aCol, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 1.07, 1.0, 0.92 ), 0.8 * ( 1.0 - aGreen ) * ( 1.0 - smoothstep( 0.05, 0.28, aLum ) ) );
   // Same scale as the roof colours in scripts/lee/lidar.py.

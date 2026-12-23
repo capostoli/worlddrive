@@ -160,6 +160,8 @@ export interface RawCityData {
   treeH?: number[];
   /** Surveyed hedge and shrub-bed bushes: x, y, height in metres. */
   hedges?: number[];
+  /** Surveyed wild undergrowth: x, y, height of each clump in metres. */
+  scrub?: number[];
   /** Detached footpaths (surveyed), centre lines with a width. */
   walks?: RawWaterway[];
   /** Parking bays: x, y and heading in degrees of a car driven in nose first. */

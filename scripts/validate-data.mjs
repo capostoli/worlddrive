@@ -86,7 +86,7 @@ for (const m of meta) {
   if (m.ground) {
     // Surveyed places: every photograph and per-point measurement the game will ask for must be there.
     const g = join(ROOT, 'public/data/ground');
-    const need = [`${m.id}-near.webp`, `${m.id}-far.webp`, ...(raw.ground?.tiles?.have ?? []).map((k) => join(m.id, `${k}.webp`))];
+    const need = [`${m.id}-near.webp`, `${m.id}-far.webp`, `${m.id}-veg.webp`, ...(raw.ground?.tiles?.have ?? []).map((k) => join(m.id, `${k}.webp`))];
     const missing = need.filter((f) => !existsSync(join(g, f)));
     if (missing.length) errs.push(`${missing.length} ground photographs missing (${missing[0]})`);
     if (raw.treeH?.length !== raw.trees.length / 2) errs.push('trees without a measured height');

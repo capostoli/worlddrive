@@ -18,6 +18,7 @@ WORK = os.path.join(ROOT, 'scripts', 'out', 'lee')
 RES = 0.5
 MAX_TREES = 15000
 MAX_HEDGES = 9000
+MAX_SCRUB = 11000
 TILE = 1024
 
 
@@ -484,6 +485,17 @@ def white_balance(city, raw):
     return [round(float(v), 3) for v in np.clip(k, 0.75, 1.3)]
 
 
+def vegetation(city):
+    """Small mask of living plants from the infrared band, so the game can tell dormant grass from soil and paving."""
+    z = np.load(os.path.join(WORK, city['id'] + '.npz'))
+    f = cv2.resize(z['rgbn'], (2048, 2048), interpolation=cv2.INTER_AREA).astype(np.float32)
+    ndvi = (f[..., 3] - f[..., 0]) / (f[..., 3] + f[..., 0] + 1)
+    out = (np.clip((ndvi + 0.015) / 0.075, 0, 1) * 255).astype(np.uint8)
+    path = os.path.join(ROOT, 'public', 'data', 'ground', city['id'] + '-veg.webp')
+    Image.fromarray(out).save(path, 'WEBP', quality=55, method=6)
+    print(f"  vegetation mask, {os.path.getsize(path) // 1024} KB", flush=True)
+
+
 def tiles(city, raw):
     """Full-resolution ground around the streets, cut into squares the game loads as the car moves."""
     z = np.load(os.path.join(WORK, city['id'] + '.npz'))
@@ -582,6 +594,38 @@ def hedges(raw, half, H, ndvi):
     print(f"  {len(xx)} hedge bushes of {len(d)}", flush=True)
 
 
+def scrub(raw, half, H, ndvi):
+    """Wild undergrowth beside the streets: palmetto and brush, both in the open and under the edge of the woods."""
+    n = H.shape[0]
+    no = np.zeros((n, n), np.uint8)
+    for b in raw['buildings']: cv2.fillPoly(no, [ring_px(b['p'], half)], 1, shift=3)
+    no = cv2.dilate(no, np.ones((9, 9), np.uint8))
+    road = np.zeros((n, n), np.uint8)
+    for r in raw['roads']: cv2.polylines(road, [ring_px(r['p'], half)], False, 1, max(1, int(round((r['w'] + 5) / RES))), shift=3)
+    for w in raw.get('walks') or []: cv2.polylines(road, [ring_px(w['p'], half)], False, 1, max(1, int(round((w['w'] + 2.4) / RES))), shift=3)
+    away = cv2.distanceTransform(1 - road, cv2.DIST_L2, 3) * RES
+    leafy = (cv2.blur(ndvi.astype(np.float32), (5, 5)) > 0.08) & (no == 0) & (road == 0) & (away < 45)
+    low = ((H > 0.5) & (H < 2.8) & leafy).astype(np.uint8)
+    # A lone oak on a lawn is mown around; a stand of trees more than 7 m deep is not.
+    wood = ((H > 3) & leafy).astype(np.uint8)
+    low = low & (cv2.distanceTransform(low, cv2.DIST_L2, 3) * RES > 1.0)
+    core = cv2.dilate((cv2.distanceTransform(cv2.morphologyEx(wood, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)), cv2.DIST_L2, 3) * RES > 3.6).astype(np.uint8), np.ones((7, 7), np.uint8))
+    m = low | (wood & core)
+    s = 6
+    c = n // s
+    share = m[:c * s, :c * s].reshape(c, s, c, s).mean((1, 3))
+    rng = np.random.default_rng(9)
+    yy, xx = np.nonzero(share > 0.6)
+    d = away[yy * s + s // 2, xx * s + s // 2]
+    pick = np.argsort(d + rng.uniform(0, 14, len(d)))[:MAX_SCRUB]
+    yy, xx = yy[pick], xx[pick]
+    k = len(xx)
+    X = (xx * s + s / 2) * RES - half + rng.uniform(-1.1, 1.1, k); Y = (yy * s + s / 2) * RES - half + rng.uniform(-1.1, 1.1, k)
+    h = np.where(H[yy * s + s // 2, xx * s + s // 2] < 2.8, np.clip(H[yy * s + s // 2, xx * s + s // 2], 0.8, 2.4), rng.uniform(0.9, 2.0, k))
+    raw['scrub'] = [round(float(v), 1) for q in zip(X, Y, h) for v in q]
+    print(f"  {k} clumps of undergrowth of {len(d)}", flush=True)
+
+
 def build(city, folder):
     print(city['id'], flush=True)
     cache = os.path.join(WORK, city['id'] + '-lidar.npz')
@@ -604,8 +648,10 @@ def build(city, folder):
     parking(raw, half, taken, ndvi)
     trees(raw, half, H, soft, img, ndvi, taken)
     hedges(raw, half, H, ndvi)
+    scrub(raw, half, H, ndvi)
     raw['stats']['buildings'] = len(raw['buildings'])
     raw['ground'] = {'near': city['radius'] + 330, 'far': 7400, 'tiles': tiles(city, raw)}
+    vegetation(city)
     raw['ground']['tint'] = white_balance(city, raw)
     json.dump(raw, open(path, 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))
 

@@ -38,7 +38,7 @@ Fort Myers, Cape Coral, Fort Myers Beach, Sanibel, Bell Tower, Matlacha, Alico R
 | --- | --- | --- |
 | Streets, shops, pavements, parking aisles, coastline | OpenStreetMap (ODbL) | roads, names, sea and canals, islands |
 | 30 cm aerial photographs, April 2025 | USDA NAIP via Microsoft Planetary Computer (public domain) | the ground itself, roof colours, water tint, lots left empty by Hurricane Ian |
-| 2018 lidar, about 18 points per m² | USGS 3DEP (public domain) | building heights, every roof wing, individual trees and palms with their height, hedges and shrub beds, bridge decks |
+| 2018 lidar, about 18 points per m² | USGS 3DEP (public domain) | building heights, every roof wing, individual trees and palms with their height, hedges, shrub beds and wild undergrowth, bridge decks |
 
 Street View was only looked at, to check the result; no Google or Bing imagery is stored or used. Facades, windows, garage doors and house colours are still generated, because no open source records them.
 
