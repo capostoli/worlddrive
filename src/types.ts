@@ -48,6 +48,7 @@ export interface CityMeta {
   accent?: string;
   custom?: boolean;
   searchQuery?: string;
+  zip?: string;
   /** County or area shown as one group on the home screen. */
   region?: string;
   /** Ground, trees and roofs come from aerial photographs and lidar (scripts/lee). */
@@ -192,7 +193,44 @@ export interface RawCityData {
   props?: { signals: number[]; crossings: number[]; lamps: number[]; hydrants: number[] };
   shopNames?: string[];
   shops?: number[]; // x, y, index into shopNames
+  survey?: StreetSurvey;
   stats?: Record<string, number>;
+}
+
+/** How one sign is painted. */
+export interface SignLook {
+  /** Take the look of this entry in the brand book (src/data/brands.json or the place's own `brands`). */
+  brand?: string;
+  /** Lettering; \n starts a new line, '' leaves only the logo. */
+  text?: string;
+  fg?: string;
+  /** Panel colour. Without one the letters stand directly on the wall. */
+  bg?: string;
+  edge?: string;
+  outline?: string;
+  round?: number;
+  font?: 'sans' | 'light' | 'black' | 'condensed' | 'impact' | 'serif' | 'italic' | 'script' | 'slab' | 'round';
+  layout?: 'row' | 'stack';
+  /** Logo: [colour, SVG path] shapes drawn in order in a square of `box` units (24). */
+  icon?: [string, string][];
+  box?: number;
+}
+
+/** Street-checked facts for one place: public/data/lee/<id>.json. Positions are [latitude, longitude]; headings are compass degrees. */
+export interface StreetSurvey {
+  zip: string;
+  checked: string;
+  /** Names the map still has but the street does not. */
+  gone?: string[];
+  /** `was`: older name on the map this one replaces. y: height of the sign's centre; h, w: largest size in metres. */
+  shops?: { n: string; at: [number, number]; was?: string; look?: SignLook; y?: number; h?: number; w?: number; i?: number }[];
+  /** Roadside signs. `a`: direction one face looks. `lift`: height of the bottom edge; above 2 m it stands on posts. */
+  pylons?: { at: [number, number]; a: number; names: (string | { n: string; look?: SignLook })[]; w?: number; h?: number; lift?: number; c?: string; post?: string; x?: number; z?: number }[];
+  /** Fuel canopies. `a`: direction the long side looks; w along it, d across. */
+  canopies?: { at: [number, number]; a: number; w?: number; d?: number; h?: number; c?: string; stripe?: string; brand?: string; look?: SignLook; x?: number; z?: number }[];
+  /** Real colours, heights and materials for the building standing at a point. */
+  buildings?: ({ at: [number, number] } & Partial<Pick<RawBuilding, 'c' | 'rc' | 'mt' | 'use' | 'h' | 'lv' | 'r'>>)[];
+  brands?: Record<string, SignLook>;
 }
 
 export interface StampData {

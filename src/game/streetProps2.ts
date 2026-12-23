@@ -933,6 +933,8 @@ function utilityPole(c: Ctx, col: string, withTransformer: boolean): void {
 
 /** Sagging cable between two points (thin double-sided ribbons). */
 function cableSpan(c: Ctx, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, sag: number, col: Col, segs = 5): void {
+  // The ends are world coordinates: with the last pole's pose still set, every span landed over the town centre instead.
+  c.g.setPose(0, 0, 0, 0);
   const b = c.g.matte;
   const w = 0.022;
   let px = x0, py = y0, pz = z0;

@@ -1,9 +1,11 @@
 import citiesJson from './cities.json';
 import type { CityMeta, RawCityData, WeatherNow } from '../types';
 import { assetUrl } from '../utils';
+import { applyStreetSurvey, loadStreetSurvey } from './streetSurvey';
 import { fetchWeather } from './weather';
 
-export const CITIES = citiesJson as CityMeta[];
+/** Places still waiting for their survey build are left off the atlas. */
+export const CITIES = (citiesJson as (CityMeta & { pending?: boolean })[]).filter((c) => !c.pending);
 
 export function getCityMeta(id: string): CityMeta | undefined {
   return CITIES.find((c) => c.id === id);
@@ -24,6 +26,8 @@ export function loadRawCity(id: string): Promise<RawCityData> {
       if (!res.ok) throw new Error(`Could not load city data (${res.status})`);
       const data = (await res.json()) as RawCityData;
       if (!data.roads || !data.spawn) throw new Error('City data is incomplete');
+      const survey = getCityMeta(id)?.ground ? await loadStreetSurvey(id) : null;
+      if (survey) applyStreetSurvey(data, survey);
       return data;
     })();
     p.catch(() => rawCache.delete(id));

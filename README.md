@@ -40,7 +40,7 @@ Fort Myers, Cape Coral, Fort Myers Beach, Sanibel, Bell Tower, Matlacha, Alico R
 | 30 cm aerial photographs, April 2025 | USDA NAIP via Microsoft Planetary Computer (public domain) | the ground itself, roof colours, water tint, lots left empty by Hurricane Ian |
 | 2018 lidar, about 18 points per m² | USGS 3DEP (public domain) | building heights, every roof wing, individual trees and palms with their height, hedges, shrub beds and wild undergrowth, screened pool cages, driveways, bridge decks |
 
-Street View was only looked at, to check the result; no Google or Bing imagery is stored or used. Facades, windows, garage doors and house colours are still generated, because no open source records them.
+Street View was only looked at, to check the result; no Google or Bing imagery is stored or used. Shop names, signs, wall colours and roadside pylons are being corrected zip code by zip code from what the street shows (`public/data/lee`, see [scripts/lee/SURVEY.md](scripts/lee/SURVEY.md)). Shop names and logos belong to their owners and appear only because those shops stand there; WorldDrive is not affiliated with or endorsed by any of them. Facades, windows, garage doors and house colours are still generated, because no open source records them.
 
 To rebuild a place (Python needs `numpy scipy pillow opencv-python rasterio laspy[lazrs] pyproj`):
 

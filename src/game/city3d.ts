@@ -2,7 +2,7 @@ import { buildMedianKerbs } from './medians';
 import { PointGrid } from './pointGrid';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ROOF_SHAPES, WALL_MATERIALS, type Condition, type RawLook } from '../types';
+import { ROOF_SHAPES, WALL_MATERIALS, type Condition, type RawLook, type StreetSurvey } from '../types';
 import type { CityWorld, Road } from './world';
 import { clamp, rand } from '../utils';
 import { getProcTextures, type PBRSet, type ProcTextureSet } from './procTextures';
@@ -17,6 +17,7 @@ import { difference } from 'polygon-clipping';
 import { buildCityLandmarks, resolveCityLandmarks, type ResolvedLandmark } from './landmarks/index';
 import type { LandmarkBatch } from './landmarks/kit';
 import { buildStreetFurniture, disposeStreetFurniture, sidewalkWidthFor, type SignalController } from './streetFurniture';
+import { SurveySigns, type SignMount } from './surveySigns';
 import { makeShopSignAtlas, MAX_REAL_SIGNS, SHOP_ATLAS_COLS, SHOP_ATLAS_ROWS, type ShopSignAtlas } from './shopSigns';
 import { GroundStream, getAerialGround, makeAerialMaterial, tintWater } from './aerialGround';
 import { FACADE_VERT_PARS, FACADE_VERT_MAIN, FACADE_FRAG_PARS, FACADE_FRAG_COLOR, FACADE_FRAG_NORMAL, LAMP_FRAG_PARS, lampLightChunk, hookFacadeShader } from './facadeShader';
@@ -1488,6 +1489,7 @@ export class CityScene {
   private readonly skylineUniforms = { uNight: { value: 0 }, uWinGlow: { value: 1 } };
   private shopAtlas: THREE.Texture | null = null;
   private realSigns: ShopSignAtlas['cells'] = new Map();
+  private surveySigns: SurveySigns | null = null;
   /** Building blocks of the city: the shell is always drawn, the fine detail only near the camera. */
   private readonly buildingChunks: { x: number; z: number; detail: THREE.Mesh }[] = [];
   /** Distance in metres up to which facade detail is drawn. The renderer lowers it when it steps down a quality tier. */
@@ -3345,6 +3347,7 @@ export class CityScene {
       }
     });
     this.hangRealSigns(shopWalls, stores);
+    if (this.surveySigns) { this.surveySigns.finish(); this.group.add(this.surveySigns.group); }
 
     const buildingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.65 });
     hookFacadeShader(buildingMat, this.buildingUniforms, this.lampUniforms, 'worlddrive-buildings-v4');
@@ -3382,9 +3385,32 @@ export class CityScene {
     return shopNames.map((name, i) => ({ name, ...score[i] })).sort((a, b) => Number(b.d < 220) - Number(a.d < 220) || b.n - a.n || a.d - b.d).slice(0, MAX_REAL_SIGNS).map((s) => s.name);
   }
 
+  /** A surveyed sign goes on the wall nearest to the point the survey gives, whatever stands behind it. */
+  private mountOnNearestWall(shop: NonNullable<StreetSurvey['shops']>[number], x: number, z: number): void {
+    let best = 25, m: SignMount | null = null;
+    for (const b of this.world.raw.buildings) {
+      const p = b.p, n = p.length;
+      if (n < 6 || Math.abs(p[0] - x) > 260 || Math.abs(p[1] - z) > 260) continue;
+      const turn = polyAreaSigned(p) >= 0 ? 1 : -1;
+      for (let i = 0; i < n; i += 2) {
+        const ax = p[i], az = p[i + 1], dx = p[(i + 2) % n] - ax, dz = p[(i + 3) % n] - az, len = Math.hypot(dx, dz);
+        if (len < 2.5) continue;
+        const tx = dx / len, tz = dz / len, s = clamp((x - ax) * tx + (z - az) * tz, Math.min(len / 2, 2), Math.max(len / 2, len - 2));
+        const d = Math.hypot(ax + tx * s - x, az + tz * s - z);
+        if (d >= best) continue;
+        best = d;
+        const h = b.h ?? 5.5;
+        m = { x: ax + tx * s, y: h > 7.5 ? Math.min(h - 1.6, 6.4) : h * 0.74, z: az + tz * s, tx, tz, nx: tz * turn, nz: -tx * turn, maxW: Math.max(2, Math.min(len - 0.6, 2 * Math.min(s, len - s) + 1)), maxH: Math.max(0.8, h * 0.3) };
+      }
+    }
+    if (m) this.surveySigns!.mount(shop, m); else console.warn(`Survey: no wall for ${shop.n}`);
+  }
+
   /** Hang each mapped business's own sign on the street wall it stands behind. */
   private hangRealSigns(walls: { e: WallEdge; gH: number; dw: BGeo; seed: number; taken: [number, number][] }[], stores: { pts: number[]; fronts: { e: WallEdge; at: number[]; used: Set<number> }[]; top: number; dw: BGeo; seed: number }[]): void {
     const { shops = [], shopNames = [] } = this.world.raw;
+    const survey = this.world.raw.survey, checked = new Map((survey?.shops ?? []).map((q) => [q.i, q]));
+    if (survey) this.surveySigns = new SurveySigns(this.world, survey);
     if (!shops.length || !this.realSigns.size) return;
     const CELL = 24, grid = new Map<string, number[]>();
     walls.forEach(({ e }, i) => {
@@ -3397,8 +3423,8 @@ export class CityScene {
       }
     });
     for (let i = 0; i + 2 < shops.length; i += 3) {
-      const x = shops[i], z = shops[i + 1], uv = this.realSigns.get(shopNames[shops[i + 2]]);
-      if (!uv) continue;
+      const x = shops[i], z = shops[i + 1], uv = this.realSigns.get(shopNames[shops[i + 2]]), own = checked.get(i);
+      if (!uv && !own) continue;
       const store = stores.find((s) => pointInPoly(x, z, s.pts));
       if (store) {
         // Over the nearest free entrance of the shop's own building.
@@ -3407,11 +3433,18 @@ export class CityScene {
           const d = Math.hypot(f.e.ox + f.e.tx * s - x, f.e.oz + f.e.tz * s - z);
           if (!f.used.has(k) && d < best) { best = d; pick = { f, k }; }
         });
+        if (!pick && own) { this.mountOnNearestWall(own, x, z); continue; }
         if (!pick) continue;
         const { f, k } = pick as { f: typeof store.fronts[number]; k: number }, e = f.e, d = store.fronts[0].at.length && polyAreaSigned(store.pts) ? (Math.abs(polyAreaSigned(store.pts)) > 4200 ? 2.6 : 1.5) + 0.03 : 1.53;
         f.used.add(k);
         const gH = Math.min(4.3, store.top * 0.66), w = d > 2 ? 11 : 7.4, hh = w / 6, y0 = (gH + store.top + 0.6) / 2 - hh / 2 + 0.2;
         const face = (s: number, y: number, u: number, v: number) => wallPoint(e, s, y, d, [u, v]);
+        if (own) {
+          const at = wallPoint(e, f.at[k], y0 + hh / 2, d);
+          this.surveySigns!.mount(own, { x: at.x, y: at.y, z: at.z, tx: e.tx, tz: e.tz, nx: e.nx, nz: e.nz, maxW: Math.max(w, 9), maxH: Math.max(1.1, store.top + 0.4 - gH) });
+          continue;
+        }
+        if (!uv) continue;
         const s0 = f.at[k] - w / 2, s1 = s0 + w;
         store.dw.quad(face(s0, y0, uv[0], uv[1]), face(s1, y0, uv[2], uv[1]), face(s1, y0 + hh, uv[2], uv[3]), face(s0, y0 + hh, uv[0], uv[3]), e.nx, 0, e.nz, detailCtx(C('#ffffff'), store.seed, 2));
         continue;
@@ -3424,7 +3457,8 @@ export class CityScene {
         const d = Math.hypot(x - e.ox - e.tx * s, z - e.oz - e.tz * s);
         if (d < best) { best = d; wall = k; at = s; }
       }
-      if (wall < 0) continue;
+      if (own) { this.mountOnNearestWall(own, x, z); continue; }
+      if (wall < 0 || !uv) continue;
       const { e, gH, dw, seed, taken } = walls[wall];
       const width = Math.min(4.6, e.len - 0.3), height = width / 6;
       if (width < 2) continue;
@@ -4403,6 +4437,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
 
     // Facade uniforms.
     this.treeSnowUniform.value = snow ? 1 : 0;
+    this.surveySigns?.setNight(!day);
     this.buildingUniforms.uNight.value = day ? 0 : 1;
     this.buildingUniforms.uLate.value = look.late ?? 0;
     this.pedestrians?.setBusy(1 - 0.88 * (look.late ?? 0));
@@ -4448,6 +4483,7 @@ if (skWall > 0.5) totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skWin * skLit
 
   dispose(): void {
     this.groundStream?.dispose();
+    this.surveySigns?.dispose();
     this.waterfront?.dispose(); this.waterfront = null;
     if (this.streetFurniture) { disposeStreetFurniture(this.streetFurniture); this.streetFurniture = null; }
     const geos = new Set<THREE.BufferGeometry>();

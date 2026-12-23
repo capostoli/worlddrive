@@ -692,7 +692,8 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    }
+    },
+    "zip": "33901"
   },
   {
     "id": "cape-coral",
@@ -751,7 +752,8 @@
       "dx": -8,
       "dy": 0,
       "anchor": "end"
-    }
+    },
+    "zip": "33904"
   },
   {
     "id": "fort-myers-beach",
@@ -817,7 +819,8 @@
         515,
         10.2
       ]
-    ]
+    ],
+    "zip": "33931"
   },
   {
     "id": "sanibel",
@@ -875,7 +878,8 @@
       "dx": -34,
       "dy": -17,
       "anchor": "start"
-    }
+    },
+    "zip": "33957"
   },
   {
     "id": "bell-tower",
@@ -932,7 +936,8 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    }
+    },
+    "zip": "33907"
   },
   {
     "id": "matlacha",
@@ -989,7 +994,8 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    }
+    },
+    "zip": "33993"
   },
   {
     "id": "coconut-point",
@@ -1047,7 +1053,8 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    }
+    },
+    "zip": "33928"
   },
   {
     "id": "estero",
@@ -1109,7 +1116,8 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    }
+    },
+    "zip": "33928"
   },
   {
     "id": "alico",
@@ -1166,7 +1174,8 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    }
+    },
+    "zip": "33913"
   },
   {
     "id": "bonita-springs",
@@ -1241,7 +1250,8 @@
         300,
         3.9
       ]
-    ]
+    ],
+    "zip": "34135"
   },
   {
     "id": "bonita-beach",
@@ -1298,6 +1308,1089 @@
       "dx": -9,
       "dy": 0,
       "anchor": "end"
-    }
+    },
+    "zip": "34134"
+  },
+  {
+    "id": "north-fort-myers",
+    "name": "North Fort Myers",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33903",
+    "code": "NFM",
+    "lat": 26.6657,
+    "lon": -81.8871,
+    "radius": 1300,
+    "blurb": "North Cleveland Avenue over the river: motels, muffler shops and the old Tamiami Trail.",
+    "landmarks": [
+      {
+        "id": "best-western-waterfront",
+        "name": "Best Western Fort Myers Waterfront",
+        "kind": "hotel",
+        "blurb": "The riverside hotel at the foot of the bridges.",
+        "aka": [
+          "Best Western Fort Myers Waterfront"
+        ]
+      },
+      {
+        "id": "el-rancho",
+        "name": "El Rancho Motel",
+        "kind": "motel",
+        "blurb": "A roadside motel from the Tamiami Trail days.",
+        "aka": [
+          "El Rancho Motel"
+        ]
+      },
+      {
+        "id": "nfm-big-lots",
+        "name": "Big Lots",
+        "kind": "store",
+        "blurb": "The plaza in the middle of North Cleveland Avenue.",
+        "aka": [
+          "Big Lots"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "the-forum",
+    "name": "The Forum",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33905",
+    "code": "FRM",
+    "lat": 26.6183,
+    "lon": -81.7996,
+    "radius": 1300,
+    "blurb": "Colonial Boulevard at I-75: big boxes, chain restaurants and Topgolf beside the interstate.",
+    "landmarks": [
+      {
+        "id": "topgolf-fm",
+        "name": "Topgolf",
+        "kind": "sports centre",
+        "blurb": "Three storeys of driving bays beside the interstate.",
+        "aka": [
+          "Topgolf"
+        ]
+      },
+      {
+        "id": "forum-ross",
+        "name": "Ross",
+        "kind": "store",
+        "blurb": "The big-box row at The Forum.",
+        "aka": [
+          "Ross",
+          "Ross Dress for Less"
+        ]
+      },
+      {
+        "id": "rasmussen",
+        "name": "Rasmussen College - Fort Myers Campus",
+        "kind": "college",
+        "blurb": "The college at the south end of Forum Boulevard.",
+        "aka": [
+          "Rasmussen College - Fort Myers Campus",
+          "Rasmussen University"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "iona",
+    "name": "Iona",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33908",
+    "code": "ION",
+    "lat": 26.5148,
+    "lon": -81.9441,
+    "radius": 1300,
+    "blurb": "McGregor Boulevard and San Carlos Boulevard meet on the way to both beaches.",
+    "landmarks": [
+      {
+        "id": "st-columbkille",
+        "name": "Saint Columbkille Catholic Church",
+        "kind": "church",
+        "blurb": "The big parish church on Iona Road.",
+        "aka": [
+          "Saint Columbkille Catholic Church"
+        ]
+      },
+      {
+        "id": "iona-cvs",
+        "name": "CVS Pharmacy",
+        "kind": "store",
+        "blurb": "The last errand stop before the islands.",
+        "aka": [
+          "CVS Pharmacy"
+        ]
+      },
+      {
+        "id": "iona-fire",
+        "name": "Iona McGregor Fire Department Station 5",
+        "kind": "fire station",
+        "blurb": "The crew that covers the road to the beaches.",
+        "aka": [
+          "Iona McGregor Fire Department Station 5"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "pine-island-road",
+    "name": "Pine Island Road",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33909",
+    "code": "PIR",
+    "lat": 26.6713,
+    "lon": -81.9372,
+    "radius": 1300,
+    "blurb": "Cape Coral's northern shopping strip, where Pine Island Road meets Del Prado.",
+    "landmarks": [
+      {
+        "id": "pir-publix",
+        "name": "Publix",
+        "kind": "store",
+        "blurb": "The supermarket at Del Prado and Pine Island Road.",
+        "aka": [
+          "Publix"
+        ]
+      },
+      {
+        "id": "pir-lowes",
+        "name": "Lowe's",
+        "kind": "store",
+        "blurb": "The blue warehouse on Pine Island Road.",
+        "aka": [
+          "Lowe's"
+        ]
+      },
+      {
+        "id": "coral-ridge",
+        "name": "Coral Ridge Baptist Church",
+        "kind": "church",
+        "blurb": "The church north of the shopping strip.",
+        "aka": [
+          "Coral Ridge Baptist Church"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "daniels-parkway",
+    "name": "Daniels Parkway",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33912",
+    "code": "DAN",
+    "lat": 26.5481,
+    "lon": -81.8033,
+    "radius": 1300,
+    "blurb": "Airport hotels and fuel stops where Daniels Parkway crosses I-75.",
+    "landmarks": [
+      {
+        "id": "john-xxiii",
+        "name": "Saint John XXIII Catholic Church",
+        "kind": "church",
+        "blurb": "The parish south of Daniels Parkway.",
+        "aka": [
+          "Saint John XXIII Catholic Church"
+        ]
+      },
+      {
+        "id": "springhill",
+        "name": "SpringHill Suites Fort Myers Airport",
+        "kind": "hotel",
+        "blurb": "One of the cluster of airport hotels by the interstate.",
+        "aka": [
+          "SpringHill Suites Fort Myers Airport"
+        ]
+      },
+      {
+        "id": "dan-bk",
+        "name": "Burger King",
+        "kind": "restaurant",
+        "blurb": "The first burger off the interstate.",
+        "aka": [
+          "Burger King"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "surfside",
+    "name": "Surfside",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33914",
+    "code": "SRF",
+    "lat": 26.605,
+    "lon": -81.9797,
+    "radius": 1300,
+    "blurb": "Veterans Parkway and Santa Barbara: the everyday shopping heart of south-west Cape Coral.",
+    "landmarks": [
+      {
+        "id": "cape-high",
+        "name": "Cape Coral High School",
+        "kind": "school",
+        "blurb": "Home of the Seahawks.",
+        "aka": [
+          "Cape Coral High School"
+        ]
+      },
+      {
+        "id": "srf-target",
+        "name": "Target",
+        "kind": "store",
+        "blurb": "The bullseye on Veterans Parkway.",
+        "aka": [
+          "Target"
+        ]
+      },
+      {
+        "id": "koza-saldino",
+        "name": "Koza/Saldino Park",
+        "kind": "park",
+        "blurb": "Ball fields in the middle of the canals.",
+        "aka": [
+          "Koza/Saldino Park"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "dunbar",
+    "name": "Dunbar",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33916",
+    "code": "DUN",
+    "lat": 26.6406,
+    "lon": -81.8492,
+    "radius": 1300,
+    "blurb": "Dr. Martin Luther King Jr. Boulevard through the historic heart of Black Fort Myers.",
+    "landmarks": [
+      {
+        "id": "williams-academy",
+        "name": "Williams Academy Black History Museum",
+        "kind": "museum",
+        "blurb": "The 1942 schoolhouse that tells Dunbar's story.",
+        "aka": [
+          "Williams Academy Black History Museum"
+        ]
+      },
+      {
+        "id": "clemente-park",
+        "name": "Roberto Clemente Park",
+        "kind": "park",
+        "blurb": "The neighbourhood park beside the museum.",
+        "aka": [
+          "Roberto Clemente Park"
+        ]
+      },
+      {
+        "id": "dunbar-library",
+        "name": "Dunbar Jupiter Hammon Public Library",
+        "kind": "library",
+        "blurb": "Named for the first published Black poet in America.",
+        "aka": [
+          "Dunbar Jupiter Hammon Public Library"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "bayshore",
+    "name": "Bayshore",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33917",
+    "code": "BAY",
+    "lat": 26.7157,
+    "lon": -81.79,
+    "radius": 1300,
+    "blurb": "Ranch country and nurseries along Bayshore Road, a short hop from the interstate.",
+    "landmarks": [
+      {
+        "id": "all-saints",
+        "name": "All Saints Byzantine Catholic Church",
+        "kind": "church",
+        "blurb": "A gold-domed surprise among the pastures.",
+        "aka": [
+          "All Saints Byzantine Catholic Church"
+        ]
+      },
+      {
+        "id": "echo-farm",
+        "name": "Global Classroom",
+        "kind": "farm",
+        "blurb": "ECHO's teaching farm, growing crops for the tropics.",
+        "aka": [
+          "Global Classroom"
+        ]
+      },
+      {
+        "id": "hogbodys",
+        "name": "Hogbody's Bar & Grill",
+        "kind": "restaurant",
+        "blurb": "The roadhouse on Bayshore Road.",
+        "aka": [
+          "Hogbody's Bar & Grill",
+          "Hogbody’s Bar & Grill",
+          "Hogbody�s Bar & Grill"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "cypress-lake",
+    "name": "Cypress Lake",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33919",
+    "code": "CYP",
+    "lat": 26.5538,
+    "lon": -81.8935,
+    "radius": 1300,
+    "blurb": "College Parkway and Summerlin: a campus, a performing arts hall and plazas under the oaks.",
+    "landmarks": [
+      {
+        "id": "fsw",
+        "name": "Florida SouthWestern State College - Lee Campus",
+        "kind": "college",
+        "blurb": "The state college among the lakes.",
+        "aka": [
+          "Florida SouthWestern State College - Lee Campus"
+        ]
+      },
+      {
+        "id": "rush-auditorium",
+        "name": "Rush Auditorium",
+        "kind": "theatre",
+        "blurb": "The campus theatre.",
+        "aka": [
+          "Rush Auditorium"
+        ]
+      },
+      {
+        "id": "sprouts",
+        "name": "Sprouts Farmers Market",
+        "kind": "store",
+        "blurb": "Groceries on Cypress Lake Drive.",
+        "aka": [
+          "Sprouts Farmers Market"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "alva",
+    "name": "Alva",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33920",
+    "code": "ALV",
+    "lat": 26.715,
+    "lon": -81.61,
+    "radius": 1300,
+    "blurb": "A river village with a drawbridge, a white church and orange groves all round.",
+    "landmarks": [
+      {
+        "id": "alva-methodist",
+        "name": "Alva United Methodist Church",
+        "kind": "church",
+        "blurb": "The white village church.",
+        "aka": [
+          "Alva United Methodist Church",
+          "Alva Methodist Church"
+        ]
+      },
+      {
+        "id": "alva-school",
+        "name": "The Alva School",
+        "kind": "school",
+        "blurb": "The school at the heart of the village.",
+        "aka": [
+          "The Alva School",
+          "Alva School",
+          "Alva Elementary School"
+        ]
+      },
+      {
+        "id": "alva-library",
+        "name": "Alva Garden Club",
+        "kind": "historic site",
+        "blurb": "The little old library building.",
+        "aka": [
+          "Alva Garden Club",
+          "Alva Library Museum",
+          "Alva Community Center"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "boca-grande",
+    "name": "Boca Grande",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33921",
+    "code": "BGR",
+    "lat": 26.7501,
+    "lon": -82.2613,
+    "radius": 1300,
+    "blurb": "Golf carts, banyans and old railroad money on Gasparilla Island.",
+    "landmarks": [
+      {
+        "id": "bg-history",
+        "name": "Boca Grande Historical Society",
+        "kind": "museum",
+        "blurb": "The island story, from tarpon to trains.",
+        "aka": [
+          "Boca Grande Historical Society"
+        ]
+      },
+      {
+        "id": "bg-park",
+        "name": "Boca Grande Community Park",
+        "kind": "park",
+        "blurb": "The green in the middle of the village.",
+        "aka": [
+          "Boca Grande Community Park"
+        ]
+      },
+      {
+        "id": "gasparilla-golf",
+        "name": "Gasparilla Golf Club",
+        "kind": "golf course",
+        "blurb": "The links of the grand old inn.",
+        "aka": [
+          "Gasparilla Golf Club"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "pine-island",
+    "name": "Pine Island Center",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33922",
+    "code": "PIN",
+    "lat": 26.6154,
+    "lon": -82.118,
+    "radius": 1300,
+    "blurb": "The crossroads of Pine Island: palm farms, a feed store and no beaches at all.",
+    "landmarks": [
+      {
+        "id": "pi-library",
+        "name": "Lee County Public Library System Pine Island Public Library",
+        "kind": "library",
+        "blurb": "The island library.",
+        "aka": [
+          "Lee County Public Library System Pine Island Public Library",
+          "Pine Island Public Library"
+        ]
+      },
+      {
+        "id": "phillips-park",
+        "name": "Phillips Community Park",
+        "kind": "park",
+        "blurb": "Pool and ball fields at the crossroads.",
+        "aka": [
+          "Phillips Community Park"
+        ]
+      },
+      {
+        "id": "pi-school",
+        "name": "Pine Island Elementary School",
+        "kind": "school",
+        "blurb": "The island school, home of the Mariners.",
+        "aka": [
+          "Pine Island Elementary School"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "captiva",
+    "name": "Captiva",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33924",
+    "code": "CAP",
+    "lat": 26.5215,
+    "lon": -82.1903,
+    "radius": 1300,
+    "blurb": "The end of the road: Andy Rosse Lane, the Bubble Room and sunset at the Mucky Duck.",
+    "landmarks": [
+      {
+        "id": "bubble-room",
+        "name": "The Bubble Room",
+        "kind": "restaurant",
+        "blurb": "Christmas lights, toy trains and enormous cake.",
+        "aka": [
+          "The Bubble Room"
+        ]
+      },
+      {
+        "id": "mucky-duck",
+        "name": "The Mucky Duck",
+        "kind": "pub",
+        "blurb": "The beach pub where everyone watches the sunset.",
+        "aka": [
+          "The Mucky Duck"
+        ]
+      },
+      {
+        "id": "chapel-by-the-sea",
+        "name": "Chapel by the Sea",
+        "kind": "church",
+        "blurb": "The tiny 1903 chapel beside the island cemetery.",
+        "aka": [
+          "Chapel by the Sea"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "lehigh-acres",
+    "name": "Lehigh Acres",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33936",
+    "code": "LEH",
+    "lat": 26.6097,
+    "lon": -81.6512,
+    "radius": 1300,
+    "blurb": "Homestead Road and Lee Boulevard: the oldest corner of Florida's biggest grid.",
+    "landmarks": [
+      {
+        "id": "lehigh-po",
+        "name": "Lehigh Acres Post Office",
+        "kind": "post office",
+        "blurb": "The post office on Homestead Road.",
+        "aka": [
+          "Lehigh Acres Post Office"
+        ]
+      },
+      {
+        "id": "lehigh-park-north",
+        "name": "Lehigh Acres Community Park North",
+        "kind": "park",
+        "blurb": "The green beside the old auditorium.",
+        "aka": [
+          "Lehigh Acres Community Park North"
+        ]
+      },
+      {
+        "id": "christ-umc",
+        "name": "Christ United Methodist Church of Lehigh Acres",
+        "kind": "church",
+        "blurb": "The church off Homestead Road.",
+        "aka": [
+          "Christ United Methodist Church of Lehigh Acres"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "st-james-city",
+    "name": "St. James City",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33956",
+    "code": "STJ",
+    "lat": 26.508,
+    "lon": -82.08,
+    "radius": 1300,
+    "blurb": "The south tip of Pine Island: canals, crab traps and golf carts.",
+    "landmarks": [
+      {
+        "id": "sjc-po",
+        "name": "Saint James City Post Office",
+        "kind": "post office",
+        "blurb": "The village post office.",
+        "aka": [
+          "Saint James City Post Office"
+        ]
+      },
+      {
+        "id": "sjc-legion",
+        "name": "American Legion Post 136",
+        "kind": "bar",
+        "blurb": "The veterans' hall on Stringfellow Road.",
+        "aka": [
+          "American Legion Post 136"
+        ]
+      },
+      {
+        "id": "galt",
+        "name": "Galt Preserve",
+        "kind": "park",
+        "blurb": "Pines and mangroves behind the village.",
+        "aka": [
+          "Galt Preserve"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "fgcu",
+    "name": "FGCU",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33965",
+    "code": "GCU",
+    "lat": 26.4639,
+    "lon": -81.7712,
+    "radius": 1300,
+    "blurb": "Florida Gulf Coast University: boardwalks, cypress and Dunk City's arena.",
+    "landmarks": [
+      {
+        "id": "alico-arena",
+        "name": "Alico Arena",
+        "kind": "stadium",
+        "blurb": "Home of Dunk City.",
+        "aka": [
+          "Alico Arena"
+        ]
+      },
+      {
+        "id": "library-lawn",
+        "name": "Library Lawn",
+        "kind": "park",
+        "blurb": "The green at the centre of campus.",
+        "aka": [
+          "Library Lawn"
+        ]
+      },
+      {
+        "id": "sovi-green",
+        "name": "SoVi Green",
+        "kind": "park",
+        "blurb": "The lawn of South Village.",
+        "aka": [
+          "SoVi Green"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "six-mile",
+    "name": "Six Mile Cypress",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33966",
+    "code": "SMC",
+    "lat": 26.608,
+    "lon": -81.8114,
+    "radius": 1300,
+    "blurb": "Colonial Boulevard and Six Mile Cypress: Culver's, chrome and a cypress slough.",
+    "landmarks": [
+      {
+        "id": "six-culvers",
+        "name": "Culver's",
+        "kind": "restaurant",
+        "blurb": "Frozen custard on Colonial.",
+        "aka": [
+          "Culver's"
+        ]
+      },
+      {
+        "id": "six-chilis",
+        "name": "Chili's",
+        "kind": "restaurant",
+        "blurb": "The pepper sign on Colonial Boulevard.",
+        "aka": [
+          "Chili's"
+        ]
+      },
+      {
+        "id": "potterf",
+        "name": "Ray V Potterf Elementary School",
+        "kind": "school",
+        "blurb": "The school north of Colonial.",
+        "aka": [
+          "Ray V Potterf Elementary School"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "san-carlos-park",
+    "name": "San Carlos Park",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33967",
+    "code": "SCP",
+    "lat": 26.4597,
+    "lon": -81.8249,
+    "radius": 1300,
+    "blurb": "US 41 between Fort Myers and Estero: a grid of small houses behind the plazas.",
+    "landmarks": [
+      {
+        "id": "scp-fire",
+        "name": "San Carlos Park Fire Department Station 51",
+        "kind": "fire station",
+        "blurb": "The station on Sanibel Boulevard.",
+        "aka": [
+          "San Carlos Park Fire Department Station 51"
+        ]
+      },
+      {
+        "id": "sun-retreats",
+        "name": "Sun Retreats Estero Bay",
+        "kind": "caravan park",
+        "blurb": "A village of motorhomes on the Trail.",
+        "aka": [
+          "Sun Retreats Estero Bay"
+        ]
+      },
+      {
+        "id": "leonis",
+        "name": "Leoni's Pizzeria",
+        "kind": "restaurant",
+        "blurb": "A US 41 plaza regular.",
+        "aka": [
+          "Leoni's Pizzeria"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "lee-boulevard",
+    "name": "Lee Boulevard",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33971",
+    "code": "LEB",
+    "lat": 26.6164,
+    "lon": -81.672,
+    "radius": 1300,
+    "blurb": "The newest strip in Lehigh Acres, one drive-through after another.",
+    "landmarks": [
+      {
+        "id": "leb-aldi",
+        "name": "ALDI",
+        "kind": "store",
+        "blurb": "The grocery on Lee Boulevard.",
+        "aka": [
+          "ALDI"
+        ]
+      },
+      {
+        "id": "lee-blvd-baptist",
+        "name": "Lee Boulevard Baptist Church",
+        "kind": "church",
+        "blurb": "The church on the boulevard.",
+        "aka": [
+          "Lee Boulevard Baptist Church"
+        ]
+      },
+      {
+        "id": "st-raphael",
+        "name": "Saint Raphel",
+        "kind": "church",
+        "blurb": "The parish east of the shops.",
+        "aka": [
+          "Saint Raphel",
+          "Saint Raphael Catholic Church"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "del-prado",
+    "name": "Del Prado",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33990",
+    "code": "DPR",
+    "lat": 26.6194,
+    "lon": -81.9403,
+    "radius": 1300,
+    "blurb": "Four miles of plazas on Cape Coral's busiest boulevard.",
+    "landmarks": [
+      {
+        "id": "headpinz",
+        "name": "HeadPinz",
+        "kind": "bowling alley",
+        "blurb": "Lanes, laser tag and neon.",
+        "aka": [
+          "HeadPinz"
+        ]
+      },
+      {
+        "id": "marquee",
+        "name": "Marquee Cinemas Coralwood 10",
+        "kind": "cinema",
+        "blurb": "The Coralwood picture house.",
+        "aka": [
+          "Marquee Cinemas Coralwood 10"
+        ]
+      },
+      {
+        "id": "dpr-staples",
+        "name": "Staples",
+        "kind": "store",
+        "blurb": "One of the big boxes on Del Prado.",
+        "aka": [
+          "Staples"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
+  },
+  {
+    "id": "santa-barbara",
+    "name": "Santa Barbara",
+    "country": "United States",
+    "countryCode": "US",
+    "continent": "North America",
+    "tz": "America/New_York",
+    "region": "Lee County, Florida",
+    "ground": true,
+    "zip": "33991",
+    "code": "SBB",
+    "lat": 26.646,
+    "lon": -81.9856,
+    "radius": 1300,
+    "blurb": "Santa Barbara Boulevard, Lake Kennedy and the water slides of Sun Splash.",
+    "landmarks": [
+      {
+        "id": "sun-splash",
+        "name": "Sun Splash Family Waterpark",
+        "kind": "water park",
+        "blurb": "Fourteen acres of slides beside Lake Kennedy.",
+        "aka": [
+          "Sun Splash Family Waterpark"
+        ]
+      },
+      {
+        "id": "austen-center",
+        "name": "William \"Bill\" Austen Youth Center & Eagle Skate Park",
+        "kind": "park",
+        "blurb": "Ramps and rails by the lake.",
+        "aka": [
+          "William \"Bill\" Austen Youth Center & Eagle Skate Park"
+        ]
+      },
+      {
+        "id": "trinity-lutheran",
+        "name": "Trinity Lutheran Church",
+        "kind": "church",
+        "blurb": "The church north of the shops.",
+        "aka": [
+          "Trinity Lutheran Church"
+        ]
+      }
+    ],
+    "map": {
+      "dx": 8,
+      "dy": 0,
+      "anchor": "start"
+    },
+    "pending": true
   }
 ]

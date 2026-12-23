@@ -4,7 +4,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const meta = JSON.parse(readFileSync(join(ROOT, 'src/data/cities.json'), 'utf8'));
+const meta = JSON.parse(readFileSync(join(ROOT, 'src/data/cities.json'), 'utf8')).filter((c) => !c.pending);
 const dir = join(ROOT, 'public/data/cities');
 let fail = 0;
 
