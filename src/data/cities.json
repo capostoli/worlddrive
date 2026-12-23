@@ -2059,6 +2059,10 @@
         "blurb": "A golf club wrapped in lakes and houses.",
         "aka": [
           "The Club at Westminster"
+        ],
+        "stop": [
+          26.601973,
+          -81.73033
         ]
       }
     ],
@@ -2066,8 +2070,7 @@
       "dx": -8,
       "dy": 0,
       "anchor": "end"
-    },
-    "pending": true
+    }
   },
   {
     "id": "mirror-lakes",

@@ -72,8 +72,11 @@ for (const m of meta) {
   const reach = [];
   for (const lm of raw.landmarks || []) {
     if (lm.reach === false) { errs.push(`landmark ${lm.n} flagged unreachable`); reach.push(-1); continue; }
+    // Some landmarks lie behind private roads and are visited from a stop of their own.
+    const [px, py] = lm.s ?? [lm.x, lm.y];
+    if (Math.hypot(px - lm.x, py - lm.y) > 700) errs.push(`stop for ${lm.n} too far from it`);
     let nd = Infinity;
-    for (let i = 0; i < xy.length; i++) if (comp[i] === main) nd = Math.min(nd, Math.hypot(xy[i][0] - lm.x, xy[i][1] - lm.y));
+    for (let i = 0; i < xy.length; i++) if (comp[i] === main) nd = Math.min(nd, Math.hypot(xy[i][0] - px, xy[i][1] - py));
     reach.push(Math.round(nd));
     if (nd > 300) errs.push(`landmark ${lm.n} ${Math.round(nd)}m from road`);
   }
