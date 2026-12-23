@@ -1,6 +1,6 @@
 # WorldDrive
 
-**Drive the real world — now in full 3D.** A browser road-trip game played on actual OpenStreetMap streets, rendered as a living third-person 3D city under each city's live sky from Open-Meteo. Pick one of ten hand-picked cities, 28 surveyed places in Lee County, Florida, or type almost any town on Earth; WorldDrive fetches its real streets, buildings, parks, water and landmarks, raises them into a drivable 3D miniature with **50 hand-modelled landmarks**, fills the lanes with ambient traffic and gives you three real landmarks to deliver postcards to.
+**Drive the real world — now in full 3D.** A browser road-trip game played on actual OpenStreetMap streets, rendered as a living third-person 3D city under each city's live sky from Open-Meteo. Pick one of ten hand-picked cities, 31 surveyed places in Lee County, Florida, or type almost any town on Earth; WorldDrive fetches its real streets, buildings, parks, water and landmarks, raises them into a drivable 3D miniature with **50 hand-modelled landmarks**, fills the lanes with ambient traffic and gives you three real landmarks to deliver postcards to.
 
 No API keys. No install. No fake maps.
 
@@ -25,7 +25,7 @@ The player cars use reference lengths and wheelbases from the [Mazda CX-30 manua
 
 ## Lee County, Florida
 
-Fort Myers, Cape Coral, Fort Myers Beach, Sanibel, Bell Tower, Matlacha, Alico Road, Estero, Coconut Point, Bonita Springs, Bonita Beach and seventeen more places, about one for each zip code, are built from survey data instead of a city style:
+Fort Myers, Cape Coral, Fort Myers Beach, Sanibel, Bell Tower, Matlacha, Alico Road, Estero, Coconut Point, Bonita Springs, Bonita Beach and twenty more places, about one for each zip code, are built from survey data instead of a city style:
 
 | First Street, Fort Myers | Over the Matanzas Pass Bridge |
 | --- | --- |

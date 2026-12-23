@@ -1704,8 +1704,7 @@
         "blurb": "The roadhouse on Bayshore Road.",
         "aka": [
           "Hogbody's Bar & Grill",
-          "Hogbody’s Bar & Grill",
-          "Hogbody�s Bar & Grill"
+          "Hogbody’s Bar & Grill"
         ]
       }
     ],
@@ -1713,8 +1712,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "cypress-lake",
@@ -1804,14 +1802,12 @@
         ]
       },
       {
-        "id": "alva-library",
-        "name": "Alva Garden Club",
-        "kind": "historic site",
-        "blurb": "The little old library building.",
+        "id": "alva-diner",
+        "name": "Alva Country Diner",
+        "kind": "restaurant",
+        "blurb": "Breakfast south of the river bridge.",
         "aka": [
-          "Alva Garden Club",
-          "Alva Library Museum",
-          "Alva Community Center"
+          "Alva Country Diner"
         ]
       }
     ],
@@ -1819,8 +1815,7 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   },
   {
     "id": "boca-grande",
@@ -2526,7 +2521,6 @@
       "dx": 8,
       "dy": 0,
       "anchor": "start"
-    },
-    "pending": true
+    }
   }
 ]

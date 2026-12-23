@@ -433,7 +433,7 @@ function landmarkRegex(landmarks) {
       names.add(a);
     }
   }
-  return Array.from(names).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return Array.from(names).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/"/g, '.')).join('|'); // a quote would end the query's string
 }
 
 function buildQueries(city) {
