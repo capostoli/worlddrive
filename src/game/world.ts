@@ -135,6 +135,23 @@ interface RoadSeg {
   from: number;
 }
 
+export interface LampSite {
+  x: number; y: number;
+  /** The arm points along (sin, cos) of this. */
+  angle: number;
+  /** Bracketed to a timber power pole instead of standing on its own post. */
+  wood?: boolean;
+}
+
+export interface UtilityPole {
+  x: number; y: number;
+  /** Away from the road. */
+  nx: number; ny: number;
+  main: boolean; road: number;
+  /** Wires run from the previous pole in the list. */
+  linked: boolean;
+}
+
 export interface AdjEdge {
   to: number;
   len: number;
@@ -645,10 +662,41 @@ export class CityWorld {
     this.trees = raw.trees || [];
   }
 
+  private poleCache?: UtilityPole[];
+  /** Florida's power lines run down one side of ordinary streets: grey concrete poles on main roads, timber elsewhere. */
+  utilityPoles(): UtilityPole[] {
+    if (this.poleCache) return this.poleCache;
+    const out: UtilityPole[] = [];
+    if (this.raw.ground) for (const r of this.roads) {
+      // Buried in the old downtown grid (pavement on both sides) and on access lanes.
+      if (out.length > 620 || r.cls < 2 || r.cls === 7 || r.cls === 9 || r.kerbs === 3 || r.length < 70 || r.lift || r.oneway && r.cls > 3) continue;
+      if (r.cls > 4 && r.hash % 5 < 2) continue;
+      // One line per road: a divided highway carries it on the outside of a single carriageway.
+      const ex = r.pts[r.pts.length - 2] - r.pts[0], ey = r.pts[r.pts.length - 1] - r.pts[1];
+      if (r.oneway && (Math.abs(ex) > Math.abs(ey) ? ex : ey) < 0) continue;
+      const side = r.oneway || r.hash & 1 ? 1 : -1, off = r.width / 2 + 2.9, main = r.cls <= 3;
+      let next = 14, total = 0, linked = false;
+      for (let i = 0; i + 3 < r.pts.length; i += 2) {
+        const x1 = r.pts[i], y1 = r.pts[i + 1], dx = r.pts[i + 2] - x1, dy = r.pts[i + 3] - y1, len = Math.hypot(dx, dy);
+        if (len < 0.2) continue;
+        const ux = dx / len, uy = dy / len, nx = -uy * side, ny = ux * side;
+        for (; next <= total + len; next += main ? 50 : 42) {
+          const d = next - total, o = off + this.paveWidth(r, next, side), x = x1 + ux * d + nx * o, y = y1 + uy * d + ny * o;
+          if (Math.hypot(x, y) > this.contentRadius - 14 || this.isPointBlocked(x, y, 0.5) || this.isInsideAnyRoad(x, y, 0.5, r.idx) || this.isWaterAt(x, y)) { linked = false; continue; }
+          const prev = out[out.length - 1];
+          out.push({ x, y, nx, ny, main, road: r.idx, linked: linked && Math.hypot(prev.x - x, prev.y - y) < 62 });
+          linked = true;
+        }
+        total += len;
+      }
+    }
+    return (this.poleCache = out);
+  }
+
   /** Lamp posts: mapped ones where the map has them, regular spacing along the kerb everywhere else. */
-  private lampCache?: { x: number; y: number; angle: number }[];
-  lampSites(): { x: number; y: number; angle: number }[] {
-    const out: { x: number; y: number; angle: number }[] = [];
+  private lampCache?: LampSite[];
+  lampSites(): LampSite[] {
+    const out: LampSite[] = [];
     if (this.lampCache) return this.lampCache;
     const occupied = new PointGrid(8);
     const mapped = this.raw.props?.lamps ?? [];
@@ -660,8 +708,21 @@ export class CityWorld {
       }
     }
     const surveyed = new PointGrid(45, mapped);
+    const wood = new Map<number, UtilityPole[]>();
+    for (const p of this.utilityPoles()) if (!p.main) { const l = wood.get(p.road); if (l) l.push(p); else wood.set(p.road, [p]); }
     for (const r of this.roads) {
       if (r.cls <= 1 || r.length < 16) continue;
+      // Where a timber power line runs down the street, the streetlights hang on every third pole.
+      const line = r.cls >= 4 ? wood.get(r.idx) : undefined;
+      if (line) {
+        for (let i = 0; i < line.length; i += 3) {
+          const p = line[i];
+          if (surveyed.some(p.x, p.y, 45) || occupied.some(p.x, p.y, 10)) continue;
+          out.push({ x: p.x, y: p.y, angle: Math.atan2(-p.nx, -p.ny), wood: true });
+          occupied.add(p.x, p.y);
+        }
+        continue;
+      }
       const spacing = r.cls <= 4 ? 35 : r.cls <= 5 ? 33 : 41;
       let acc = spacing * 0.42;
       let side = 1, from = 0;

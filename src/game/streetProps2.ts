@@ -1416,47 +1416,49 @@ function facadeProps(c: Ctx, stations: Station[]): void {
   c.kit.counts['facade-walls'] = walls;
 }
 
-/** Power lines down one side of ordinary streets: grey concrete poles on main roads, timber elsewhere. */
+/** Florida power lines: see CityWorld.utilityPoles. */
 function floridaPoles(c: Ctx): void {
-  const { world } = c;
-  let poles = 0;
-  for (const r of world.roads) {
-    // Buried in the old downtown grid (pavement on both sides) and on access lanes.
-    if (poles > 620 || r.cls < 2 || r.cls === 7 || r.cls === 9 || r.kerbs === 3 || r.length < 70 || r.lift || r.oneway && r.cls > 3) continue;
-    if (r.cls > 4 && r.hash % 5 < 2) continue;
-    // One line per road: a divided highway carries it on the outside of a single carriageway.
-    const ex = r.pts[r.pts.length - 2] - r.pts[0], ez = r.pts[r.pts.length - 1] - r.pts[1];
-    if (r.oneway && (Math.abs(ex) > Math.abs(ez) ? ex : ez) < 0) continue;
-    const side = r.oneway || r.hash & 1 ? 1 : -1, off = r.width / 2 + 2.9, main = r.cls <= 3;
-    let prev: { x: number; z: number; nx: number; nz: number } | null = null, next = 14, total = 0;
-    for (let i = 0; i + 3 < r.pts.length; i += 2) {
-      const x1 = r.pts[i], z1 = r.pts[i + 1], dx = r.pts[i + 2] - x1, dz = r.pts[i + 3] - z1, len = Math.hypot(dx, dz);
-      if (len < 0.2) continue;
-      const ux = dx / len, uz = dz / len, nx = -uz * side, nz = ux * side;
-      for (; next <= total + len; next += main ? 50 : 42) {
-        const d = next - total, o = off + world.paveWidth(r, next, side), x = x1 + ux * d + nx * o, z = z1 + uz * d + nz * o;
-        if (Math.hypot(x, z) > world.contentRadius - 14 || world.isPointBlocked(x, z, 0.5) || world.isInsideAnyRoad(x, z, 0.5, r.idx) || world.isWaterAt(x, z)) { prev = null; continue; }
-        c.g.setPose(x, 0, z, Math.atan2(-nz, nx));
-        utilityPole(c, main ? '#a9a49a' : '#7a6a57', c.rnd() < 0.3);
-        c.occ.add(x, z, 0.3);
-        if (prev && Math.hypot(prev.x - x, prev.z - z) < 62) {
-          for (const [w, y] of [[-0.75, 8.5], [0.75, 8.5], [0, 8.5], [0, 6.7]] as const)
-            cableSpan(c, prev.x + prev.nx * w, y, prev.z + prev.nz * w, x + nx * w, y, z + nz * w, y > 8 ? 0.8 : 0.55, '#24262a', 7);
-        }
-        prev = { x, z, nx, nz };
-        poles++;
-      }
-      total += len;
-    }
+  const poles = c.world.utilityPoles();
+  poles.forEach((p, i) => {
+    c.g.setPose(p.x, 0, p.y, Math.atan2(-p.ny, p.nx));
+    utilityPole(c, p.main ? '#a9a49a' : '#7a6a57', c.rnd() < 0.3);
+    c.occ.add(p.x, p.y, 0.3);
+    if (!p.linked) return;
+    const q = poles[i - 1];
+    for (const [w, y] of [[-0.75, 8.5], [0.75, 8.5], [0, 8.5], [0, 6.7]] as const)
+      cableSpan(c, q.x + q.nx * w, y, q.y + q.ny * w, p.x + p.nx * w, y, p.y + p.ny * w, y > 8 ? 0.8 : 0.55, '#24262a', 7);
+  });
+  c.kit.counts['utility-poles'] = poles.length;
+}
+
+/** A mailbox on a post at the kerb beside every surveyed driveway. */
+function floridaMailboxes(c: Ctx): void {
+  const { world, g } = c, drives = world.raw.drives ?? [];
+  let made = 0;
+  for (let i = 0; i + 5 < drives.length && made < 900; i += 6) {
+    const a = drives[i + 2] * Math.PI / 180, w = drives[i + 3], len = drives[i + 4], pick = c.rnd(), side = c.rnd() < 0.5 ? 1 : -1;
+    const x = drives[i] + Math.cos(a) * len - Math.sin(a) * side * (w / 2 + 0.8), z = drives[i + 1] + Math.sin(a) * len + Math.cos(a) * side * (w / 2 + 0.8);
+    const s = world.kerbSpot(x, z, 0.55);
+    if (!s || Math.hypot(s.x - x, s.y - z) > 6 || world.isPointBlocked(s.x, s.y, 0.4) || world.isInsideAnyRoad(s.x, s.y, 0.2) || world.isWaterAt(s.x, s.y) || !c.occ.free(s.x, s.y, 0.5, 0.2)) continue;
+    g.setPose(s.x, 0.02, s.y, s.angle);
+    c.occ.add(s.x, s.y, 0.3);
+    const body = pick < 0.45 ? '#26292b' : pick < 0.8 ? '#d9d9d4' : '#8d9296';
+    if (pick > 0.9) g.matte.box('#d6c8ae', 0, 0, -0.1, 0.42, 1.2, 0.42); // rendered pillar
+    else g.matte.box(pick < 0.45 ? '#e6e4dd' : '#7b6650', 0, 0, -0.08, 0.1, 1.04, 0.1);
+    const y = pick > 0.9 ? 1.2 : 1.04;
+    g.metal.box(body, 0, y, 0, 0.18, 0.15, 0.5);
+    g.metal.box(body, 0, y + 0.15, 0, 0.13, 0.05, 0.5);
+    g.matte.box('#b3261e', 0.1, y + 0.08, -0.05, 0.015, 0.13, 0.05);
+    made++;
   }
-  c.kit.counts['utility-poles'] = poles;
+  c.kit.counts['mailboxes'] = made;
 }
 
 /** Overhead utility poles with sagging cables (Tokyo side streets, Rio, Cape Town…). */
 function utilities(c: Ctx, stations: Station[]): void {
   const { kit, world, rnd } = c;
   const id = c.cityId;
-  if (id === 'florida') { floridaPoles(c); return; }
+  if (id === 'florida') { floridaPoles(c); floridaMailboxes(c); return; }
   const heavy = id === 'tokyo' || id === 'rio' || id === 'cape-town';
   const want = heavy ? 70 : id === 'sydney' || id === 'singapore' || id === 'reykjavik' ? 16 : 0;
   if (!want) return;

@@ -3787,6 +3787,8 @@ if (uTreeSnow > 0.001) {
     }
     this.lampReach = armLen;
     const poleGeo = mergeGeometries(poleParts, false) || poleParts[0];
+    // On a timber power pole only the bracket and the lantern are added, a little below the wires.
+    const onWood = chosen.filter((l) => l.wood), WOOD_DROP = 1.05;
     const poleMat = new THREE.MeshStandardMaterial({
       color: this.surveyed ? '#8b908f' : style === 'classic' ? '#1f2d2b' : style === 'cobra' ? '#30373a' : '#5a6064',
       roughness: style === 'modern' ? 0.45 : 0.62, metalness: 0.62,
@@ -3821,6 +3823,8 @@ if (uTreeSnow > 0.001) {
     pools.frustumCulled = false;
     pools.renderOrder = 3;
 
+    const arms = onWood.length ? new THREE.InstancedMesh(mergeGeometries(poleParts.slice(2), false) || poleParts[2], poleMat, onWood.length) : null;
+    const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
     const mat4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const eul = new THREE.Euler();
@@ -3830,18 +3834,22 @@ if (uTreeSnow > 0.001) {
       const l = chosen[i];
       eul.set(0, l.angle, 0);
       q.setFromEuler(eul);
-      pos.set(l.x, this.world.deckAt(l.x, l.y, 99, 1.7), l.y);
+      pos.set(l.x, this.world.deckAt(l.x, l.y, 99, 1.7) - (l.wood ? WOOD_DROP : 0), l.y);
       scl.set(1, 1, 1);
       mat4.compose(pos, q, scl);
-      poles.setMatrixAt(i, mat4);
       heads.setMatrixAt(i, mat4);
+      if (l.wood) arms?.setMatrixAt(onWood.indexOf(l), mat4);
+      poles.setMatrixAt(i, l.wood ? NOWHERE : mat4);
       const gx = l.x + Math.sin(l.angle) * armLen;
       const gz = l.y + Math.cos(l.angle) * armLen;
       pos.set(gx, 0.055, gz);
       mat4.compose(pos, q, scl);
       pools.setMatrixAt(i, mat4);
     }
-    chosen.forEach((l, i) => this.addPost(l.x, l.y, 0.12, [poles, heads], i));
+    chosen.forEach((l, i) => { if (!l.wood) this.addPost(l.x, l.y, 0.12, [poles, heads], i); });
+    if (arms) { arms.name = 'lamp-brackets'; arms.computeBoundingSphere(); this.group.add(arms); }
+    // Power poles do not give way.
+    for (const p of this.world.utilityPoles()) this.world.solids.add({ x: p.x, y: p.y, r: 0.17, h: 9 });
     poles.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; pools.instanceMatrix.needsUpdate = true;
     poles.computeBoundingSphere(); heads.computeBoundingSphere(); pools.computeBoundingSphere();
     this.group.add(poles, heads, pools);
