@@ -1,0 +1,1271 @@
+{
+ "zip": "33931",
+ "checked": "2026-12-23",
+ "gone": [
+  "Winds",
+  "Mango Bay Beach and Surf Co.",
+  "Paradise Tropical Wines",
+  "South Seas Trader",
+  "Curiosities Rock Shop",
+  "Zushi Sushi",
+  "House of Brewz",
+  "Fish House Restaurant",
+  "The Goodz",
+  "Surf Club",
+  "Yo! Taco",
+  "Beach Connection",
+  "Fishmonger Restaurant",
+  "Tuckaway Cafe"
+ ],
+ "shops": [
+  {
+   "n": "Tropical Sunset",
+   "at": [
+    26.454045,
+    -81.955974
+   ],
+   "look": {
+    "text": "Tropical Sunset",
+    "fg": "#e2262d",
+    "outline": "#ffffff",
+    "font": "serif"
+   },
+   "h": 1.1,
+   "w": 7,
+   "y": 4.0
+  },
+  {
+   "n": "Ocean Alley",
+   "at": [
+    26.454374,
+    -81.955718
+   ],
+   "look": {
+    "text": "Ocean Alley\nSeafood & Beach Bar",
+    "fg": "#12324f",
+    "bg": "#3fa9e0",
+    "font": "black",
+    "round": 2
+   },
+   "h": 1.4,
+   "w": 4.6,
+   "y": 4.5
+  },
+  {
+   "n": "201 Old San Carlos",
+   "at": [
+    26.454298,
+    -81.95576
+   ],
+   "look": {
+    "text": "201 OLD SAN CARLOS",
+    "fg": "#26365e",
+    "font": "serif"
+   },
+   "h": 0.45,
+   "w": 4.6,
+   "y": 3.7
+  },
+  {
+   "n": "Shipwreck",
+   "at": [
+    26.454782,
+    -81.95549
+   ],
+   "was": "Ship Wreck Gift Shop",
+   "h": 1.25,
+   "w": 9,
+   "y": 4.1
+  },
+  {
+   "n": "Shipwreck",
+   "at": [
+    26.454934,
+    -81.955453
+   ],
+   "h": 0.8,
+   "w": 5.5,
+   "y": 3.5
+  },
+  {
+   "n": "DUDE",
+   "at": [
+    26.453865,
+    -81.955781
+   ],
+   "look": {
+    "text": "DUDE",
+    "fg": "#1d1f22",
+    "bg": "#e8eef2",
+    "font": "black"
+   },
+   "h": 0.75,
+   "w": 3,
+   "y": 5.0
+  },
+  {
+   "n": "Under Armour",
+   "at": [
+    26.453819,
+    -81.955806
+   ],
+   "look": {
+    "text": "UNDER ARMOUR",
+    "fg": "#1d1f22",
+    "bg": "#e8eef2",
+    "font": "sans",
+    "icon": [
+     [
+      "#1d1f22",
+      "M15.954 12c-.089.066-.195.142-.324.233-.826.585-2.023.985-3.58.985h-.104c-1.556 0-2.755-.4-3.58-.985A36.43 36.43 0 018.042 12c.09-.067.196-.143.324-.234.825-.584 2.024-.985 3.58-.985h.104c1.557 0 2.756.401 3.58.985.129.09.235.167.325.234M24 7.181s-.709-.541-2.95-1.365c-1.968-.721-3.452-.883-3.452-.883l.006 4.243c0 .598-.162 1.143-.618 1.765-1.672-.61-3.254-.985-4.981-.985-1.728 0-3.308.375-4.98.985-.457-.619-.62-1.168-.62-1.765l.007-4.243s-1.494.16-3.463.883C.709 6.642 0 7.181 0 7.181c.093 1.926 1.78 3.638 4.435 4.82C1.777 13.18.09 14.887 0 16.818c0 0 .709.54 2.949 1.365 1.968.721 3.453.883 3.453.883l-.007-4.244c0-.597.164-1.143.619-1.764 1.672.61 3.252.983 4.98.983 1.727 0 3.309-.374 4.98-.983.457.62.62 1.167.62 1.764l-.006 4.244s1.484-.16 3.452-.883c2.241-.826 2.95-1.365 2.95-1.365-.093-1.927-1.78-3.64-4.435-4.819 2.657-1.182 4.343-2.888 4.435-4.82"
+     ]
+    ],
+    "layout": "stack"
+   },
+   "h": 0.75,
+   "w": 3.6,
+   "y": 5.0
+  },
+  {
+   "n": "Yucatan Beach Stand",
+   "at": [
+    26.454721,
+    -81.95537
+   ],
+   "was": "Yucatan Beach Stand Bar and ",
+   "look": {
+    "text": "YUCATAN BEACH STAND",
+    "fg": "#f6e7b8",
+    "bg": "#5a3518",
+    "font": "slab"
+   },
+   "h": 0.8,
+   "w": 7,
+   "y": 2.9
+  },
+  {
+   "n": "Smokin' Oyster Brewery",
+   "at": [
+    26.455178,
+    -81.95511
+   ],
+   "look": {
+    "text": "S.O.B.\nSmokin' Oyster Brewery",
+    "fg": "#ffffff",
+    "bg": "#1c8f86",
+    "edge": "#f4d14a",
+    "font": "slab"
+   },
+   "h": 1.0,
+   "w": 6,
+   "y": 3.2
+  },
+  {
+   "n": "Nervous Nellie's",
+   "at": [
+    26.456372,
+    -81.954462
+   ],
+   "h": 1.1,
+   "w": 6,
+   "y": 3.7
+  },
+  {
+   "n": "H2O Beachwear",
+   "at": [
+    26.453442,
+    -81.955717
+   ],
+   "look": {
+    "text": "H2O",
+    "fg": "#ff9a1f",
+    "outline": "#2456b8",
+    "font": "round"
+   },
+   "h": 1.5,
+   "w": 4,
+   "y": 6.7
+  },
+  {
+   "n": "Beachwear",
+   "at": [
+    26.45345,
+    -81.955742
+   ],
+   "look": {
+    "text": "BEACHWEAR",
+    "fg": "#ffffff",
+    "bg": "#2456b8",
+    "font": "sans"
+   },
+   "h": 0.55,
+   "w": 4,
+   "y": 3.3
+  },
+  {
+   "n": "Meli's Ice Cream",
+   "at": [
+    26.453476,
+    -81.955834
+   ],
+   "look": {
+    "text": "Meli's Ice Cream",
+    "fg": "#a3164f",
+    "bg": "#ffffff",
+    "font": "script",
+    "icon": [
+     [
+      "#f29ab5",
+      "M12 2 a6 6 0 0 1 6 7 H6 a6 6 0 0 1 6 -7 Z"
+     ],
+     [
+      "#c98a45",
+      "M7 10 H17 L12 23 Z"
+     ]
+    ]
+   },
+   "h": 0.7,
+   "w": 4.5,
+   "y": 2.6
+  },
+  {
+   "n": "Bella Mozzarella",
+   "at": [
+    26.453509,
+    -81.955938
+   ],
+   "h": 0.85,
+   "w": 4.2,
+   "y": 3.3
+  },
+  {
+   "n": "Bella Mozzarella",
+   "at": [
+    26.453479,
+    -81.955996
+   ],
+   "h": 0.85,
+   "w": 4.2,
+   "y": 3.3
+  },
+  {
+   "n": "On the Bay",
+   "at": [
+    26.456249,
+    -81.95365
+   ],
+   "was": "Matanzas on the Beach",
+   "look": {
+    "text": "ON THE BAY",
+    "fg": "#ffffff",
+    "bg": "#17507a",
+    "font": "serif"
+   },
+   "h": 1.0,
+   "w": 5,
+   "y": 3.6
+  },
+  {
+   "n": "Nick's Liquors",
+   "at": [
+    26.456003,
+    -81.954668
+   ],
+   "was": "Nick's Discount Beach Liquor",
+   "look": {
+    "text": "NICK'S LIQUORS",
+    "fg": "#ffffff",
+    "bg": "#b3202a",
+    "font": "sans"
+   },
+   "h": 0.8,
+   "w": 4.2,
+   "y": 3.1
+  },
+  {
+   "n": "Mr. Tequila",
+   "at": [
+    26.451175,
+    -81.949032
+   ],
+   "look": {
+    "text": "MR. TEQUILA\nMEXICAN RESTAURANT",
+    "fg": "#f7a823",
+    "outline": "#8c1c1c",
+    "font": "impact"
+   },
+   "h": 1.6,
+   "w": 6.5,
+   "y": 4.1
+  },
+  {
+   "n": "Lani Kai Island Resort",
+   "at": [
+    26.451156,
+    -81.95156
+   ],
+   "look": {
+    "text": "Lani Kai",
+    "fg": "#ffffff",
+    "bg": "#1d7fb0",
+    "font": "script"
+   },
+   "h": 2.2,
+   "w": 11,
+   "y": 18.0
+  },
+  {
+   "n": "Coastal Vacation Properties",
+   "at": [
+    26.463124,
+    -81.952368
+   ],
+   "h": 1.15,
+   "w": 5,
+   "y": 3.9
+  },
+  {
+   "n": "Moose Lodge 964",
+   "at": [
+    26.463847,
+    -81.952218
+   ],
+   "h": 0.75,
+   "w": 6,
+   "y": 3.0
+  },
+  {
+   "n": "Fox E-Bikes",
+   "at": [
+    26.463804,
+    -81.951545
+   ],
+   "look": {
+    "text": "FOX E-BIKES",
+    "fg": "#ffffff",
+    "bg": "#35468f",
+    "font": "italic"
+   },
+   "h": 0.95,
+   "w": 3.6,
+   "y": 3.2
+  },
+  {
+   "n": "Big Daddy's Shrimp Company",
+   "at": [
+    26.463735,
+    -81.951565
+   ],
+   "look": {
+    "text": "Big Daddy's Shrimp Company",
+    "fg": "#3a3230",
+    "bg": "#dfe3e6",
+    "font": "script"
+   },
+   "h": 0.95,
+   "w": 3.6,
+   "y": 3.2
+  },
+  {
+   "n": "Seafood Market",
+   "at": [
+    26.463768,
+    -81.951555
+   ],
+   "look": {
+    "text": "SEAFOOD MARKET",
+    "fg": "#ffffff",
+    "bg": "#2b2d38",
+    "font": "slab"
+   },
+   "h": 0.95,
+   "w": 3.6,
+   "y": 3.2
+  },
+  {
+   "n": "Seafood Market",
+   "at": [
+    26.463697,
+    -81.951575
+   ],
+   "look": {
+    "text": "SEAFOOD MARKET",
+    "fg": "#ffffff",
+    "bg": "#2b2d38",
+    "font": "slab"
+   },
+   "h": 0.95,
+   "w": 3.6,
+   "y": 3.2
+  },
+  {
+   "n": "Tina's Bar",
+   "at": [
+    26.464005,
+    -81.951489
+   ],
+   "h": 0.85,
+   "w": 4.6,
+   "y": 3.2
+  },
+  {
+   "n": "Tina's Bar",
+   "at": [
+    26.464038,
+    -81.95146
+   ],
+   "h": 0.7,
+   "w": 3.6,
+   "y": 3.2
+  },
+  {
+   "n": "D&R Granite & Marble",
+   "at": [
+    26.462344,
+    -81.95191
+   ],
+   "look": {
+    "text": "D&R\nGRANITE & MARBLE",
+    "fg": "#24508f",
+    "bg": "#eef1f3",
+    "edge": "#24508f",
+    "font": "serif"
+   },
+   "h": 2.2,
+   "w": 8.5,
+   "y": 4.8
+  },
+  {
+   "n": "AFA",
+   "at": [
+    26.464746,
+    -81.951356
+   ],
+   "look": {
+    "text": "AFA",
+    "fg": "#ffd53a",
+    "bg": "#24489a",
+    "font": "italic"
+   },
+   "h": 0.9,
+   "w": 3.4,
+   "y": 3.3
+  },
+  {
+   "n": "NAPA AutoCare Center",
+   "at": [
+    26.464913,
+    -81.951272
+   ],
+   "was": "NAPA Auto Parts",
+   "look": {
+    "text": "NAPA\nAutoCare Center",
+    "fg": "#ffd100",
+    "bg": "#1b3f8f",
+    "font": "black"
+   },
+   "h": 1.0,
+   "w": 3.2,
+   "y": 3.2
+  },
+  {
+   "n": "Bonita Fish Co.",
+   "at": [
+    26.458245,
+    -81.952978
+   ],
+   "h": 1.0,
+   "w": 6,
+   "y": 3.7
+  },
+  {
+   "n": "Doc Ford's Rum Bar & Grille",
+   "at": [
+    26.458297,
+    -81.952887
+   ],
+   "look": {
+    "text": "Doc Ford's\nRUM BAR & GRILLE",
+    "fg": "#ffffff",
+    "bg": "#1f4f5c",
+    "font": "slab"
+   },
+   "h": 1.0,
+   "w": 5.5,
+   "y": 3.7
+  },
+  {
+   "n": "Dixie Fish Co.",
+   "at": [
+    26.458339,
+    -81.952697
+   ],
+   "look": {
+    "text": "DIXIE FISH CO.",
+    "fg": "#ffffff",
+    "bg": "#3f5a78",
+    "font": "slab"
+   },
+   "h": 0.9,
+   "w": 4.6,
+   "y": 3.2
+  }
+ ],
+ "pylons": [
+  {
+   "at": [
+    26.462927,
+    -81.951946
+   ],
+   "a": 14,
+   "names": [
+    "Chevron",
+    {
+     "n": "fuelprice",
+     "look": {
+      "text": "",
+      "fg": "#ffffff",
+      "bg": "#1a6a3c"
+     }
+    },
+    {
+     "n": "diesel",
+     "look": {
+      "text": "",
+      "fg": "#ffffff",
+      "bg": "#0b5a9c"
+     }
+    }
+   ],
+   "w": 1.7,
+   "h": 4.6,
+   "lift": 2.2,
+   "c": "#e8ebee",
+   "post": "#8b9096"
+  },
+  {
+   "at": [
+    26.463185,
+    -81.952302
+   ],
+   "a": 14,
+   "names": [
+    "Coastal Vacation Properties"
+   ],
+   "w": 2.6,
+   "h": 2.6,
+   "lift": 2.6,
+   "c": "#f1f3f5",
+   "post": "#1f3f94"
+  },
+  {
+   "at": [
+    26.46406,
+    -81.952023
+   ],
+   "a": 14,
+   "names": [
+    "Moose Lodge 964"
+   ],
+   "w": 3.4,
+   "h": 1.7,
+   "lift": 3.0,
+   "c": "#3c4650",
+   "post": "#8b7a62"
+  },
+  {
+   "at": [
+    26.46378,
+    -81.951759
+   ],
+   "a": 284,
+   "names": [
+    "Big Daddy's Shrimp Company"
+   ],
+   "w": 4.4,
+   "h": 1.0,
+   "lift": 0.8,
+   "c": "#4a3526",
+   "post": "#4a3526"
+  },
+  {
+   "at": [
+    26.464795,
+    -81.951385
+   ],
+   "a": 14,
+   "names": [
+    "AFA",
+    "NAPA AutoCare Center"
+   ],
+   "w": 1.8,
+   "h": 2.0,
+   "lift": 2.8,
+   "c": "#24489a",
+   "post": "#24489a"
+  },
+  {
+   "at": [
+    26.458467,
+    -81.953167
+   ],
+   "a": 345,
+   "names": [
+    "Bonita Fish Co."
+   ],
+   "w": 3.8,
+   "h": 1.6,
+   "lift": 1.0,
+   "c": "#dfe5e9",
+   "post": "#6b5136"
+  },
+  {
+   "at": [
+    26.456439,
+    -81.954607
+   ],
+   "a": 195,
+   "names": [
+    {
+     "n": "FMB",
+     "look": {
+      "text": "FMB",
+      "fg": "#1d8fb5",
+      "bg": "#f7f9fa",
+      "font": "round",
+      "icon": [
+       [
+        "#f0b429",
+        "M12 5 a7 7 0 0 1 7 7 v2 H5 v-2 a7 7 0 0 1 7 -7 Z M11.4 0 h1.2 v3.6 h-1.2 Z M2 5 L3 4 L6 6.8 L5 7.8 Z M22 5 L21 4 L18 6.8 L19 7.8 Z M0 12 h3.4 v1.2 H0 Z M20.6 12 H24 v1.2 h-3.4 Z"
+       ]
+      ]
+     }
+    }
+   ],
+   "w": 1.9,
+   "h": 1.0,
+   "lift": 2.3,
+   "c": "#f7f9fa",
+   "post": "#8d8f8c"
+  },
+  {
+   "at": [
+    26.450005,
+    -81.946916
+   ],
+   "a": 290,
+   "names": [
+    "DiamondHead"
+   ],
+   "w": 2.4,
+   "h": 2.2,
+   "lift": 0.7,
+   "c": "#2b2d31"
+  },
+  {
+   "at": [
+    26.450739,
+    -81.948034
+   ],
+   "a": 200,
+   "names": [
+    {
+     "n": "Sun-N-Fun",
+     "look": {
+      "text": "SUN-N-FUN\nSPORT RENTALS",
+      "fg": "#f4f6f8",
+      "bg": "#2f7fc0",
+      "edge": "#f2a51e",
+      "font": "black"
+     }
+    }
+   ],
+   "w": 6,
+   "h": 2.2,
+   "lift": 0.5,
+   "c": "#2f7fc0"
+  },
+  {
+   "at": [
+    26.453789,
+    -81.953864
+   ],
+   "a": 90,
+   "names": [
+    "Margaritaville",
+    {
+     "n": "Paradise",
+     "look": {
+      "text": "WELCOME TO PARADISE",
+      "fg": "#2a63a8",
+      "bg": "#f4f6f7",
+      "font": "round"
+     }
+    }
+   ],
+   "w": 9,
+   "h": 2.4,
+   "lift": 3.6,
+   "c": "#f4f6f7",
+   "post": "#f4f6f7"
+  }
+ ],
+ "canopies": [
+  {
+   "at": [
+    26.462694,
+    -81.952024
+   ],
+   "a": 284,
+   "w": 17,
+   "d": 8,
+   "h": 4.9,
+   "c": "#f4f6f8",
+   "stripe": "#0b66b3",
+   "brand": "Chevron"
+  }
+ ],
+ "buildings": [
+  {
+   "at": [
+    26.453899,
+    -81.956034
+   ],
+   "c": "F1F4F2",
+   "rc": "D9DDDC",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.453992,
+    -81.956018
+   ],
+   "c": "8CCBE0",
+   "rc": "5FB0D8",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.454058,
+    -81.955981
+   ],
+   "c": "4A4B4E",
+   "rc": "8A8C8E",
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.453861,
+    -81.955765
+   ],
+   "c": "7DB4DC",
+   "rc": "C9CED2",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.454299,
+    -81.955776
+   ],
+   "c": "F3F3EF",
+   "rc": "BFC4C6",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.454784,
+    -81.955506
+   ],
+   "c": "EDB48E",
+   "rc": "B4BBC0",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.454871,
+    -81.955501
+   ],
+   "c": "B9DDE4",
+   "rc": "C98F74",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.454948,
+    -81.955455
+   ],
+   "c": "8C9096",
+   "rc": "A5AAAE",
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.454711,
+    -81.955359
+   ],
+   "c": "A8773C",
+   "rc": "9A7C4E",
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.455057,
+    -81.955148
+   ],
+   "c": "B5423C",
+   "rc": "A9AEB2",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.454861,
+    -81.955176
+   ],
+   "c": "B24A46",
+   "rc": "C5CACD",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.455186,
+    -81.955096
+   ],
+   "c": "E8D27A",
+   "rc": "B9BEC0",
+   "mt": 5,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.455573,
+    -81.954859
+   ],
+   "c": "9CD0E4",
+   "rc": "B9BEC2",
+   "mt": 5,
+   "use": "home"
+  },
+  {
+   "at": [
+    26.45595,
+    -81.954678
+   ],
+   "c": "F0D67E",
+   "rc": "9FB0B4",
+   "mt": 5,
+   "use": "hotel"
+  },
+  {
+   "at": [
+    26.456377,
+    -81.954447
+   ],
+   "c": "F2C81E",
+   "rc": "CDD2D4",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.45343,
+    -81.955708
+   ],
+   "c": "7FC83E",
+   "rc": "3E87C4",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.453461,
+    -81.955835
+   ],
+   "c": "F2F2EE",
+   "rc": "8FB3C6",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.4535,
+    -81.95595
+   ],
+   "c": "8FB0C2",
+   "rc": "B9C2C6",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.453407,
+    -81.955604
+   ],
+   "c": "5C6E86",
+   "rc": "B8BDBF",
+   "mt": 5,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.453598,
+    -81.954479
+   ],
+   "c": "A9CBE6",
+   "rc": "D8DCDD",
+   "h": 18,
+   "mt": 4,
+   "use": "hotel"
+  },
+  {
+   "at": [
+    26.452556,
+    -81.953684
+   ],
+   "c": "9B9A95",
+   "rc": "A9AEB0",
+   "mt": 5,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.452319,
+    -81.953213
+   ],
+   "c": "3FA0E0",
+   "rc": "A3A6A6",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.451143,
+    -81.951566
+   ],
+   "c": "8DBAD2",
+   "rc": "C9B24A",
+   "mt": 4,
+   "use": "hotel"
+  },
+  {
+   "at": [
+    26.451491,
+    -81.949916
+   ],
+   "c": "DADDE0",
+   "rc": "6C7682",
+   "mt": 4,
+   "use": "home"
+  },
+  {
+   "at": [
+    26.451225,
+    -81.949143
+   ],
+   "c": "EDBE8C",
+   "rc": "C9704A",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.449802,
+    -81.946973
+   ],
+   "c": "E4E5E3",
+   "rc": "C9CBCB",
+   "mt": 4,
+   "use": "hotel"
+  },
+  {
+   "at": [
+    26.449553,
+    -81.944651
+   ],
+   "c": "7CC8C8",
+   "rc": "6FBFC2",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.449137,
+    -81.94467
+   ],
+   "c": "EFDD9C",
+   "rc": "D8D2C0",
+   "mt": 4,
+   "use": "hotel"
+  },
+  {
+   "at": [
+    26.44926,
+    -81.94499
+   ],
+   "c": "EFDD9C",
+   "rc": "D8D2C0",
+   "mt": 4,
+   "use": "hotel"
+  },
+  {
+   "at": [
+    26.463128,
+    -81.952384
+   ],
+   "c": "7A4A3A",
+   "rc": "EEF0F1",
+   "mt": 1,
+   "use": "office"
+  },
+  {
+   "at": [
+    26.46314,
+    -81.951842
+   ],
+   "c": "B8AD9A",
+   "rc": "D4D2CC",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.462746,
+    -81.951935
+   ],
+   "c": "DCD3BC",
+   "rc": "D7CDB2",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.463631,
+    -81.952266
+   ],
+   "c": "EDEBE4",
+   "rc": "D8D9D8",
+   "mt": 5,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.463857,
+    -81.952231
+   ],
+   "c": "66727C",
+   "rc": "9AA3A8",
+   "mt": 4,
+   "use": "civic"
+  },
+  {
+   "at": [
+    26.463807,
+    -81.95153
+   ],
+   "c": "E3C67C",
+   "rc": "8B7F70",
+   "mt": 4,
+   "use": "retail",
+   "trim": "2F8F8B",
+   "awn": "none"
+  },
+  {
+   "at": [
+    26.464427,
+    -81.951359
+   ],
+   "c": "E0AE3A",
+   "rc": "8B8276",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.464434,
+    -81.951938
+   ],
+   "c": "F0F0EC",
+   "rc": "DCDEDD",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.464736,
+    -81.951344
+   ],
+   "c": "F1DE9A",
+   "rc": "C9C4B4",
+   "mt": 4,
+   "use": "office"
+  },
+  {
+   "at": [
+    26.464912,
+    -81.951256
+   ],
+   "c": "ECECE8",
+   "rc": "9AA6B0",
+   "mt": 4,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.462343,
+    -81.951894
+   ],
+   "c": "C9D0D8",
+   "rc": "2F5C98",
+   "mt": 5,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.458577,
+    -81.953746
+   ],
+   "c": "F0F1EF",
+   "rc": "8E979C",
+   "mt": 4,
+   "use": "office"
+  },
+  {
+   "at": [
+    26.458322,
+    -81.952724
+   ],
+   "c": "6B84A0",
+   "rc": "E4E8EA",
+   "mt": 5,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.458295,
+    -81.953159
+   ],
+   "c": "5A7086",
+   "rc": "5B6B7B",
+   "mt": 5,
+   "use": "retail"
+  },
+  {
+   "at": [
+    26.455659,
+    -81.953916
+   ],
+   "c": "93CBEA",
+   "rc": "D9DDDF",
+   "mt": 5,
+   "use": "home"
+  },
+  {
+   "at": [
+    26.461159,
+    -81.950923
+   ],
+   "c": "EEEDE8",
+   "rc": "B9BCBC",
+   "mt": 4,
+   "use": "home"
+  }
+ ],
+ "brands": {
+  "Shipwreck": {
+   "text": "SHIPWRECK",
+   "fg": "#1fb3bd",
+   "outline": "#0c5a63",
+   "font": "slab"
+  },
+  "Margaritaville": {
+   "text": "Margaritaville",
+   "fg": "#ffffff",
+   "bg": "#1e7f86",
+   "edge": "#f2c230",
+   "font": "script",
+   "icon": [
+    [
+     "#8fd14a",
+     "M11 23 L12.3 11 L13.6 11 L13.8 23 Z M12.8 11 Q8 5 2 9 Q7 8 12.5 12 Z M12.8 11 Q17 5 23 9 Q18 8 13 12 Z M12.8 11 Q9 2 4 3 Q10 5 12.8 11 Z M12.8 11 Q17 2 21 3 Q16 5 13 11 Z M12.8 11 Q6 11 4 17 Q8 13 12.8 12 Z M12.8 11 Q19 11 21 17 Q18 13 13 12 Z"
+    ]
+   ],
+   "round": 40
+  },
+  "Coastal Vacation Properties": {
+   "text": "COASTAL VACATION\nPROPERTIES",
+   "fg": "#ffffff",
+   "bg": "#1f3f94",
+   "font": "serif",
+   "icon": [
+    [
+     "#f4d06a",
+     "M12 5 a7 7 0 0 1 7 7 v2 H5 v-2 a7 7 0 0 1 7 -7 Z M11.4 0 h1.2 v3.6 h-1.2 Z M2 5 L3 4 L6 6.8 L5 7.8 Z M22 5 L21 4 L18 6.8 L19 7.8 Z M0 12 h3.4 v1.2 H0 Z M20.6 12 H24 v1.2 h-3.4 Z"
+    ]
+   ],
+   "layout": "stack"
+  },
+  "Bonita Fish Co.": {
+   "text": "BONITA FISH CO.",
+   "fg": "#c62a2f",
+   "bg": "#e9edf0",
+   "edge": "#7b8894",
+   "font": "serif"
+  },
+  "Tina's Bar": {
+   "text": "TINA'S BAR",
+   "fg": "#ffffff",
+   "bg": "#3c2a5c",
+   "edge": "#c9c3d8",
+   "font": "slab"
+  },
+  "Bella Mozzarella": {
+   "text": "Bella Mozzarella\nPIZZA & GRILL",
+   "fg": "#a3202a",
+   "bg": "#ffffff",
+   "edge": "#1c7a3a",
+   "font": "serif",
+   "icon": [
+    [
+     "#1c7a3a",
+     "M0 5 H8 V19 H0 Z"
+    ],
+    [
+     "#ffffff",
+     "M8 5 H16 V19 H8 Z"
+    ],
+    [
+     "#c8202c",
+     "M16 5 H24 V19 H16 Z"
+    ]
+   ]
+  },
+  "Nervous Nellie's": {
+   "text": "NERVOUS NELLIE'S",
+   "fg": "#ffd21f",
+   "outline": "#10356e",
+   "bg": "#1d5fa8",
+   "edge": "#ffd21f",
+   "font": "round",
+   "round": 50
+  },
+  "Moose Lodge 964": {
+   "text": "MOOSE 964",
+   "fg": "#e9ecee",
+   "font": "black"
+  },
+  "DiamondHead": {
+   "text": "DiamondHead",
+   "fg": "#ffffff",
+   "bg": "#2b2d31",
+   "edge": "#8d9196",
+   "font": "serif"
+  }
+ }
+}

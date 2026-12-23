@@ -23,6 +23,7 @@ One file per place, `public/data/lee/<place id>.json`, corrects what the map and
 - `mt`: 0 stone, 1 brick, 2 glass, 3 concrete, 4 plaster, 5 panel. `use`: home civic hotel office retail.
 - `awn` on a building: `flat` (long flat canopy over the pavement), `cloth` or `none`. Surveyed `c` and `mt` also repaint old-town shopfronts.
 - `brick`: `[["First Street", 26.6447, -81.8690, 60]]` paves the stretches of that street whose middle lies within the reach in metres.
+- `trim` on a building: colour of the band above the shop windows and of its awnings.
 - `drop`: `[[lat, lon]]` removes a mapped building that is gone, or that is really an open fuel canopy (then add it under `canopies`).
 - Pylons and canopy posts that would stand in a road are left out with a warning.
 - Real logos: `simple-icons` (in node_modules, CC0 files) has many as 24-box paths. Otherwise draw a plain, recognisable shape.

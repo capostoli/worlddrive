@@ -42,7 +42,7 @@ export function applyStreetSurvey(raw: RawCityData, s: StreetSurvey): void {
   for (const p of [...(s.pylons ?? []), ...(s.canopies ?? [])]) [p.x, p.z] = local(p.at);
   for (const { at, ...look } of s.buildings ?? []) {
     const [x, y] = local(at), b = raw.buildings.find((q) => inside(x, y, q.p));
-    if (b) Object.assign(b, look, look.c || look.mt != null ? { seen: 1 } : null); else console.warn(`Survey: no building at ${at}`);
+    if (b) Object.assign(b, look, look.c || look.trim || look.mt != null ? { seen: 1 } : null); else console.warn(`Survey: no building at ${at}`);
   }
   if (!raw.parts?.length) for (const at of s.drop ?? []) {
     const [x, y] = local(at), k = raw.buildings.findIndex((q) => inside(x, y, q.p));

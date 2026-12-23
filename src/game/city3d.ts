@@ -781,7 +781,7 @@ function edgeOutward(a: Corner, b: Corner, cx: number, cz: number, winding = 0):
 /** How a building's walls are drawn; its parts inherit it so one tower reads as one building. */
 interface FacadeLook {
   seed: number; style: number; wallCol: THREE.Color; gH: number; fH: number; bay: number;
-  lobby: boolean; roofCol: THREE.Color; mapped: RawLook;
+  lobby: boolean; roofCol: THREE.Color; mapped: RawLook; checked?: RawLook;
 }
 
 const MATERIAL_STYLES: Record<string, number> = {
@@ -2912,14 +2912,17 @@ export class CityScene {
             }
             if (hasShops) {
               // A shallow signboard box; its front face is shaded as wall so the shop names land on it.
-              addWallBox(dw, e, 0.02, e.len - 0.02, signY0, 0.915 * gH, 0.02, 0.12, fasciaCtx, wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
+              addWallBox(dw, e, 0.02, e.len - 0.02, signY0, 0.915 * gH, 0.02, 0.12, fasciaCtx,
+                // A checked building carries only its surveyed signs: plain band, no invented names.
+                look.checked ? detailCtx(look.checked.trim ? mappedColour(look.checked.trim) : wallCol.clone().multiplyScalar(0.94), seed, 4) : wallCtx(wallCol, seed, style, gH, fH, bay, e.tx, e.tz));
               const k0 = Math.ceil((e.u0 + 0.2) / cellW + qSeed * 0.37), k1 = Math.floor((e.u0 + e.len - 0.2) / cellW + qSeed * 0.37);
               for (let k = k0; k <= k1; k++) {
-                if (rand(seed * 3.3 + k * 17.7 + 0.5) > 0.42) continue;
+                if (look.checked?.awn === 'none' || rand(seed * 3.3 + k * 17.7 + 0.5) > (look.checked?.awn === 'cloth' ? 1 : 0.42)) continue;
                 const s0 = (k - qSeed * 0.37) * cellW - e.u0 + cellW * 0.07, s1 = s0 + cellW * 0.86;
                 if (s0 < 0.1 || s1 > e.len - 0.1) continue;
-                const ac = C(arch.shopSigns[Math.floor(rand(seed * 1.9 + k * 5.1 + 0.3) * arch.shopSigns.length) % arch.shopSigns.length]);
-                addAwning(dw, e, s0, s1, gH * 0.715, 0.4 + rand(seed * 0.9 + k * 2.3) * 0.12, 1.15 + rand(seed * 0.7 + k * 9.1) * 0.35, detailCtx(ac, seed + k, 1));
+                const own = look.checked?.trim ? mappedColour(look.checked.trim) : null;
+                const ac = own ?? C(arch.shopSigns[Math.floor(rand(seed * 1.9 + k * 5.1 + 0.3) * arch.shopSigns.length) % arch.shopSigns.length]);
+                addAwning(dw, e, s0, s1, gH * 0.715, 0.4 + rand(seed * 0.9 + k * 2.3) * 0.12, 1.15 + rand(seed * 0.7 + k * 9.1) * 0.35, detailCtx(ac, seed + k, own ? 4 : 1));
               }
             }
             if (arch.balconies && style === FACADE_STYLES.STONE && h >= gH + fH * 4.6 && e.len >= 5) {
@@ -3201,7 +3204,7 @@ export class CityScene {
       }
 
       wrapLed(baseEdges, cx, cz, h, seed);
-      if (!store && !condo && !isTown) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby }, h, { r2, r3 });
+      if (!store && !condo && !isTown) dressStreet(dw, baseEdges, { seed, style, wallCol, gH, fH, bay, lobby, checked: b.look.seen ? b.look : undefined }, h, { r2, r3 });
 
       // Mechanical plant / penthouses / antennas / water tanks / landmark crowns.
       const [tcx, tcz] = centroidOf(topCorners);
@@ -3406,8 +3409,8 @@ export class CityScene {
         const d = Math.hypot(ax + tx * s - x, az + tz * s - z);
         if (d >= best) continue;
         best = d;
-        const h = b.h ?? 5.5;
-        m = { x: ax + tx * s, y: h > 7.5 ? Math.min(h - 1.6, 6.4) : h * 0.74, z: az + tz * s, tx, tz, nx: tz * turn, nz: -tx * turn, maxW: Math.max(2, Math.min(len - 0.6, 2 * Math.min(s, len - s) + 1)), maxH: Math.max(0.8, h * 0.3) };
+        const h = b.h ?? 5.5, out = (b.use === 'hotel' || b.use === 'home') && h > 8.5 ? 1.8 : 0; // clear of the balconies
+        m = { x: ax + tx * s + tz * turn * out, y: h > 7.5 ? Math.min(h - 1.6, 6.4) : h * 0.74, z: az + tz * s - tx * turn * out, tx, tz, nx: tz * turn, nz: -tx * turn, maxW: Math.max(2, Math.min(len - 0.6, 2 * Math.min(s, len - s) + 1)), maxH: Math.max(0.8, h * 0.3) };
       }
     }
     if (m) this.surveySigns!.mount(shop, m); else console.warn(`Survey: no wall for ${shop.n}`);
