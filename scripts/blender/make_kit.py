@@ -5,7 +5,7 @@ import numpy as np
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import kit as K
 from kit import V,face,beam,tube,box,lin,cylinder,TILE,MATS,quad,decal
-TMP=os.path.abspath(os.path.join(os.path.dirname(K.KIT),'../../../scripts/out/blender/work/kit'))
+TMP=os.path.abspath(os.path.join(os.path.dirname(K.KIT),'../../../scripts/out/blender/work/foliage'))
 os.makedirs(TMP,exist_ok=True)
 K.begin()
 R=random.random
@@ -40,7 +40,7 @@ def material(name, col=None, nrm=None, rgh=None, rough=.8, metal=0., strength=1.
     b.inputs['Base Color'].default_value = (1, 1, 1, 1)
     if col:
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = col; nt.links.new(t.outputs[0], b.inputs['Base Color'])
-        if col.channels==4 and name in ('screen','lattice','leaf'):
+        if col.channels==4 and name in ('screen','lattice','leaf','spray'):
             nt.links.new(t.outputs[1],b.inputs['Alpha'])
     if nrm:
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = nrm; k = nt.nodes.new('ShaderNodeNormalMap'); k.inputs[0].default_value = strength
@@ -90,7 +90,7 @@ def texture(name):
     tint=np.ones(3,'f'); c=.95+.012*b+.009*m
     z=.00015*m; rough=.8; gloss=None; met=0; mask=None
     if name=='stucco':
-        c=.935+.017*b+.012*m+.013*g
+        c=.969+.017*b+.012*m+.013*g
         z=.00055*m+.00023*g-.00032*sm(.9,2,g)
         rough=.92
     elif name in ('wood','bark','metalroof','trunk','battens','siding'):
@@ -208,7 +208,7 @@ Z=V((0,0,1))
 def direction(t): return V((cos(t),sin(t),0))
 def mul(c,k): return tuple(v*k for v in lin(c))
 def proto(name):
-    heights=dict(royal_palm=11,sabal_palm=7,queen_palm=8,coconut_palm=8,oak=9,
+    heights=dict(royal_palm=11,sabal_palm=7,queen_palm=8,coconut_palm=8,oak=9,shade_tree=6,ficus=10,
                  hedge=1,shrub=1,croton=.8,grass_clump=.7,banana=3,bougainvillea=1.4)
     if name in heights:
         points=np.array([p for batch in K.S.values() for p in batch.p])
@@ -261,39 +261,195 @@ proto('queen_palm')
 palm(0,0,5.26,.18,(1.38,-.26),12,3.68,7,seeds=False)
 proto('coconut_palm')
 
-# Crossed petiole remnants under the cabbages.
-hub=Z*5.24
-tube('trunk',[Z*z for z in (0,.13,.52,2,3.9,4.8,5.27)],[.32,.273,.207,.19,.195,.23,.23],'dbd0be',13,uvh=.8)
-for i in range(94):
-    d=direction(i*2.4); w=Z.cross(d); p=Z*(3.69+i*.015)+d*.192
+def spray_atlas():
+    """Three branching sprays and a dense tile for the clipped interior."""
+    rng=np.random.default_rng(73)
+    u=rng.uniform
+    atlas=np.ones((1024,1024,4),'f')
+    for k in range(4):
+        tile=atlas[k//2*512:k//2*512+512,k%2*512:k%2*512+512]
+        tile[:,:,:3]=.82 if k<3 else .51
+        # A low alpha floor keeps thin leaves in box-filtered mips at cutoff .42.
+        tile[:,:,3]=.14 if k<3 else 1
+        def blade(x,y,a,l,w,value,stem=False):
+            dx,dy=cos(a),sin(a)
+            cx,cy=x+dx*l/2,y+dy*l/2
+            r=int(l/2+w+2)
+            x0,x1=max(0,int(cx)-r),min(512,int(cx)+r)
+            y0,y1=max(0,int(cy)-r),min(512,int(cy)+r)
+            if x1<=x0 or y1<=y0: return
+            Y,X=np.mgrid[y0:y1,x0:x1]; X=X-cx; Y=Y-cy
+            s=(X*dx+Y*dy)*2/l; t=(Y*dx-X*dy)/w
+            mask=s*s+abs(t)**1.42<1
+            color=value*(1+.13*t+.12*(abs(t)<.09)+.09*s)
+            part=tile[y0:y1,x0:x1]
+            part[mask,:3]=color[mask,None] * ([1,.81,.58] if stem else [1,1,.96])
+            part[mask,3]=1
+        if k==3:
+            for _ in range(820):
+                blade(u(-60,560),u(-60,560),u(0,tau),u(28,63),u(8,17),u(.56,1.03))
+        else:
+            blade(253,14,pi/2,420,5,.61,True)
+            for j in range(13):
+                side=(-1)**j
+                y=67+27*j
+                a=pi/2+side*u(.64,1.37)
+                length=min(u(138,220),(448-y)/cos(a-pi/2))
+                blade(253,y,a,length,3,.67,True)
+                for i in range(15):
+                    f=(i+1)/16; x=253+length*f*cos(a); h=y+length*f*sin(a)
+                    b=a+(-1)**i*u(.38,1.44)
+                    blade(x,h,b,u(40,76),u(8,17),u(.63,.98)+f*.05)
+            for i in range(12):
+                blade(253,378+i*4,pi/2+u(-1,1),u(44,74),u(10,18),u(.78,1))
+            tile[:9,:,3]=tile[-9:,:,3]=tile[:,:9,3]=tile[:,-9:,3]=.14
+        print('spray coverage',k,(tile[:,:,3]>.42).mean())
+    material('spray',image('spray_c',atlas),rough=.82,two=True)
+
+spray_atlas()
+random.seed(831)
+square=[(0,0),(1,0),(1,1),(0,1)]
+def spray(points,normal,col,k=None):
+    if k is None: k=random.randrange(3)
+    inset=.04 if k==3 else .005
+    uv=[((k%2+inset+x*(1-2*inset))/2,(k//2+inset+y*(1-2*inset))/2) for x,y in square]
+    if (points[1]-points[0]).cross(points[3]-points[0]).dot(normal)<0:
+        points=points[::-1]; uv=uv[::-1]
+    face('spray',points,col,uv,normal,0)
+
+def tuft(p,center,r,count,color):
+    """A fork terminates in several small sprays, each lit as part of the crown."""
+    outward=(p-center).normalized()
+    for i in range(count):
+        a=i*2.4+U(-.5,.5); d=direction(a)
+        v=d*U(.28,1)+Z*U(-.65,.82)
+        q=p+v*r*U(.29,1.05)
+        if r<.5: q=p.lerp(q,.48); q.z=max(.18,q.z)
+        n=(outward*.55+v*.88+Z*.18).normalized()
+        axis=(v+Z*U(.13,1.2)).normalized()
+        w=axis.cross(direction(U(0,tau))+Z*U(-1,1)).normalized()
+        size=r*U(.54,1.02)*(1.26 if r<.5 else 1)
+        u=w*size*.51; b=axis*size*.55
+        c=mul(color,U(.88,1.14)*(.87+.09*v.z+.09*outward.dot(v)))
+        spray([q-u-b,q+u-b,q+u+b,q-u+b],n,[mul(c,.77)]*2+[mul(c,1.08)]*2)
+
+# Low, crooked scaffolds fork again before reaching the live oak's outer canopy.
+tube('bark',[Z*z for z in (0,.4,1.35,2.45,3.4)],[.63,.45,.36,.34,.235],'b3a99c',10)
+for i in range(10):
+    d=direction(i*2.4); w=Z.cross(d)
+    tube('bark',[Z*.74,d*.45+Z*.15,d*U(.78,1.36)],[.21,.165,.018],'978975',4)
+    high=i>=7
+    p=Z*(U(1.82,2.65) if not high else 3.02)
+    q=p+d*U(.69,1.25)+Z*U(.77,1.54)
+    r=q+d*(.48 if high else U(1.25,2.1))+w*U(-.7,.7)+Z*(2 if high else U(.28,1.22))
+    tip=r+d*(.31 if high else U(.78,1.64))+Z*U(.77,1.58)
+    tube('bark',[p,q,r,tip],[.216,.149,.087,.026],'ad9e90',6)
+    for j in (-1,0,1):
+        end=tip
+        if j:
+            base=q if j<0 else r
+            mid=base+w*j*U(.55,1.07)+d*.45+Z*U(.25,.92)
+            end=mid+w*j*.48+Z*U(.67,1.48)
+            tube('bark',[base,mid,end],[.092,.055,.014],'a39884',4)
+        tuft(end+Z*.28,Z*5.4,U(1.14,1.55),27,'647f40')
+proto('oak')
+
+random.seed(45)
+for i in range(6):
+    d=direction(i*2.4); w=Z.cross(d)
+    p=d*.13; q=d*U(.24,.63)+Z*1.58
+    r=q+d*.53+w*U(-.54,.54)+Z*1.04
+    tip=r+d*U(.32,1.14)+Z*U(1.04,2.08)
+    tube('bark',[p,q,r,tip],[.09,.069,.048,.014],'dfc8ae',6)
+    for j in (-1,0,1):
+        end=tip
+        if j:
+            mid=r+w*j*.48+Z*.58
+            end=mid+w*j*.32+d*U(-.6,.5)+Z*U(.36,1.36)
+            tube('bark',[r,mid,end],[.041,.023,.008],'c8b595',4)
+        tuft(end,Z*3.9,U(.66,.94),29,'94ad47')
+proto('shade_tree')
+
+random.seed(182)
+tube('bark',[Z*z for z in (0,.32,2,5,8)],[.5,.33,.28,.165,.04],'bcad97',9)
+for i in range(18):
+    d=direction(i*2.4); z=2.65+i*.33
+    q=d*U(.66,1.22)+Z*(z-.56)
+    end=d*U(1.75,2.45)*(1-.6*(i/18)**4)+Z*z
+    tube('bark',[Z*max(.65,z-2),q,end],[.146,.09,.023],'a59784',5)
+    tuft(end,Z*5.6,1.61,39,'44733b')
+    tuft(q+Z*.81,Z*5.6,1.43,20,'3b6936')
+proto('ficus')
+
+random.seed(72)
+for i in range(10):
+    d=direction(i*2.4)
+    p=d*U(.14,.39)+Z*U(.18,.51)
+    tip=p+d*.095+Z*U(.13,.34)
+    tube('bark',[Z*0,p,tip],[.018,.011,.003],'b29963',3)
+    tuft(p,Z*.38,.39,5,'749437')
+    w=Z.cross(d)*.11
+    spray([tip-w-Z*.13,tip+w-Z*.13,tip+w+Z*.15,tip-w+Z*.15],d,'87a447')
+proto('shrub')
+
+# Recessed leafy backing with five beds of overlapping shoots.
+random.seed(73)
+for side in range(5):
+    top=side==4
+    n=Z if top else direction(side*pi/2)
+    x=direction(0) if top else Z.cross(n)
+    y=n.cross(x)
+    p=Z*.465+n*(.465 if top else (.42 if side%2 else .44))
+    a=x*(.5 if top or side%2 else .42); b=y*(.42 if top else .465)
+    spray([p-a-b,p+a-b,p+a+b,p-a+b],n,'638331' if top else '688338',3)
+    for j in range(25):
+        q=p+x*((j%5-2)*.21+U(-.042,.042))+y*((j//5-2)*.18+U(-.085,.085))+n*.037
+        u=x*U(.15,.22)+y*U(-.105,.105)+n*U(-.016,.016)
+        v=y*U(.16,.235)+n*U(.011,.028)+x*U(-.12,.12)
+        pts=[q-u-v,q+u-v,q+u+v,q-u+v]
+        pts=[V((max(-.5,min(.5,t.x)),max(-.5,min(.5,t.y)),max(0,min(1,t.z)))) for t in pts]
+        spray(pts,(n+Z*.38+x*U(-.29,.29)).normalized(),mul('75933c',U(.83,1.13)*(.71+.36*q.z)))
+proto('hedge')
+
+# Sabal boots, arching costa and pleated, split blades.
+random.seed(106)
+hub=Z*5.04
+tube('trunk',[Z*z for z in (0,.15,.55,2,4,4.8,5.1)],[.24,.19,.146,.135,.134,.17,.19],'dbd0be',10,uvh=.8)
+for i in range(54):
+    d=direction(i*2.4); w=Z.cross(d); p=Z*(3.96+i*.018)+d*.137
     for sign in (-1,1):
-        tip=p+d*U(.07,.145)+Z*U(.17,.32)+w*sign*.098
-        face('frond',[p-w*.063,p+w*.063,tip+w*.037,tip-w*.037],random.choice(['8d6d47','745435','ac895f','a69373']))
-for i in range(32):
-    t=i/31; d=direction(i*2.4); w=Z.cross(d); a=1.52-2.55*t+U(-.14,.14)
-    axis=d*cos(a)+Z*sin(a); up=axis.cross(w); p=hub+axis*U(.61,.93)
-    old=i>=29
-    tube('frond',[hub,p,p+axis*.39],[.031,.019,.009],'ab9f5e',3)
-    col=random.choice(['718744','527134','799646','617c3d'] if not old else ['927345','b59563'])
-    def fan(j):
-        b=(j/8-1)*1.43
-        v=(axis*cos(b)+w*sin(b))*(1.06-.19*abs(b))
-        return p+axis*(.08*abs(b)),p+v*.62+up*(.09*b*b-.045),p+v-Z*(.105+t*.29)+up*(.18*b*b-.055)
-    for j in range(16):
-        l,m,e=fan(j); r,n,f=fan(j+1)
-        # Midrib folds and independently hanging split tips.
-        c=mul(col,U(.64,1.22))
-        if j%2: m+=up*.047
-        else: n+=up*.047
-        face('frond',[l,r,n,m],c)
-        end=(e+f)/2-Z*U(-.085,.15)
-        tip=end.lerp((m+n)/2,.18)+up*.055
-        face('frond',[m,n,tip],mul(c,1.13))
-        face('frond',[m,tip,end+(e-f)*.33],mul(c,1.03))
-        face('frond',[tip,n,end+(f-e)*.33],mul(c,1.24))
+        tip=p+d*U(.05,.13)+Z*U(.15,.29)+w*sign*.09
+        face('frond',[p-w*.055,p+w*.055,tip+w*.034,tip-w*.034],random.choice(['8d6d47','745435','ac895f','a69373']))
+for i in range(23):
+    t=i/22; old=i>=20
+    d=direction(i*2.4+U(-.19,.19)); w=Z.cross(d)
+    a=1.5-2.39*t+U(-.22,.22)
+    axis=d*cos(a)+Z*sin(a); up=axis.cross(w)
+    p=hub+axis*U(.64,1.16)-Z*(t*.18)
+    tube('frond',[hub,p,p+axis*.37],[.034,.019,.007],'aa9a52',3)
+    col=random.choice(['769647','527536','85a44b','64823a'] if not old else ['927345','b59563'])
+    span=U(1.05,1.44); length=U(.98,1.33)
+    for j in range(17):
+        b=(j/8-1)*span
+        rib=axis*cos(b)+w*sin(b)
+        v=rib*length*(1-.22*abs(b))
+        m=p+v*.57+up*(.13*b*b-.068+.07*(j%2))-Z*.09*t
+        e=p+v+up*(.18*b*b-.09)-Z*(.13+.53*t+U(-.09,.1))
+        if j:
+            c=mul(col,U(.72,1.19))
+            face('frond',[p,m0,m],c)
+            tip=(e+e0)*.5-Z*U(-.06,.11)
+            face('frond',[m0,m,tip],mul(c,1.13))
+            face('frond',[m0,tip,tip.lerp(e0,.68)],c)
+            face('frond',[tip,m,tip.lerp(e,.68)],mul(c,1.17))
+        m0,e0=m,e
 proto('sabal_palm')
 
-square=[(0,0),(1,0),(1,1),(0,1)]
+# Legacy random stream offsets in 32-bit words preserve the other seeded plants.
+random.seed(106)
+for _ in range(3370+9798+6502): random.getrandbits(32)
+
+
 def crown(center,rad,count,boxy=1,flowers=False,tree=False):
     # Clipped superellipsoid with overlapping clusters, shaded into the crown.
     for i in range(count):
@@ -320,21 +476,9 @@ def crown(center,rad,count,boxy=1,flowers=False,tree=False):
         col=random.choice(['52712f','779341','456728','739037','91a94d'] if not tree else ['536e34','4a602b','829245','637c38'])
         if flowers and i%5==0: col=random.choice(['fc5683','e13773','c7286a']); u*=.53; w*=.53
         face('leaf',[p-u-w,p+u-w,p+u+w,p-u+w],mul(col,.89+.33*t),square,(v+Z*.39).normalized())
-for name,r,e in [('hedge',.432,.29),('shrub',.46,.84),('bougainvillea',.626,.7)]:
-    crown(Z*(r*1.1),(r,r,r),416,e,name=='bougainvillea')
-    proto(name)
-tube('bark',[Z*z for z in (0,.4,1.35,2.45,3.4)],[.63,.45,.36,.34,.235],'b3a99c',10)
-for i in range(10):
-    d=direction(i*2.4); w=Z.cross(d)
-    tube('bark',[Z*.74,d*.45+Z*.15,d*U(.78,1.48)],[.21,.165,.018],'978975',5)
-    p=Z*U(1.8,3.1); q=p+d*U(.76,1.33)+Z*U(.71,1.4)
-    r=q+d*U(1.1,2)+w*U(-.8,.8)+Z*U(.31,1.2)
-    tip=r+d*U(.28,1.4)+Z*U(.55,1.37)
-    tube('bark',[p,q,r,tip],[.215,.156,.106,.032],'a89786',7)
-    tube('bark',[q,r+w+Z*.54,r+w*1.34+Z*1.23],[.116,.073,.023],'887864',5)
-    crown(tip+Z*.45,(2.2,1.98,1.27),144,tree=True)
-    if i%2==0: crown(d*1.58+Z*6.96,(2.09,2.27,1.73),118,tree=True)
-proto('oak')
+crown(Z*(.626*1.1),(.626,)*3,416,.7,True)
+proto('bougainvillea')
+for _ in range(32654): random.getrandbits(32)
 
 for name,num,h in [('grass_clump',122,.69),('croton',66,.8),('banana',14,3)]:
     for i in range(num):

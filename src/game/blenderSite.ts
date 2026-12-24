@@ -40,6 +40,11 @@ const loadKit = () => kit ??= loader().loadAsync(assetUrl('data/blender/kit.glb'
       m.vertexColors = true;
       // Windows glow after dark: the texture's own faint curtains and shelves, lit from inside.
       if (/^kit:(glass|shopglass)$/.test(m.name)) { m.emissiveMap = m.map; m.emissive.set(0xffc98a); m.emissiveIntensity = 0; }
+      // Leaf cards carry the crown's own outward normals: a card seen from behind keeps them instead of turning black.
+      if (m.name === 'kit:spray') {
+        m.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/faceDirection\s*=[^;]+;/, 'faceDirection = 1.0;')); };
+        m.customProgramCacheKey = () => 'kit-spray';
+      }
       materials.set(m.name, m);
     }
     mesh.material = materials.get(m.name)!;
@@ -61,7 +66,7 @@ const loadKit = () => kit ??= loader().loadAsync(assetUrl('data/blender/kit.glb'
 }).catch((e) => { kit = null; throw e; });
 
 /** Trunks and posts a car can hit: radius and height. */
-const SOLID: Record<string, [number, number]> = { royal_palm: [0.24, 11], sabal_palm: [0.2, 7], queen_palm: [0.17, 8], coconut_palm: [0.17, 8], oak: [0.28, 9], powerpole: [0.17, 10], flagpole: [0.08, 8] };
+const SOLID: Record<string, [number, number]> = { royal_palm: [0.24, 11], sabal_palm: [0.2, 7], queen_palm: [0.17, 8], coconut_palm: [0.17, 8], oak: [0.28, 9], ficus: [0.28, 10], shade_tree: [0.1, 6], powerpole: [0.17, 10], flagpole: [0.08, 8] };
 
 export class BlenderPlace {
   readonly group = new THREE.Group();
@@ -171,13 +176,15 @@ export async function loadBlenderPlace(city: string, spawn: { x: number; y: numb
 export function clearForBlenderPlace(raw: RawCityData): void {
   const p = getBlenderPlace(raw.id);
   if (!p) return;
+  // The boxes stop at the kerb: a street tree between the two belongs to the site as well.
+  const KERB = 0.8;
   const keep = (a: number[] | undefined, step: number, pad = 0) => {
     const out: number[] = [];
     if (a) for (let i = 0; i + step <= a.length; i += step) if (!p.covers(a[i], a[i + 1], pad)) for (let k = 0; k < step; k++) out.push(a[i + k]);
     return out;
   };
-  if (raw.treeH) raw.treeH = raw.treeH.filter((_, i) => !p.covers(raw.trees[i * 2], raw.trees[i * 2 + 1]));
-  raw.trees = keep(raw.trees, 2);
+  if (raw.treeH) raw.treeH = raw.treeH.filter((_, i) => !p.covers(raw.trees[i * 2], raw.trees[i * 2 + 1], KERB));
+  raw.trees = keep(raw.trees, 2, KERB);
   if (raw.hedges) raw.hedges = keep(raw.hedges, 3);
   if (raw.scrub) raw.scrub = keep(raw.scrub, 3);
   if (raw.drives) raw.drives = keep(raw.drives, 6, 1);
