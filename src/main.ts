@@ -8,12 +8,11 @@ import './style.css';
 import { CITIES, getCityMeta, loadRawCity, loadWeatherForCities, loadWeatherForCity } from './data/cities';
 import { geocodePlace, fetchLiveCityData } from './data/customCity';
 import { applyWeatherSettings, estimateWeather, weatherDrivingNote } from './data/weather';
-import { Game, type CameraMode, type DriveSummary, type GameCallbacks } from './game/engine';
+import type { Game, CameraMode, DriveSummary, GameCallbacks } from './game/engine';
 import { CityWorld } from './game/world';
 import { createPaintPreview, type PaintPreviewController } from './game/paintPreview';
 import { loadSurfaceAssets } from './game/surfaceAssets';
 import { loadAerialGround, releaseAerialGround } from './game/aerialGround';
-import { clearForBlenderPlace, loadBlenderPlace } from './game/blenderSite';
 import { AudioEngine } from './game/audio';
 import { createCustomizer, type CustomizeController } from './ui/customize';
 import { OPTIONS, PAINT_PRESETS, keyLabel, loadSettings, saveSettings, type SkyMode } from './settings';
@@ -541,7 +540,16 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
     if (!opts.live) cityWeather[meta.id] = weather;
     updateLoading('Raising the 3D city and warming the engine…', 86);
     // Without its photographs a surveyed place still drives, on the ordinary painted ground.
-    await Promise.all([loadSurfaceAssets(), meta.ground && loadAerialGround(meta.id, meta.radius).catch((e) => console.warn('Aerial ground unavailable', e)), loadBlenderPlace(meta.id, raw.spawn, settings.drive.quality !== 'low').catch((e) => console.warn('Blender models unavailable', e))]);
+    // Keep the site's static GLTF imports out of the home screen too.
+    const spawn = raw.spawn;
+    const [{ clearForBlenderPlace }, { Game }] = await Promise.all([
+      import('./game/blenderSite').then(async site => {
+        await site.loadBlenderPlace(meta.id, spawn, settings.drive.quality !== 'low').catch(e => console.warn('Blender models unavailable', e));
+        return site;
+      }),
+      import('./game/engine'), loadSurfaceAssets(),
+      meta.ground && loadAerialGround(meta.id, meta.radius).catch(e => console.warn('Aerial ground unavailable', e)),
+    ]);
     if (!meta.ground) releaseAerialGround();
     if (seq !== launchSeq) return;
     clearForBlenderPlace(raw);
@@ -555,7 +563,7 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
     await delay(240);
     if (seq !== launchSeq) return;
     updateLoading('Developing the street scene…', 94);
-    if (!await startDriveSession(meta, raw, world, weather, () => seq === launchSeq)) return;
+    if (!await startDriveSession(Game, meta, raw, world, weather, () => seq === launchSeq)) return;
     hideLoading();
     if (noErrands) pushToast({ eyebrow: 'ERRANDS', title: 'Too few shops here', body: 'The map names too few businesses in this place, so it is postcards today.' });
   } catch (err) {
@@ -572,7 +580,7 @@ async function startCity(meta: CityMeta, opts: { live?: boolean; rawData?: RawCi
   }
 }
 
-async function startDriveSession(meta: CityMeta, raw: RawCityData, world: CityWorld, live: WeatherNow, current: () => boolean): Promise<boolean> {
+async function startDriveSession(Game: typeof import('./game/engine').Game, meta: CityMeta, raw: RawCityData, world: CityWorld, live: WeatherNow, current: () => boolean): Promise<boolean> {
   if (game) { game.destroy(); game = null; }
   window.clearTimeout(hintsTimer);
   if (borrowedSky && meta.id !== currentMeta?.id) { settings.weather.sky = 'live'; borrowedSky = false; }

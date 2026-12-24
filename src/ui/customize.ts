@@ -97,8 +97,10 @@ export function createCustomizer(host: HTMLElement, deps: CustomizeDeps): Custom
         </div>
         <button type="button" class="btn btn-secondary cz-small" data-act="random">Surprise me</button></div>
       <div class="cz-controls">
-      ${group('Garage', choice('car.body', 'Make & model', OPTIONS.body, 'Original 3D interpretations. Selecting a model sets the wheels and engine sound.')
-        + '<p class="cz-name" data-model></p><button type="button" class="btn btn-secondary cz-small" data-act="stock">Restore showroom look</button>')}
+      ${group('Garage', `<div class="cz-models cz-choices" role="group" aria-label="Make and model">
+        ${Object.entries(GARAGE).map(([id, m]) => `<button type="button" data-set="car.body" data-value="${id}" aria-label="${m.name}" aria-describedby="model-${id}">
+          <small>${m.make}</small><strong>${m.model}</strong><span id="model-${id}">${m.trim}<br>${m.character}</span></button>`).join('')}
+      </div><p class="cz-name" data-model aria-live="polite"></p><button type="button" class="btn btn-secondary cz-small" data-act="stock">Restore showroom look</button>`)}
       ${group('Body', choice('car.stance', 'Ride height', OPTIONS.stance)
         + choice('car.wing', 'Spoiler', OPTIONS.wing) + choice('car.rack', 'Roof', OPTIONS.rack))}
       ${group('Paint', `<div class="cz-presets" role="group" aria-label="Paint schemes">${PAINT_PRESETS.map((p, i) =>
@@ -165,7 +167,13 @@ export function createCustomizer(host: HTMLElement, deps: CustomizeDeps): Custom
       preview = createPaintPreview(canvas, s.car, true);
     }
     sync();
+    revealModel();
     if (focused) root.querySelector<HTMLElement>(`#cz-tab-${tab}`)?.focus();
+  }
+
+  function revealModel() {
+    const button = root.querySelector<HTMLElement>('.cz-models .is-active');
+    if (button) button.parentElement!.scrollTop = button.offsetTop - 6;
   }
 
   const outputs: Record<string, (v: number) => string> = {
@@ -204,7 +212,7 @@ export function createCustomizer(host: HTMLElement, deps: CustomizeDeps): Custom
     const text = (sel: string, t: string) => { const el = root.querySelector(sel); if (el) el.textContent = t; };
     text('[data-paint-name]', PAINT_PRESETS[scheme]?.name ?? 'Your own mix');
     const model = GARAGE[s.car.body];
-    text('[data-model]', `${model.character} · ${model.length.toFixed(2)} m long`);
+    text('[data-model]', `${model.name} · ${model.length.toFixed(3)} m long`);
     text('[data-setup-note]', SETUP_NOTES[s.car.setup]);
     const own = root.querySelector<HTMLElement>('[data-custom-only]');
     if (own) own.hidden = !s.weather.custom;
@@ -296,7 +304,12 @@ export function createCustomizer(host: HTMLElement, deps: CustomizeDeps): Custom
     }
     if (d.mute) { deps.setMuted(d.mute === 'off'); sync(); return; }
     if (d.key) { capturing = capturing === d.key ? null : d.key as Action; sync(); return; }
-    if (d.act === 'random') randomise();
+    if (d.act === 'random') {
+      randomise();
+      s.sound.voice = GARAGE[s.car.body].voice;
+      deps.onChange('sound');
+      requestAnimationFrame(revealModel);
+    }
     else if (d.act === 'stock') {
       const model = GARAGE[s.car.body];
       Object.assign(s.car, defaultSettings().car, {

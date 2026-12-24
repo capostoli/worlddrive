@@ -9,10 +9,11 @@ export type SkyMode = 'live' | 'sunrise' | 'day' | 'golden' | 'dusk' | 'night';
 
 /* ------------------------------------ Car ------------------------------------ */
 
-export type BodyStyle = 'crossover' | 'hatch' | 'saloon' | 'suv' | 'pickup' | 'van';
+export type GeneratedBody = 'crossover' | 'hatch' | 'saloon' | 'suv' | 'pickup' | 'van';
+export type BodyStyle = GeneratedBody | 'f150' | 'modely' | 'rav4' | 'civic' | 'silverado' | 'wrangler' | 'corvette' | 'rogue';
 export type PaintFinish = 'gloss' | 'metallic' | 'pearl' | 'satin' | 'matte' | 'chrome';
 export type StripeStyle = 'none' | 'twin' | 'single' | 'offset' | 'rocker';
-export type RimStyle = 'twin' | 'five' | 'multi' | 'aero' | 'steel';
+export type RimStyle = 'factory' | 'twin' | 'five' | 'multi' | 'aero' | 'steel';
 export type WingStyle = 'none' | 'lip' | 'gt';
 export type RackStyle = 'none' | 'rack' | 'box' | 'lights';
 export type Stance = 'low' | 'standard' | 'raised';
@@ -124,7 +125,7 @@ export const OPTIONS = {
   body: Object.fromEntries(Object.entries(GARAGE).map(([key, car]) => [key, car.name])) as Record<BodyStyle, string>,
   finish: { gloss: 'Solid', metallic: 'Metallic', pearl: 'Pearl', satin: 'Satin', matte: 'Matte', chrome: 'Chrome' },
   stripes: { none: 'None', twin: 'Twin', single: 'Centre', offset: 'Offset', rocker: 'Side' },
-  rims: { twin: 'Twin-spoke', five: 'Five-spoke', multi: 'Multi-spoke', aero: 'Aero disc', steel: 'Steel' },
+  rims: { factory: 'Original', twin: 'Twin-spoke', five: 'Five-spoke', multi: 'Multi-spoke', aero: 'Aero disc', steel: 'Steel' },
   glass: { privacy: 'Black', smoke: 'Smoke', bronze: 'Bronze', blue: 'Blue', green: 'Green' },
   lamps: { warm: 'Warm', white: 'White', ice: 'Ice blue', yellow: 'Yellow' },
   wing: { none: 'Standard', lip: 'Lip', gt: 'GT wing' },

@@ -1,3 +1,4 @@
+import { onCarReady } from './carGlb';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { applyCarLook, buildCarModel, carShapeKey, disposeCarModel, type BuiltCar } from './carModel';
@@ -62,7 +63,9 @@ export function createPaintPreview(canvas: HTMLCanvasElement, initial: CarSettin
     camera.position.set(5.1 * k, 2.05 * k, 5.85 * k);
     camera.lookAt(0, 0.68 + car.height * 0.06, 0);
   };
+  let current = initial;
   const update = (s: CarSettings) => {
+    current = s;
     const key = carShapeKey(s);
     if (key !== shape) {
       if (shape) disposeCarModel(car);
@@ -79,6 +82,7 @@ export function createPaintPreview(canvas: HTMLCanvasElement, initial: CarSettin
     }
   };
   update(initial);
+  const unsubscribe = onCarReady(id => { if (current.body === id) update(current); });
 
   let fixed = false;
   let spin = 0, spinV = 0, grabbed = false, lastX = 0, idle = 0;
@@ -136,6 +140,7 @@ export function createPaintPreview(canvas: HTMLCanvasElement, initial: CarSettin
     },
     dispose() {
       disposed = true;
+      unsubscribe();
       cancelAnimationFrame(raf);
       disposeCarModel(car);
       scene.environment?.dispose();

@@ -1,3 +1,4 @@
+import { parkingMix, usModel } from './usTraffic';
 import { Solids } from './solids';
 import { PointGrid } from './pointGrid';
 import type { RawArea, RawBuilding, RawCityData, RawLandmark, RawLook, RawRoad } from '../types';
@@ -427,7 +428,8 @@ export class CityWorld {
       }
       return false;
     };
-    if (raw.bays) this.parkInBays(raw.bays, rnd);
+    const pick = parkingMix(raw.id);
+    if (raw.bays) this.parkInBays(raw.bays, rnd, pick);
     for (const r of this.roads) {
       // Nobody parks on a Lee County highway or its bridges, or where the survey found no pavement.
       if (raw.ground && (r.cls <= 3 || !r.kerbs)) continue;
@@ -457,7 +459,8 @@ export class CityWorld {
             const lat = side * (r.width / 2 - 1.04);
             const cx = x1 + ux * along + nx * lat;
             const cz = z1 + uz * along + nz * lat;
-            next += 5.9 + rnd() * 1.6;
+            let gap = 5.9 + rnd() * 1.6;
+            next += gap;
             if (Math.hypot(cx, cz) > this.contentRadius - 3) continue;
             if (rnd() > dens) { next += 5 + rnd() * 9; continue; } // an empty stretch of kerb
             if (nearJunction(cx, cz, 8.5)) continue;
@@ -484,16 +487,14 @@ export class CityWorld {
                 if (!arr) continue;
                 for (const pi of arr) {
                   const p = this.parkedCars[pi];
-                  if (Math.hypot(p.x - cx, p.y - cz) < 5.4) { tooClose = true; break; }
+                  gap = Math.min(gap, Math.hypot(p.x - cx, p.y - cz));
+                  if (gap < 5.4) { tooClose = true; break; }
                 }
               }
             }
             if (tooClose) continue;
-            const variantRoll = rnd();
-            const variant = variantRoll < 0.27 ? 1 : variantRoll < 0.55 ? 0 : variantRoll < 0.86 ? 2 : 3;
             const car: ParkedCar = {
-              x: cx, y: cz, heading: Math.atan2(hz, hx), variant,
-              colorIdx: Math.floor(rnd() * 10), scale: 0.92 + rnd() * 0.1,
+              x: cx, y: cz, heading: Math.atan2(hz, hx), ...pick(rnd(), false, rnd(), rnd(), gap),
             };
             const pi = this.parkedCars.length;
             this.parkedCars.push(car);
@@ -516,7 +517,7 @@ export class CityWorld {
   }
 
   /** Fill a share of the marked parking bays. Drivers mostly pull in nose first. */
-  private parkInBays(bays: number[], rnd: () => number) {
+  private parkInBays(bays: number[], rnd: () => number, pick: ReturnType<typeof parkingMix>) {
     const PCELL = 14;
     for (let i = 0; i + 2 < bays.length; i += 3) {
       // Whole rows fill up near the shops and thin out towards the edges.
@@ -524,7 +525,7 @@ export class CityWorld {
       if (rnd() > busy) continue;
       const x = bays[i], y = bays[i + 1], heading = bays[i + 2] * Math.PI / 180 + (rnd() < 0.86 ? 0 : Math.PI) + (rnd() - 0.5) * 0.05, roll = rnd();
       const pi = this.parkedCars.length;
-      this.parkedCars.push({ x: x + (rnd() - 0.5) * 0.3, y: y + (rnd() - 0.5) * 0.3, heading, variant: roll < 0.08 ? 0 : roll < 0.36 ? 1 : roll < 0.92 ? 2 : 3, colorIdx: Math.floor(rnd() * 10), scale: 0.94 + rnd() * 0.1 });
+      this.parkedCars.push({ x: x + (rnd() - 0.5) * 0.3, y: y + (rnd() - 0.5) * 0.3, heading, ...pick(roll, true, rnd(), rnd()) });
       for (let gx = Math.floor((x - 2.5) / PCELL); gx <= Math.floor((x + 2.5) / PCELL); gx++) for (let gy = Math.floor((y - 2.5) / PCELL); gy <= Math.floor((y + 2.5) / PCELL); gy++) {
         const k = ckey(gx, gy), arr = this.parkedGrid.get(k);
         if (arr) arr.push(pi); else this.parkedGrid.set(k, [pi]);
@@ -561,7 +562,8 @@ export class CityWorld {
             const p = this.parkedCars[pi];
             const pf = Math.cos(p.heading), ps = Math.sin(p.heading);
             const prx = -ps, pry = pf;
-            const hl = 2.02 * p.scale, hw = 0.9 * p.scale;
+            const model = p.variant >= 8 ? usModel(p.variant) : undefined;
+            const hl = (model ? model.length / 2 : 2.02) * p.scale, hw = (model ? model.width / 2 : .9) * p.scale;
             const distSq = (p.x - x) ** 2 + (p.y - y) ** 2;
             if (distSq > (hl + 3.4) ** 2) continue;
             let hitThis = false;

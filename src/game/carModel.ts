@@ -1,4 +1,5 @@
-import { GARAGE } from './garage';
+import { ready, loadCar, dressCar } from './carGlb';
+import { GARAGE, US_CARS } from './garage';
 import * as THREE from 'three';
 import {
   buildPlayerGeo, buildVariantGeo, mergeBuckets,
@@ -30,6 +31,14 @@ export const LAMPS: Record<LampColor, { lens: string; glow: string; beam: string
 
 /** Collision half-length and bonnet-camera position (ahead of centre, height) of each body, in metres. */
 export const BODY_SPECS: Record<BodyStyle, { half: number; eyeX: number; eyeY: number }> = {
+  f150: { half: GARAGE.f150.length / 2, eyeX: 1.14, eyeY: 2.12 },
+  modely: { half: GARAGE.modely.length / 2, eyeX: 0.65, eyeY: 1.78 },
+  rav4: { half: GARAGE.rav4.length / 2, eyeX: 0.62, eyeY: 1.86 },
+  civic: { half: GARAGE.civic.length / 2, eyeX: 0.57, eyeY: 1.58 },
+  silverado: { half: GARAGE.silverado.length / 2, eyeX: 1.15, eyeY: 2.09 },
+  wrangler: { half: GARAGE.wrangler.length / 2, eyeX: 0.63, eyeY: 2.03 },
+  corvette: { half: GARAGE.corvette.length / 2, eyeX: 0.42, eyeY: 1.39 },
+  rogue: { half: GARAGE.rogue.length / 2, eyeX: 0.63, eyeY: 1.85 },
   crossover: { half: GARAGE.crossover.length / 2, eyeX: 0.5, eyeY: 1.74 },
   hatch: { half: GARAGE.hatch.length / 2, eyeX: 0.46, eyeY: 1.7 },
   saloon: { half: GARAGE.saloon.length / 2, eyeX: 0.59, eyeY: 1.68 },
@@ -53,6 +62,8 @@ export interface BuiltCar {
   shell: THREE.Group;
   wheels: CarWheel[];
   tailMat: THREE.MeshStandardMaterial;
+  fromGlb: boolean;
+  amberMat: THREE.MeshStandardMaterial;
   headMat: THREE.MeshStandardMaterial;
   headLight: THREE.SpotLight | null;
   bodyMat: THREE.MeshPhysicalMaterial;
@@ -69,13 +80,34 @@ export interface BuiltCar {
   length: number;
   height: number;
   /** @internal instanced wheel meshes driven by animateCarModel. */
-  wheelInst?: { tire: THREE.InstancedMesh; rim: THREE.InstancedMesh; caliper: THREE.InstancedMesh; radius: number };
+  wheelInst?: { tire: THREE.InstancedMesh; rim: THREE.InstancedMesh; caliper: THREE.InstancedMesh; factory: boolean; radius: number };
 }
 
-function makePlateTexture(text: string, accent: string, florida = false): THREE.CanvasTexture {
+function makePlateTexture(text: string, accent: string, florida = false, us = false): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 384; c.height = 128;
+  c.width = 384; c.height = us ? 192 : 128;
   const g = c.getContext('2d')!;
+  if (us) {
+    g.fillStyle = florida ? '#fbfaf4' : '#f6f2e6';
+    g.fillRect(0, 0, 384, 192);
+    g.strokeStyle = florida ? '#c9ccc6' : accent;
+    g.lineWidth = 7; g.strokeRect(6, 6, 372, 180);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = florida ? '#1f6b3a' : '#17201d';
+    g.font = '700 24px "Space Grotesk", system-ui, sans-serif';
+    g.fillText(florida ? 'MYFLORIDA' : 'WORLD DRIVE', 192, 31);
+    g.fillText(florida ? 'SUNSHINE STATE' : 'USA', 192, 162);
+    g.font = '800 82px "Space Grotesk", system-ui, sans-serif';
+    if (florida) {
+      const flat = text.replace(/\s+/g, ''), half = Math.ceil(flat.length / 2);
+      g.fillText(flat.slice(0, half), 89, 99, 134); g.fillText(flat.slice(half), 295, 99, 134);
+      g.fillStyle = '#3d8a45'; g.beginPath(); g.ellipse(198, 72, 22, 8, -.35, 0, 7); g.fill();
+      for (const x of [180, 204]) { g.fillStyle = '#f08a24'; g.beginPath(); g.arc(x, 99, 17, 0, 7); g.fill(); }
+    } else g.fillText(text, 192, 99, 340);
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+    return map;
+  }
   g.fillStyle = '#f6f2e6';
   g.fillRect(0, 0, 384, 128);
   const grad = g.createLinearGradient(0, 0, 0, 128);
@@ -114,9 +146,9 @@ function makePlateTexture(text: string, accent: string, florida = false): THREE.
 
 /** Bake soft underbody occlusion and four tighter contact patches into one
  * plane per vehicle style. Axles stay aligned even on long buses and vans. */
-export function vehicleContact(geo: { length: number; wheel: { xf: number; xr: number; z: number; w: number } }) {
+export function vehicleContact(geo: { length: number; wheel: { xf: number; xr: number; z: number; zr?: number; w: number } }) {
   const wheel = geo.wheel;
-  const length = geo.length + 1.2, width = 2 * wheel.z + wheel.w + 1.2;
+  const length = geo.length + 1.2, width = 2 * Math.max(wheel.z, wheel.zr ?? 0) + wheel.w + 1.2;
   const c = document.createElement('canvas');
   c.width = 128; c.height = 64;
   const g = c.getContext('2d')!;
@@ -126,7 +158,8 @@ export function vehicleContact(geo: { length: number; wheel: { xf: number; xr: n
     for (let i = 0; i < c.width; i++) {
       const x = ((i + .5) / c.width - .5) * length;
       const ax = Math.min(Math.abs(x - wheel.xf), Math.abs(x - wheel.xr));
-      const tyre = Math.exp(-((ax / .29) ** 2 + ((z - wheel.z) / wheel.w) ** 2));
+      const track = x < (wheel.xf + wheel.xr) / 2 ? wheel.zr ?? wheel.z : wheel.z;
+      const tyre = Math.exp(-((ax / .29) ** 2 + ((z - track) / wheel.w) ** 2));
       const dx = Math.max(0, Math.abs(x) - geo.length / 2 + .55);
       const dz = Math.max(0, z - wheel.z + .22);
       const body = .66 * Math.exp(-((dx / .64) ** 2 + (dz / .49) ** 2));
@@ -174,7 +207,7 @@ const _wy = new THREE.Matrix4().makeRotationY(Math.PI);
 function placeWheels(car: BuiltCar): void {
   const inst = car.wheelInst;
   if (!inst) return;
-  const calAngle = 0.42;
+  const calAngle = inst.factory ? 0 : .42;
   for (let i = 0; i < 4; i++) {
     const w = car.wheels[i];
     const left = i % 2 === 1;
@@ -216,7 +249,7 @@ function makeGlowTexture(): THREE.CanvasTexture {
 
 /** The parts of the configuration that change geometry. Anything else is applied to the existing model. */
 export function carShapeKey(s: CarSettings): string {
-  return [s.body, s.stripes, s.rims, s.wing, s.rack].join('|');
+  return [s.body, !!ready(s.body), s.stripes, s.rims, s.wing, s.rack].join('|');
 }
 
 /** Apply colours, finish, plate, lamps and stance to a built car. Cheap enough to call on every slider step. */
@@ -248,7 +281,7 @@ export function applyCarLook(car: BuiltCar, s: CarSettings, florida = car.florid
   if (plateKey !== car.plateKey) {
     car.plateKey = plateKey;
     car.plateMat.map?.dispose();
-    car.plateMat.map = makePlateTexture(s.plate, s.paint, florida);
+    car.plateMat.map = makePlateTexture(s.plate, s.paint, florida, car.fromGlb);
   }
 }
 
@@ -282,7 +315,9 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
   const shell = new THREE.Group();
   chassis.add(shell);
 
-  const geo: VehicleGeo = buildPlayerGeo(settings);
+  const asset = ready(settings.body);
+  if (!asset && GARAGE[settings.body].glb) void loadCar(settings.body);
+  const geo: VehicleGeo = asset ? dressCar(asset, settings) : buildPlayerGeo(settings);
   const g = geo.g;
   if (!flakeTex) flakeTex = makeFlakeTexture();
 
@@ -293,6 +328,8 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
   const roofMat = new THREE.MeshPhysicalMaterial({
     envMapIntensity: 1.0,
   });
+  // Short screen-space rays hit the road in hard-edged patches on large curved panels; sky reflections suffice there.
+  bodyMat.userData.skyOnly = roofMat.userData.skyOnly = !!asset;
   const glassMat = new THREE.MeshPhysicalMaterial({
     // Privacy glass: opaque and depth-writing, so screen-space reflections never march through the cabin behind it.
     color: '#0a0f13', metalness: 0.0, roughness: 0.035, clearcoat: 1.0, clearcoatRoughness: 0.02,
@@ -326,6 +363,8 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
   add(mergeBuckets(g, ['trim', 'lens']).build({ color: true }), trimMat);
   add(mergeBuckets(g, ['dark', 'interior']).build({ color: true }), darkMat);
   add(mergeBuckets(g, ['head', 'sign']).build(), headMat, false, false);
+  const amberMat = new THREE.MeshStandardMaterial({ color: '#db721a', emissive: '#ff760d', emissiveIntensity: .08 });
+  if (g.amber.tris) add(g.amber.build(), amberMat, false, false);
   add(g.tail.build(), tailMat, false, false);
   if (g.stripe.p.length) add(g.stripe.build(), stripeMat, false, false, 1);
   add(g.glass.build(), glassMat, true, false, 3);
@@ -369,12 +408,12 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
   }
 
   /* ------------------------------- Plates ------------------------------- */
-  const plateMat = new THREE.MeshBasicMaterial({ map: makePlateTexture(settings.plate, settings.paint), toneMapped: false });
+  const plateMat = new THREE.MeshBasicMaterial({ map: makePlateTexture(settings.plate, settings.paint, false, !!asset), toneMapped: false });
   {
     const pos: number[] = [], uv: number[] = [], idx: number[] = [], nor: number[] = [];
     for (const pl of geo.plates) {
       const a = Math.PI / 2 - pl.ry, c = Math.cos(a), s = Math.sin(a);
-      const hw = 0.25, hh = 0.083, base = pos.length / 3;
+      const hw = asset ? .1525 : .25, hh = asset ? .076 : .083, base = pos.length / 3;
       for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         pos.push(pl.x + u * hw * c, pl.y + v * hh, pl.z - u * hw * s);
         nor.push(s, 0, c);
@@ -397,6 +436,7 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
     tire: new THREE.InstancedMesh(g.tire.build(), tireMat, 4),
     rim: new THREE.InstancedMesh(g.rim.build({ color: true }), rimMat, 4),
     caliper: new THREE.InstancedMesh(g.caliper.build({ color: true }), caliperMat, 4),
+    factory: asset?.g.rim === g.rim,
     radius: geo.wheel.r,
   };
   for (const m of [wheelInst.tire, wheelInst.rim, wheelInst.caliper]) {
@@ -408,7 +448,7 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
   wheelInst.tire.receiveShadow = true;
   const wheels: CarWheel[] = [];
   const w = geo.wheel;
-  for (const [wx, wz] of [[w.xf, w.z], [w.xf, -w.z], [w.xr, w.z], [w.xr, -w.z]]) {
+  for (const [wx, wz] of [[w.xf, w.z], [w.xf, -w.z], [w.xr, w.zr ?? w.z], [w.xr, -(w.zr ?? w.z)]]) {
     const pivot = new THREE.Group();
     pivot.position.set(wx, w.r, wz);
     const spin = new THREE.Group();
@@ -450,7 +490,7 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
   }
 
   const car: BuiltCar = {
-    root, chassis, shell, wheels, tailMat, headMat, headLight, bodyMat, stripeMat, roofMat, glassMat, rimMat, caliperMat, plateMat,
+    root, chassis, shell, wheels, fromGlb: !!asset, amberMat, tailMat, headMat, headLight, bodyMat, stripeMat, roofMat, glassMat, rimMat, caliperMat, plateMat,
     plateKey: `${settings.plate}|${settings.paint}`, floridaPlate: false, shadow, glow, length: geo.length, height: geo.height, wheelInst,
   };
   applyCarLook(car, settings);
@@ -458,13 +498,8 @@ export function buildCarModel(settings: CarSettings, opts: { headlights?: boolea
   return car;
 }
 
-/* ------------------------------------------------------------------ *
- *  Ambient traffic vehicles: eight recognisable silhouettes built      *
- *  with the same parametric generator as the hero car.                 *
- * ------------------------------------------------------------------ */
-
 export interface TrafficVariantGeo {
-  wheel: { xf: number; xr: number; r: number; z: number; w: number };
+  wheel: { xf: number; xr: number; r: number; z: number; zr?: number; w: number };
   body: THREE.BufferGeometry;
   glass: THREE.BufferGeometry;
   dark: THREE.BufferGeometry;
@@ -476,28 +511,23 @@ export interface TrafficVariantGeo {
   height: number;
 }
 
-const variantCache = new Map<number, TrafficVariantGeo>();
-
 export function buildTrafficVariant(kind: number): TrafficVariantGeo {
   const k = ((Math.round(kind) % TRAFFIC_VARIANT_COUNT) + TRAFFIC_VARIANT_COUNT) % TRAFFIC_VARIANT_COUNT;
-  const hit = variantCache.get(k);
-  if (hit) return hit;
-  const v = buildVariantGeo(k);
+  const asset = k >= 8 ? ready(US_CARS[k - 8] + '-lod') : undefined;
+  const v = asset ?? buildVariantGeo(k);
   const g = v.g;
-  const out: TrafficVariantGeo = {
+  return {
     wheel: v.wheel,
-    body: mergeBuckets(g, ['body', 'roof']).build({ index: false }),
-    glass: g.glass.build({ index: false }),
-    dark: mergeBuckets(g, ['trim', 'dark', 'lens', 'interior', 'caliper']).build({ index: false }),
-    wheels: g.tire.build({ index: false }),
-    rims: g.rim.build({ index: false }),
-    head: mergeBuckets(g, ['head', 'sign']).build({ index: false }),
-    tail: g.tail.build({ index: false }),
+    body: mergeBuckets(g, ['body', 'roof']).build({ index: !!asset }),
+    glass: g.glass.build({ index: !!asset }),
+    dark: mergeBuckets(g, ['trim', 'dark', 'lens', 'interior', 'caliper']).build({ index: !!asset, color: !!asset }),
+    wheels: g.tire.build({ index: !!asset }),
+    rims: g.rim.build({ index: !!asset, color: !!asset }),
+    head: mergeBuckets(g, ['head', 'sign']).build({ index: !!asset }),
+    tail: g.tail.build({ index: !!asset }),
     length: v.length,
     height: v.height,
   };
-  variantCache.set(k, out);
-  return out;
 }
 
 /** Update the car's animated pose from game physics. Used by the main renderer. */
@@ -534,5 +564,4 @@ export function animateCarModel(
 
   const braking = s.brake > 0.08 || (s.handbrake && Math.abs(s.vf) > 1);
   car.tailMat.emissiveIntensity = braking ? 4.8 : 1.7;
-  car.headMat.emissiveIntensity = s.time > 0 ? 1.8 : 1.0;
 }

@@ -1,4 +1,4 @@
-import { styleId } from './cityStyle';
+import { factoryColor, trafficStyle, US_MIX } from './usTraffic';
 import type { CityMeta } from '../types';
 import type { CityWorld } from './world';
 import { PointGrid } from './pointGrid';
@@ -112,6 +112,8 @@ export const TRAFFIC_COLORS = [
   '#4c3044', // plum
   '#4f7fae', // sky blue
   '#c4622d', // burnt orange
+  '#f2f3f3', '#111316', '#b6bbc0', '#51565c', '#b01c22', '#19477b', // 12-17
+  '#7d8a84', '#8d9296', '#5b6349', '#ec4828', '#c8102e', '#ffca16', '#0089cd', '#f0efeb', // 18-25
 ];
 
 /** Weighted everyday car colours (indexes into TRAFFIC_COLORS): mostly white, black and grey. */
@@ -220,9 +222,9 @@ export class TrafficSystem {
   constructor(world: CityWorld, meta: CityMeta, count = TRAFFIC_COUNT, variantCount = TRAFFIC_VARIANT_COUNT) {
     this.world = world;
     this.leftHanded = LEFT_DRIVING.has((meta.countryCode || '').toUpperCase());
-    this.cityId = styleId(world.raw.id) || 'generic';
+    this.cityId = trafficStyle(world.raw.id) || 'generic';
     this.variantCount = Math.max(1, variantCount);
-    this.mix = CITY_MIX[this.cityId] || DEFAULT_MIX;
+    this.mix = [...(CITY_MIX[this.cityId] || DEFAULT_MIX), ...(US_MIX[this.cityId] ?? [])].slice(0, this.variantCount);
     const nodeCount = world.nodeX.length;
     this.nodeEdges = Array.from({ length: nodeCount }, () => []);
     // Streets with room for one lane carry traffic one way; along the mission route, make that the player's way.
@@ -281,7 +283,7 @@ export class TrafficSystem {
     const car: TrafficCar = {
       edge: 0, dir: 1, nextEdge: 0, nextDir: 1, s: 0, speed: 0,
       x: px, y: py, heading: 0, vx: 0, vy: 0,
-      colorIdx: this.pickColor(variant), variant, scale: 0.94 + Math.random() * 0.12,
+      colorIdx: this.pickColor(variant), variant, scale: variant >= 8 ? .99 + Math.random() * .02 : 0.94 + Math.random() * 0.12,
       len: TRAFFIC_VARIANT_INFO[variant]?.length ?? 4.1, wid: TRAFFIC_VARIANT_INFO[variant]?.width ?? 1.84,
       braking: false, stun: 0, nearMissCooldown: 0, hitCooldown: 0,
       zest: 0.86 + Math.random() * 0.28, blocked: 0, dodge: 0, dodgeTo: 0,
@@ -295,6 +297,7 @@ export class TrafficSystem {
 
   /** Livery for a body style: taxis and buses wear their city's colours, vans/trucks are mostly white. */
   private pickColor(variant: number): number {
+    if (variant >= 8) return factoryColor(variant, Math.random());
     if (this.variantCount >= 8) {
       if (variant === 4) { const c = TAXI_COLORS[this.cityId] || [1]; return c[Math.floor(Math.random() * c.length)]; }
       if (variant === 5) { const c = BUS_COLORS[this.cityId] || [0]; return c[Math.floor(Math.random() * c.length)]; }

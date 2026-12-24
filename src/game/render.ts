@@ -1,3 +1,5 @@
+import { loadCar, ready } from './carGlb';
+import { US_CARS } from './garage';
 import { TRAFFIC_VARIANT_INFO } from './carModel';
 import { ShotPlanner, type Shot } from './postcardShot';
 import { SHOT_TIME } from './engine';
@@ -934,6 +936,14 @@ function makeGlowTexture(): THREE.CanvasTexture {
 
 // Traffic tires and rims are baked into two meshes per body style. Rotate
 // around each axle in local space, sharing one phase attribute per car.
+function attachAxles(geometry: THREE.BufferGeometry, wheel: { xf: number; xr: number; r: number }, phase: THREE.InstancedBufferAttribute) {
+  const pos = geometry.getAttribute('position');
+  const axle = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+  for (let i = 0; i < pos.count; ++i) axle.setXY(i, pos.getX(i) > 0 ? wheel.xf : wheel.xr, wheel.r);
+  geometry.setAttribute('axle', axle);
+  geometry.setAttribute('phase', phase);
+}
+
 function rollingMaterial(mat: THREE.MeshStandardMaterial): void {
   mat.onBeforeCompile = shader => {
     shader.vertexShader = 'attribute vec2 axle; attribute float phase;\n' + shader.vertexShader
@@ -1421,7 +1431,7 @@ export class Renderer {
           const tag = (m: THREE.Material, hero: boolean) => {
             if (tagged.has(m) || m.transparent) return;
             tagged.add(m);
-            tagSurface(m, m instanceof THREE.MeshPhysicalMaterial ? 'roughness < .05 ? 0. : mix(.33,.16,smoothstep(.08,.3,roughness))' : '0.', hero);
+            tagSurface(m, m instanceof THREE.MeshPhysicalMaterial && !m.userData.skyOnly ? 'roughness < .05 ? 0. : mix(.33,.16,smoothstep(.08,.3,roughness))' : '0.', hero);
           };
           this.tagForReflections = tag;
           this.playerCar.root.traverse(o => {
@@ -1481,9 +1491,38 @@ export class Renderer {
 
   /* ================================================================ Setup helpers ================================================================ */
 
+  private lodQueue: TrafficGroup[] = [];
+  private lodStarted = false;
+  private async loadTraffic(): Promise<void> {
+    while (this.lodQueue.length) {
+      const group = this.lodQueue.shift()!;
+      const asset = await loadCar(US_CARS[group.variant - 8], true);
+      if (!asset || !this.trafficGroups.includes(group)) continue;
+      const geo = buildTrafficVariant(group.variant);
+      const contact = vehicleContact(geo);
+      const old = group.shadow.material as THREE.MeshBasicMaterial;
+      old.map?.dispose(); old.dispose();
+      group.shadow.material = contact.material;
+      group.shadow.geometry.dispose();
+      group.shadow.geometry = contact.geometry;
+      group.radius = geo.wheel.r; group.nose = geo.length / 2;
+      for (const k of ['body', 'glass', 'dark', 'wheels', 'rims', 'head', 'tail'] as const) {
+        const mesh = group[k];
+        mesh.geometry.dispose();
+        mesh.geometry = geo[k];
+        if (k === 'wheels' || k === 'rims') attachAxles(mesh.geometry, geo.wheel, group.phase);
+      }
+      group.dark.material = this.lodDark;
+      group.rims.material = this.lodRim;
+    }
+  }
+
+  private readonly lodDark = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .68, metalness: .2, side: THREE.DoubleSide });
+  private readonly lodRim = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .3, metalness: .88 });
+
   private initTraffic(): { groups: TrafficGroup[]; headMat: THREE.MeshBasicMaterial | null } {
     const cars = this.game.traffic.cars;
-    if (!cars.length) return { groups: [], headMat: null };
+    if (!cars.length && !this.game.world.parkedCars.length) return { groups: [], headMat: null };
     const bodyMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.32, metalness: 0.46, clearcoat: 0.88, clearcoatRoughness: 0.09, envMapIntensity: 1.15 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: '#0b1118', roughness: 0.06, metalness: 0.8, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.55 });
     const darkMat = new THREE.MeshStandardMaterial({ color: '#181b1f', roughness: 0.68, metalness: 0.2, side: THREE.DoubleSide });
@@ -1493,6 +1532,7 @@ export class Renderer {
     const tailMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
     rollingMaterial(tireMat);
     rollingMaterial(rimMat);
+    rollingMaterial(this.lodRim);
     this.beams = makeTrafficBeams(cars.length);
     this.scene.add(this.beams);
 
@@ -1511,22 +1551,17 @@ export class Renderer {
       const idxs = byVariant[v];
       const parked = parkedByVariant[v];
       if (!idxs.length && !parked.length) continue;
+      const loaded = v >= 8 && ready(US_CARS[v - 8] + '-lod');
       const geo = buildTrafficVariant(v);
       const cap = idxs.length + PARKED_CAP;
       const body = new THREE.InstancedMesh(geo.body, bodyMat, cap);
       const glass = new THREE.InstancedMesh(geo.glass, glassMat, cap);
-      const dark = new THREE.InstancedMesh(geo.dark, darkMat, cap);
+      const dark = new THREE.InstancedMesh(geo.dark, loaded ? this.lodDark : darkMat, cap);
       const phase = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage);
-      const rolling = (source: THREE.BufferGeometry, mat: THREE.Material) => {
-        const geometry = source.clone(), pos = geometry.getAttribute('position');
-        const axle = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
-        for (let i = 0; i < pos.count; ++i) axle.setXY(i, pos.getX(i) > 0 ? geo.wheel.xf : geo.wheel.xr, geo.wheel.r);
-        geometry.setAttribute('axle', axle);
-        geometry.setAttribute('phase', phase);
-        return new THREE.InstancedMesh(geometry, mat, cap);
-      };
-      const wheels = rolling(geo.wheels, tireMat);
-      const rims = rolling(geo.rims, rimMat);
+      attachAxles(geo.wheels, geo.wheel, phase);
+      attachAxles(geo.rims, geo.wheel, phase);
+      const wheels = new THREE.InstancedMesh(geo.wheels, tireMat, cap);
+      const rims = new THREE.InstancedMesh(geo.rims, loaded ? this.lodRim : rimMat, cap);
       const head = new THREE.InstancedMesh(geo.head, headMat, cap);
       const tail = new THREE.InstancedMesh(geo.tail, tailMat, cap);
       const contact = vehicleContact(geo);
@@ -1535,7 +1570,7 @@ export class Renderer {
       for (const m of [body, glass, dark, wheels, rims]) m.receiveShadow = true;
       for (const m of [body, glass, dark, wheels, rims, head, tail, shadow]) {
         m.frustumCulled = false;
-        m.count = idxs.length;
+        m.count = idxs.length; m.visible = m.count > 0;
         m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(m);
       }
@@ -1543,6 +1578,7 @@ export class Renderer {
       body.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
       tail.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
       groups.push({ variant: v, carIdx: idxs, parked, phase, angles: new Float32Array(idxs.length), radius: geo.wheel.r, nose: geo.length / 2, parkedCap: PARKED_CAP, body, glass, dark, wheels, rims, head, tail, shadow });
+      if (v >= 8 && !loaded) this.lodQueue.push(groups[groups.length - 1]);
     }
     return { groups, headMat };
   }
@@ -1743,6 +1779,7 @@ export class Renderer {
       l.visible = l.intensity > 1;
       l.color.set(LAMPS[this.game.settings.car.lamps].beam);
     }
+    this.playerCar.amberMat.emissiveIntensity = this.isNight ? .85 : .08;
     this.playerCar.headMat.emissiveIntensity = this.isNight ? 2.8 : 0.42;
     this.playerCar.glow.material.opacity = this.isNight ? 0.85 : 0.4;
 
@@ -2376,6 +2413,8 @@ export class Renderer {
       const total = moving + pCount;
       for (const m of [g.body, g.glass, g.dark, g.wheels, g.rims, g.head, g.tail, g.shadow]) {
         m.count = total;
+        m.visible = total > 0;
+        if (!total) continue;
         m.instanceMatrix.needsUpdate = true;
       }
       if (g.body.instanceColor) g.body.instanceColor.needsUpdate = true;
@@ -2448,6 +2487,10 @@ export class Renderer {
     this.city.streamGround(this.renderer, this.camera.position.x, this.camera.position.z);
     this.city.updateTreeVisibility(this.cameraFrustum, this.camera.position.x, this.camera.position.z);
     this.syncTraffic(adt);
+    if (!setupOnly && !this.lodStarted) {
+      this.lodStarted = true;
+      requestAnimationFrame(() => { void this.loadTraffic(); void this.loadTraffic(); });
+    }
     this.updateRoute();
     this.updateBeacon(adt);
     this.updateSkids();
@@ -2521,9 +2564,9 @@ export class Renderer {
   private syncPlayerCar(): void {
     const s = this.game.settings.car;
     const look = JSON.stringify(s);
-    if (look === this.carLook) return;
-    this.carLook = look;
+    if (look === this.carLook && this.playerCar.fromGlb === !!ready(s.body)) return;
     const shape = carShapeKey(s);
+    this.carLook = look;
     if (shape === this.carShape) {
       applyCarLook(this.playerCar, s);
     } else {
@@ -2553,7 +2596,7 @@ export class Renderer {
     model.glow.visible = game.settings.car.glow !== '' && game.splashT <= 0;
     if (!this.isNight) {
       const braking = game.brakeVisual > 0.08 || (game.driftActive && Math.abs(car.vf) > 1);
-      model.tailMat.emissiveIntensity = braking ? 2.4 : 0.55;
+      model.tailMat.emissiveIntensity = braking ? 2.4 : model.fromGlb ? 0.12 : 0.55;
     }
 
     if (game.splashT > 0) {
@@ -3043,6 +3086,8 @@ export class Renderer {
   /* ================================================================ Teardown ================================================================ */
 
   destroy(): void {
+    this.lodQueue.length = this.trafficGroups.length = 0;
+    disposeCarModel(this.playerCar);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -3053,6 +3098,7 @@ export class Renderer {
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
+      if (m instanceof THREE.InstancedMesh) m.dispose();
       const mat = m.material as THREE.Material | THREE.Material[] | undefined;
       const disposeOne = (x: THREE.Material) => {
         const owned = x.userData?.ownTextures as THREE.Texture[] | undefined;
